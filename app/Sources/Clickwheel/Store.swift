@@ -78,7 +78,18 @@ final class AppState {
 
     private var timer: Timer?
 
+    /// 0.9.0 used the bundle identifier io.github.clickwheel; carry its settings over once.
+    private static func migratePreferences() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "migratedOldPreferences"), let old = UserDefaults(suiteName: "io.github.clickwheel") else { return }
+        for key in ["recoveryGuideSeen", "repoPath"] where d.object(forKey: key) == nil {
+            if let v = old.object(forKey: key) { d.set(v, forKey: key) }
+        }
+        d.set(true, forKey: "migratedOldPreferences")
+    }
+
     init() {
+        Self.migratePreferences()
         repo = Self.locateRepo()
         if let repo { info("scripts: \(repo.path)\(usingDevelopmentScripts ? " (development)" : ""), python: \(Self.python)") }
         else { err("Clickwheel's scripts are missing from the app; please download it again") }

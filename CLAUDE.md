@@ -240,6 +240,7 @@ If the user prefers the app, explain that, and don't run it to change anything f
 | `tests/` | `python3 -m unittest discover -s tests`: synthetic firmware (no Apple code) for every model, `write_sectors` on a file, BMPs; round trips on the real dumps on this Mac (read-only, skipped on CI). Run after any change to `scripts/` |
 | `.github/` | Issue forms (not recognised / something went wrong) and the tests workflow |
 | `docs/REVERSE_ENGINEERING.md` | How the patches were found; offsets and structures for extending them |
+| `THIRD_PARTY_NOTICES.txt` | Licenses of the Python bundled in the app (update when `app/bundle_python.sh` changes the Python version) |
 | `docs/ROADMAP.md` | Release 1.0 plan (downloadable app, website) and features still to build, with status |
 
 ## Extending

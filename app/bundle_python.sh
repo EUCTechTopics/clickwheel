@@ -9,7 +9,7 @@ setopt null_glob          # a pattern below that matches nothing is simply skipp
 APP_DIR=${0:A:h}
 CACHE="$APP_DIR/.cache"
 
-PY=3.13.18
+PY=3.13.18              # when changing this, update THIRD_PARTY_NOTICES.txt too
 TAG=20261124
 typeset -A SHA
 SHA[aarch64]=296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967

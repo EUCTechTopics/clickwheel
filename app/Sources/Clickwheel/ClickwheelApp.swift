@@ -32,6 +32,10 @@ struct ClickwheelApp: App {
                 OpenDetailsButton(title: "If Something Goes Wrong…", shortcut: false)
                 Button("Copy Diagnostics") { state.copyDiagnostics() }
                 Link("Report a Problem…", destination: AppState.issuesURL)
+                Divider()
+                if let notices = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "txt") {
+                    Button("Acknowledgements") { NSWorkspace.shared.open(notices) }
+                }
             }
         }
         Window("Clickwheel Details", id: "details") {

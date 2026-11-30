@@ -10,6 +10,7 @@ APP_DIR=${0:A:h}
 REPO=${APP_DIR:h}
 OUT="$APP_DIR/build/Clickwheel.app"
 VERSION=$(<"$APP_DIR/VERSION")
+YEAR=$(date +%Y)
 BUILD_NUMBER=$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)   # increases with every commit
 cd "$APP_DIR"
 
@@ -31,6 +32,11 @@ if [[ -n "$PYDIR" ]]; then
   rsync -a "$PYDIR/" "$OUT/Contents/Resources/python/"
 fi
 
+# licenses: Clickwheel's own and those of the bundled Python; Credits.html is shown in About Clickwheel
+cp "$REPO/LICENSE" "$OUT/Contents/Resources/LICENSE.txt"
+cp "$REPO/THIRD_PARTY_NOTICES.txt" "$OUT/Contents/Resources/THIRD_PARTY_NOTICES.txt"
+cp "$APP_DIR/Credits.html" "$OUT/Contents/Resources/Credits.html"
+
 # icon
 ICONSET="$APP_DIR/build/Clickwheel.iconset"
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"
@@ -48,12 +54,13 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Clickwheel</string>
   <key>CFBundleDisplayName</key><string>Clickwheel</string>
-  <key>CFBundleIdentifier</key><string>io.github.clickwheel</string>
+  <key>CFBundleIdentifier</key><string>com.mathijsderuiter.clickwheel</string>
   <key>CFBundleExecutable</key><string>Clickwheel</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+  <key>NSHumanReadableCopyright</key><string>© $YEAR Mathijs de Ruiter. MIT License. Not affiliated with or endorsed by Apple Inc.; iPod is a trademark of Apple Inc.</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Clickwheel reads iPod_Control/Device/SysInfo on the iPod to identify the model and firmware version. It never changes files on the iPod.</string>

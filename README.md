@@ -416,6 +416,16 @@ reject other firmware builds, and a test on a real device.
 repository only, not Apple's firmware, which you dump from your own device and must not
 redistribute.
 
+The repository contains no Apple code or images. Two small data files in `scripts/patchdata/` are
+derived from the firmware and are useless without your own copy of it: `photo_logo.key`, the
+decryption stream for the boot-logo area of the iPod photo's encrypted `aupd` image (needed for its
+logo tweaks), and `5g_logo.xor`, a correction that turns iPodWizard's slightly-off flipped iPod Video
+logo back into Apple's exact one (so an iPod flipped with iPodWizard can be switched back).
+
+The Clickwheel app bundles a standalone Python and the open-source libraries it contains; their
+licenses are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and in the app under
+Help ▸ Acknowledgements.
+
 ## Acknowledgements
 
 The image-directory layout (`]ih[` header, 40-byte entries) follows community documentation

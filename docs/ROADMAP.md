@@ -105,9 +105,12 @@ What still blocks a public release:
       notarized app and DMG, Gatekeeper "Notarized Developer ID" (2026-11-30, about 4 min).
 - [ ] First tagged release built by GitHub (draft release + provenance path still untried).
 - Update check: moved to the backlog (Part B, item 11), not needed for 1.0.
-- [ ] Legal housekeeping: a "not affiliated with Apple" disclaimer in the app, README and site; no
-      Apple logos; a deliberate decision on `scripts/patchdata/*` (derived from Apple data);
-      LICENSE (MIT) reviewed.
+- [x] Legal housekeeping (2026-11-30): disclaimer in About Clickwheel (copyright line + Credits),
+      the safety tip, README and release notes; no Apple logos (own icon); `scripts/patchdata/*`
+      kept and explained in the README (useless without the user's firmware); LICENSE (MIT) kept;
+      `THIRD_PARTY_NOTICES.txt` with the licenses of the bundled Python and its libraries, in the app
+      under Help ▸ Acknowledgements. Bundle identifier now `com.mathijsderuiter.clickwheel` (0.9.0's
+      settings are carried over). The site's disclaimer is part of Phase 4.
 
 ## Phase 4: Website (GitHub Pages)
 
