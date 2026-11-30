@@ -1,5 +1,108 @@
 # Roadmap
 
+Two parts: **Release 1.0** (turning the working project into a download for non-technical Mac users)
+and **Features** (new patches). Tick items off (`[x]`) with a date as they are done.
+
+# Part A: Release 1.0, a downloadable app
+
+**Goal:** someone who isn't technical and has no Windows PC (so no iPodWizard) downloads Clickwheel
+from GitHub, or from a website hosted on GitHub Pages, opens it without warnings and tweaks their iPod.
+No Terminal, no repo clone, no Python install.
+
+## Status (2026-11-30)
+
+- Patches work and are tested on a device on all five models (4G, photo/color, Video 5G, 5.5G,
+  nano 1G). Still untested: the *Do not disconnect* picture (photo, Video) and the volume limit on
+  the photo (needs a European unit).
+- The command-line workflow and the Clickwheel app both work, **but only on a Mac with the repo
+  cloned and Apple's developer tools installed**.
+
+What still blocks a public release:
+
+1. The app finds its scripts through the repo path that `build_app.sh` writes into `Info.plist`
+   (`ClickwheelRepoPath`). A downloaded app has no repo.
+2. The app runs `/usr/bin/python3`. On a fresh Mac that is a placeholder that asks the user to
+   install Apple's developer tools (Xcode Command Line Tools, about 1 GB).
+3. The app only has a local (ad-hoc) signature, so macOS blocks it on other Macs.
+4. There is no release pipeline (no Intel build, no DMG, no GitHub Releases, no CI) and there are
+   no automated tests.
+5. The docs are written for developers. The README intro, badges and compatibility table still list
+   three models.
+
+## Decisions (open)
+
+- [ ] Is the repo public, or will it become public at release?
+- [ ] Apple Developer account ($99/year) for signing and notarization? Without one, users have to
+      get past a Gatekeeper warning.
+- [ ] Python inside the app (recommended for 1.0) or a Swift rewrite of the patch engine?
+- [ ] Website address: `euctechtopics.github.io/clickwheel` or a custom domain?
+- [ ] Lowest macOS version to support (now 14; 12 or 13 would reach more older Macs).
+
+## Phase 1: Self-contained app (first, everything else depends on it)
+
+- [ ] Put `scripts/` (including `patchdata/`) inside the app (`Contents/Resources/scripts`); remove
+      `ClickwheelRepoPath` and the "choose the repository folder" dialog. The repo/dev mode can stay
+      for development.
+- [ ] Remove the Python requirement:
+  - **A (recommended for 1.0):** ship a standalone Python 3 inside the app (about 30–40 MB). The
+    tested code stays unchanged. Check that the `authopen` handle on stdin still reaches the script.
+  - **B (later, maybe v2):** rewrite the patch engine (`patch.py`, `write_sectors.py`,
+    `backup_fd.py`, `write_fd.py`, `library.py`; about 1,400 lines) in Swift. Every build must be
+    checked against the existing backups byte for byte.
+- [ ] Universal binary (arm64 + x86_64). Many iPod users have older Intel Macs.
+- [ ] Decide and test the minimum macOS version.
+- [ ] Test the built app on a clean macOS user account (or VM) without the developer tools.
+
+## Phase 2: Safe for strangers
+
+- [ ] Device test: *Do not disconnect* picture on the iPod photo and the iPod Video (Part B item 3).
+- [ ] Device test: volume limit on a European iPod photo. If there's no unit to test with, ship that
+      switch marked "experimental".
+- [ ] Plain-words screens for the dead ends: a Windows-formatted iPod (no `Apple_MDFW`), another
+      firmware version (`mismatch`), an unknown model, several iPods connected at once. Explain the
+      options; for example, converting to Mac format means a restore, which erases the music.
+- [ ] In-app recovery guide (disk mode, rollback, Finder restore), shown before the first write.
+- [ ] Automated tests that contain no Apple firmware (small fake images for the patch logic, the
+      checksums, BMP parsing and sector diffs), plus a local-only test that rebuilds against the
+      backups in `firmware/` and compares hashes.
+- [ ] "Copy diagnostics" button for bug reports (model, firmware, `--check` output; serial number
+      only if the user agrees).
+- [ ] GitHub issue templates: "my iPod isn't recognised" and "something went wrong".
+
+## Phase 3: Distribution via GitHub
+
+- [ ] Sign the app with a Developer ID (hardened runtime, every binary inside, including the
+      bundled Python) and have Apple notarize and staple it. Check that `authopen` still works.
+- [ ] `Clickwheel-x.y.dmg` with a drag-to-Applications layout.
+- [ ] GitHub Actions: pushing a version tag builds, signs, notarizes and attaches the DMG to a
+      GitHub Release. Keep the signing secrets in the repo's Actions secrets.
+- [ ] Version number in the app; a "new version available" check against the GitHub Releases API
+      (Sparkle is optional).
+- [ ] Legal housekeeping: a "not affiliated with Apple" disclaimer in the app, README and site; no
+      Apple logos; a deliberate decision on `scripts/patchdata/*` (derived from Apple data);
+      LICENSE (MIT) reviewed.
+
+## Phase 4: Website (GitHub Pages)
+
+- [ ] A static site from a `site/` folder (or a `gh-pages` branch), deployed by GitHub Actions.
+- [ ] Home page: what it does, before/after screenshots, a Download button for the latest release.
+- [ ] "Does my iPod work?": supported models and firmware, and how to find your model number.
+- [ ] Step-by-step guide with app screenshots; recovery page; FAQ (including the hearing warning
+      for the volume limit).
+- [ ] README: a short user section linking to the site; the rest stays developer documentation.
+      Update the intro, badges and compatibility table for all five models.
+
+## Phase 5: Beta, then 1.0
+
+- [ ] Closed beta: about 5–10 testers from iPod communities (r/ipod, iFlash and modding forums),
+      covering every model and both Intel and Apple Silicon Macs.
+- [ ] Fix what comes back; release 1.0; announce it.
+
+Out of scope for 1.0: a Windows version (the audience is people without Windows) and
+Windows-formatted iPods (a clear message instead).
+
+# Part B: Features
+
 Features still to build, most important first. Every item follows the same rules as the existing
 patches: exact original bytes plus enough context to reject other firmware builds, a build that
 only changes what it says, and a test on a real device before it is marked done.
@@ -94,5 +197,5 @@ pixel).
 
 ## 10. More models and firmware builds
 
-Other iPod Video firmware builds, the 5.5G, and later models. Each one is a separate port, done
+Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done). Each one is a separate port, done
 with the gated process in `CLAUDE.md`.
