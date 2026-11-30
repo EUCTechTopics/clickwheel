@@ -1,10 +1,6 @@
-#!/usr/bin/env python3
 """Change an iPod firmware partition from image FROM to image TO by writing only the sectors in
 which they differ (512 bytes; 2048 on the iPod Video 5.5G, whose disk can only be written in whole
-2048-byte sectors). Used by write_fw_5g.sh / write_fw_55g.sh / write_fw_photo.sh (run as root) and,
-via apply(), by write_fd.py.
-
-Usage: write_sectors.py FROM.bin TO.bin /dev/rdiskNsM LIMIT [SECTOR]
+2048-byte sectors). Used by write_fd.py (apply(), on the handle Clickwheel opened with authopen).
 
 Safety:
 - every differing sector must lie below LIMIT (the end of the osos image, or of the aupd image for
@@ -59,26 +55,10 @@ def apply(fd, a, b, limit, src_name, dst_name, sec=512):
         print(f'  0x{s:07x}' + ('' if s in todo else '  (already done)'), flush=True)
     for s in todo:
         if os.pwrite(fd, b[s:s + SEC], s) != SEC:
-            sys.exit(f'WRITE FAILED at 0x{s:x} - do not unplug; run the rollback')
+            sys.exit(f'WRITE FAILED at 0x{s:x} - do not unplug; press Apply again')
     os.fsync(fd)
     back = read_region(fd, limit)
     if back != b[:limit]:
         bad = [s for s in range(0, limit, SEC) if back[s:s + SEC] != b[s:s + SEC]]
-        sys.exit(f'READBACK MISMATCH at {len(bad)} sector(s), first 0x{bad[0]:x} - do not unplug; run the rollback')
+        sys.exit(f'READBACK MISMATCH at {len(bad)} sector(s), first 0x{bad[0]:x} - do not unplug; press Apply again')
     print(f'readback of 0x0-0x{limit:x} matches {dst_name}', flush=True)
-
-def main():
-    if len(sys.argv) not in (5, 6):
-        sys.exit(__doc__)
-    src, dst, dev, limit = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4], 0)
-    sec = int(sys.argv[5]) if len(sys.argv) == 6 else SEC
-    a = open(src, 'rb').read()
-    b = open(dst, 'rb').read()
-    fd = os.open(dev, os.O_RDWR)
-    try:
-        apply(fd, a, b, limit, os.path.basename(src), os.path.basename(dst), sec)
-    finally:
-        os.close(fd)
-
-if __name__ == '__main__':
-    main()

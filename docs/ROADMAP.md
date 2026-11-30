@@ -184,7 +184,7 @@ swap the bytes `01 00` at its end to `00 01`).
    `00e2 1eff2fe1 dc108710` after), so other builds are rejected. Add `--volume`, `--check` state.
 2. App: a sixth switch for the iPod Video ("Remove the volume limit"), with a short warning that
    high volume can damage hearing.
-3. Docs: README table and "What the patches change", CLAUDE.md patch list, REVERSE_ENGINEERING.md.
+3. Docs: README table and "What the patches change", REVERSE_ENGINEERING.md.
 4. Test on copies (on → off gives the input byte for byte), then on the device: write, restart
    with Menu + Select (so the hibernation image isn't resumed), Settings → Volume Limit to the top,
    and check, starting at low volume, that the maximum is louder than before. Then switch it off and
@@ -197,7 +197,7 @@ user's iPod already goes to full volume, the patch is harmless but has no visibl
 
 `--dnd` is built and checked on copies (on, then off, gives the original dump byte for byte) for the
 iPod photo and the iPod Video, but neither has been tried on an iPod yet. Test on both, then mark
-them tested in `CLAUDE.md` and `README.md`.
+them tested in `README.md`, `docs/DEVELOPERS.md` and the website.
 
 ## 4. Custom renames
 
@@ -234,8 +234,9 @@ pixel).
 
 ## 10. More models and firmware builds
 
-Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done). Each one is a separate port, done
-with the gated process in `CLAUDE.md`.
+Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done). Each one is a separate port:
+find the offsets on a copy (`docs/REVERSE_ENGINEERING.md`), add them to `MODELS` in `patch.py` with
+enough context to reject other builds, test on copies, then on a device.
 
 ## 11. Update check (backlog)
 

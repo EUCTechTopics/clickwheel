@@ -111,10 +111,8 @@ in. It doesn't contain your iPod's serial number.
 
 ## For developers
 
-Clickwheel is open source. The app runs Python scripts that you can also use in Terminal, or let
-[Claude Code](https://claude.com/claude-code) walk you through step by step. How it works, the
-command line, exactly which bytes each change touches, and how to build the app:
-**[technical guide](docs/DEVELOPERS.md)**. How the changes were found:
+Clickwheel is open source. How it works, exactly which bytes each change touches, how to inspect
+firmware files with the patcher, and how to build the app: **[technical guide](docs/DEVELOPERS.md)**. How the changes were found:
 [reverse engineering notes](docs/REVERSE_ENGINEERING.md). What's planned:
 [roadmap](docs/ROADMAP.md).
 

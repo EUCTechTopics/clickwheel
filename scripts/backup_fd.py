@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""Read-only backup of an iPod firmware partition, without sudo or Terminal.
+"""Read-only copy of an iPod firmware partition, without sudo or Terminal.
 
 Used by the Clickwheel app. The app asks macOS for a read-only handle to the raw partition through
 /usr/libexec/authopen (the standard macOS password dialog) and passes that handle as stdin. This
 script never opens the device itself and never writes to it: it only reads from stdin.
 
-Two steps, same checks and output as scripts/backup_fw*.sh:
-  backup_fd.py prepare MODEL diskNsM [DIR]    checks the partition and the model, unmounts the iPod
-  backup_fd.py read    MODEL diskNsM [DIR]    < /dev/rdiskNsM   reads twice, compares, writes the backup
-For the app (the iPod's current firmware, kept in ~/Library/Application Support/Clickwheel):
-  backup_fd.py dump    MODEL diskNsM FILE     < /dev/rdiskNsM   reads twice, compares, writes FILE (+ .sha256)
-And, like scripts/device_state.sh (no unmount needed, nothing is saved):
-  backup_fd.py state   MODEL diskNsM          < /dev/rdiskNsM   runs patch.py --check --json on the iPod
+  backup_fd.py dump MODEL diskNsM FILE   < /dev/rdiskNsM   reads twice, compares, writes FILE (+ .sha256)
 
-MODEL is 4g, photo, 5g, 55g or nano. Output: DIR/<backup file> (+ .sha256), made read-only. DIR defaults to
-firmware/ in the repository (another folder is only for testing next to an existing backup).
+MODEL is 4g, photo, 5g, 55g or nano. The app keeps FILE in ~/Library/Application Support/Clickwheel.
+write_fd.py uses this file's partition, model and handle checks.
 """
 import fcntl
 import hashlib
@@ -25,12 +19,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# model: (unused, partition size in bytes, description)
 MODELS = {
-    "4g": ("ipod_fw_backup.bin", 33554432, "an iPod 4G (BoardHwName iPod Q21)"),
-    "photo": ("ipodphoto_fw_backup.bin", 33554432, "an iPod photo/color (BoardHwName iPod P98)"),
-    "5g": ("ipod5g_fw_backup.bin", 67108864, "an iPod Video (5G)"),
-    "55g": ("ipod55g_fw_backup.bin", 167772160, "an iPod Video 5.5G"),
-    "nano": ("ipodnano_fw_backup.bin", 67108864, "an iPod nano (1st gen)"),
+    "4g": ("", 33554432, "an iPod 4G (BoardHwName iPod Q21)"),
+    "photo": ("", 33554432, "an iPod photo/color (BoardHwName iPod P98)"),
+    "5g": ("", 67108864, "an iPod Video (5G)"),
+    "55g": ("", 167772160, "an iPod Video 5.5G"),
+    "nano": ("", 67108864, "an iPod nano (1st gen)"),
 }
 # Sector size per model: the 5.5G's disk uses 2048-byte sectors (reads and writes in whole sectors).
 SECTOR = {"55g": 2048}
@@ -60,13 +55,6 @@ def check_partition(model, part):
     if f"({size} Bytes)" not in info:
         die(f"ABORT: {part} is not {size} bytes")
     return disk
-
-
-OUTDIR = os.path.join(ROOT, "firmware")
-
-
-def out_path(model):
-    return os.path.join(OUTDIR, MODELS[model][0])
 
 
 def check_model(model, part):
@@ -99,17 +87,6 @@ def check_handle(part, writable, fd=0):
     mode = fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE
     if mode != (os.O_RDWR if writable else os.O_RDONLY):
         die(f"ABORT: expected a {'read-write' if writable else 'read-only'} handle")
-
-
-def prepare(model, part):
-    disk = check_partition(model, part)
-    out = out_path(model)
-    if os.path.exists(out):
-        die(f"ABORT: {out} already exists; refusing to overwrite your backup.")
-    check_model(model, part)
-    # Nothing on the iPod may be mounted while we read it.
-    unmount(disk)
-    print("OK: ready to read", flush=True)
 
 
 def read_all(fd, size, h, sink=None):
@@ -171,17 +148,6 @@ def read_verified(part, size, out, ok_line, replace=False):
     print(ok_line, flush=True)
 
 
-def read(model, part):
-    """The repository's safety copy (firmware/<backup file>); never overwrites one."""
-    check_partition(model, part)
-    check_handle(part, writable=False)
-    os.makedirs(OUTDIR, exist_ok=True)
-    out = out_path(model)
-    if os.path.exists(out):
-        die(f"ABORT: {out} already exists; refusing to overwrite your backup.")
-    read_verified(part, MODELS[model][1], out, "OK: backup verified")
-
-
 def dump(model, part, out):
     """The iPod's firmware as it is now, into `out` (the app keeps it in ~/Library/Application
     Support/Clickwheel). Replaces an older copy at that path, never anything in firmware/."""
@@ -194,42 +160,10 @@ def dump(model, part, out):
     read_verified(part, MODELS[model][1], out, "OK: read verified", replace=True)
 
 
-def state(model, part):
-    """Read-only: which patches are on the iPod now. Reads into a temp file, runs patch.py --check."""
-    import tempfile
-    check_partition(model, part)
-    check_model(model, part)
-    check_handle(part, writable=False)
-    size = MODELS[model][1]
-    fd, tmp = tempfile.mkstemp(prefix="clickwheel-state-")
-    try:
-        print(f"Reading /dev/r{part} (read-only)", flush=True)
-        with os.fdopen(fd, "wb") as f:
-            got = read_all(0, size, hashlib.sha256(), f)
-        if got != size:
-            die(f"ABORT: read {got} of {size} bytes")
-        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "scripts", "patch.py"),
-                            "--model", model, "--check", "-i", tmp, "--json"], capture_output=True, text=True)
-        print(r.stdout.strip(), flush=True)
-        if r.stderr.strip():
-            print(r.stderr.strip(), flush=True)
-    finally:
-        os.unlink(tmp)
-
-
 def main():
-    global OUTDIR
-    cmds = {"prepare": prepare, "read": read, "state": state, "dump": dump}
-    if len(sys.argv) not in (4, 5) or sys.argv[1] not in cmds or sys.argv[2] not in MODELS:
+    if len(sys.argv) != 5 or sys.argv[1] != "dump" or sys.argv[2] not in MODELS:
         die(__doc__.strip())
-    if sys.argv[1] == "dump":
-        if len(sys.argv) != 5:
-            die(__doc__.strip())
-        dump(sys.argv[2], sys.argv[3], sys.argv[4])
-        return
-    if len(sys.argv) == 5:
-        OUTDIR = os.path.abspath(sys.argv[4])
-    cmds[sys.argv[1]](sys.argv[2], sys.argv[3])
+    dump(sys.argv[2], sys.argv[3], sys.argv[4])
 
 
 if __name__ == "__main__":

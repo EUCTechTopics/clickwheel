@@ -1,11 +1,12 @@
 # Clickwheel: technical guide
 
-For developers and command-line users. If you just want to change your iPod, download the app:
-see the [README](../README.md).
+For developers. If you just want to change your iPod, download the app: see the
+[README](../README.md) or the [website](https://euctechtopics.github.io/clickwheel/).
 
 Clickwheel patches the Apple firmware of click-wheel iPods: the iPod 4th generation, the iPod photo /
-color, the iPod Video (5th and 5.5th generation) and the iPod nano (1st generation). You can use the
-Clickwheel app, the scripts in Terminal, or let Claude Code guide you through the scripts.
+color, the iPod Video (5th and 5.5th generation) and the iPod nano (1st generation). An iPod is
+changed only through the Clickwheel app. The patcher behind it, `scripts/patch.py`, also works on
+firmware files in Terminal, for inspecting and testing: see [Working with firmware files](#working-with-firmware-files).
 
 ## The patches
 
@@ -40,38 +41,34 @@ The image checksum is recalculated in every case.
 
 ## Read this first
 
-- This writes to your iPod's **firmware partition**. Every step makes or checks a verified backup
-  first, and the original can be written back at any time. You still use it **at your own risk**.
-- This repo contains **no Apple firmware**. Everything is dumped from *your* iPod into `firmware/`,
-  which is git-ignored. Don't commit or share those files.
-- Read [Recovery](#recovery) before you write anything.
+- Clickwheel writes to your iPod's **firmware partition**. It checks everything first, reads the
+  iPod back after writing, and Apple's original can be put back at any time. You still use it
+  **at your own risk**.
+- This repo contains **no Apple firmware**. Firmware files come from *your* iPod (the app keeps a
+  copy in `~/Library/Application Support/Clickwheel/<serial>/ipod.bin`). `firmware/` and `*.bin` are
+  git-ignored: don't commit or share those files.
 
 ## Compatibility
 
-| | iPod 4th generation | iPod photo / iPod color | iPod Video (5th generation) |
-|---|---|---|---|
-| Status | **Tested on a device** | **Tested on a device** (MA079) | **Tested on a device** |
-| Identify | `BoardHwName: iPod Q21` (tested: M9282) | `BoardHwName: iPod P98` (e.g. MA079) | 64 MiB `Apple_MDFW` firmware partition |
-| Firmware | Apple **3.1.1** | Apple **1.2.1** (buildID 4.2.1) | The build whose `osos` image is `0x735A00` bytes (checked by `--check`) |
-| Patch flag | (default) | `--photo` | `--5g` |
-| Scripts | `backup_fw.sh`, `write_fw.sh`, `rollback_fw.sh` | `backup_fw_photo.sh`, `write_fw_photo.sh`, `rollback_fw_photo.sh` | `backup_fw_5g.sh`, `write_fw_5g.sh`, `rollback_fw_5g.sh` |
-| Storage mods | Works with iFlash (tested) | Not tested | Not tested |
-
-The **iPod Video 5.5th gen** (`--55g`) and the **iPod nano 1st gen** (`--nano`), both tested on a
-device, are covered under [Manual usage](#manual-usage).
+| Model | Identified by | Firmware | `patch.py` flag | Tested on a device |
+|---|---|---|---|---|
+| iPod 4th generation | `BoardHwName: iPod Q21` (e.g. M9282) | Apple **3.1.1** | `--model 4g` (default) | Yes (also with iFlash) |
+| iPod photo / color | `BoardHwName: iPod P98` (e.g. MA079) | Apple **1.2.1** (buildID 4.2.1) | `--photo` | Yes |
+| iPod Video (5th gen) | 64 MiB `Apple_MDFW` partition | the build whose `osos` image is `0x735A00` bytes | `--5g` | Yes |
+| iPod Video (5.5th gen) | 160 MiB `Apple_MDFW` partition (2048-byte sectors) | same `osos` and `aupd` as the 5G | `--55g` | Yes |
+| iPod nano (1st gen) | 64 MiB partition and USB product ID 4618 (`0x120A`) | `osos` `0x54EF30` bytes | `--nano` | Yes |
 
 On all models:
 
 | | |
 |---|---|
 | Format | **Mac-formatted** iPod (has an `Apple_MDFW` firmware partition). Windows-formatted iPods aren't supported. |
-| Host | macOS with `zsh` and Python 3 (standard library only) |
 | Menu language | **English**. Other languages are left as they are. |
-| Patches | `--labels`, `--composers`, `--producers` and `--volume`, in any combination (plus pictures on the photo and Video) |
+| Patches | `--labels`, `--composers`, `--producers` and `--volume`, in any combination (plus pictures on the photo, the Video and the nano's boot logo) |
 
 The patcher checks the firmware's **content**: structure, image size, checksum, and the exact
 original bytes plus surrounding context at every patch location. On anything else (another
-firmware version, another model, a corrupt dump) it stops without writing.
+firmware version, another model, a corrupt copy) it stops without writing.
 
 ---
 
@@ -117,8 +114,6 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
 - **Details & Log** (⌘I, or the ⓘ button) has the technical view: device facts, the firmware copy on
   this Mac, the byte-level diff, partition map and new checksum, and the log of every command (also
   in `~/Library/Logs/Clickwheel.log`).
-- The `sudo scripts/*.sh` commands (with their safety copies in `firmware/`) stay available for
-  working in Terminal.
 - **Screenshots** (`site/images/`, used by the README and the website): put a copy of an iPod photo dump in a folder as `ipod.bin`, then
   run, from Terminal (which needs Screen Recording permission), once with `light` and once with `dark`:
   ```
@@ -134,87 +129,28 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
   Without `CLICKWHEEL_SCREENCAPTURE` the window is rendered offscreen: no screen access needed, but
   no window corners or shadow, and dark-mode switches lose their tint.
 
-## Quick start with Claude Code
+## Working with firmware files
+
+`scripts/patch.py` builds and inspects firmware **files**; it never touches an iPod. Use it on a copy
+of your iPod's firmware, for example the one the app keeps
+(`~/Library/Application Support/Clickwheel/<serial>/ipod.bin`; copy it somewhere else first). Python 3
+with the standard library is enough.
 
 ```sh
-git clone https://github.com/EUCTechTopics/clickwheel.git
-cd clickwheel
-claude
+python3 scripts/patch.py --photo -i ipod.bin --check                          # which patches are on it ("original" / "applied")
+python3 scripts/patch.py --photo -i ipod.bin --labels --composers -o out.bin  # build a patched copy, prints every changed byte
+python3 scripts/patch.py --photo -i ipod.bin --labels --plan --json          # what would change, as JSON (the app uses this)
+python3 scripts/patch.py --photo -i ipod.bin --exact --labels -o out.bin     # exactly this selection: other patches removed
+python3 scripts/patch.py --photo -i ipod.bin --find "Composers"              # read-only string search (for new renames)
 ```
 
-Then type:
+Use `--model 4g|photo|5g|55g|nano` (or the short `--photo`, `--5g`, `--55g`, `--nano`). A build never
+overwrites an existing file. Without `--exact` it only adds patches; with `--exact` every patch you
+don't name is put back to its original bytes (the app always builds with `--exact`). For the iPod
+photo, the build also says whether the result is identical to Apple's stock `osos` image.
 
-```
-/patch-ipod
-```
-
-(or just say *"patch my iPod"*). Claude Code reads [`CLAUDE.md`](../CLAUDE.md) and walks you through:
-
-1. **Identify:** finds the iPod and checks the model and firmware (read-only).
-2. **Back up:** *you* run `! sudo scripts/backup_fw.sh`. Claude never handles your password.
-3. **Check and plan:** shows exactly which bytes will change and waits for your "yes".
-4. **Build:** creates a patched **copy** and checks that only the planned bytes changed.
-5. **Write:** *you* run `! sudo scripts/write_fw.sh firmware/ipod_fw_patched.bin`.
-6. **Reboot and test:** explains how to restart the iPod and what to check.
-
-The project's `.claude/settings.json` blocks Claude from running `sudo`, `dd` or disk-erasing
-commands itself. The steps that change your device are always yours to run.
-
-## Manual usage
-
-```sh
-scripts/ipod_info.sh                                   # 1. identify (read-only)
-sudo scripts/backup_fw.sh                              # 2. backup -> firmware/ipod_fw_backup.bin
-python3 scripts/patch.py --check                       # 3. inspect: every patch should say "original"
-python3 scripts/patch.py --labels --composers          # 4. build firmware/ipod_fw_patched.bin (add --producers if wanted)
-sudo scripts/write_fw.sh firmware/ipod_fw_patched.bin  # 5. write + read back and compare
-diskutil eject diskN                                   # 6. unplug, hold Menu + Select to reboot
-```
-
-On an **iPod Video (5th gen)**, use the `--5g` flag and the `_5g` scripts. They take the
-firmware partition explicitly (find it with `diskutil list external`):
-
-```sh
-sudo scripts/backup_fw_5g.sh diskNs2                   # backup -> firmware/ipod5g_fw_backup.bin
-python3 scripts/patch.py --5g --check
-python3 scripts/patch.py --5g --labels --composers     # -> firmware/ipod5g_fw_patched.bin (add --producers if wanted)
-sudo scripts/write_fw_5g.sh diskNs2                    # writes only the sectors that differ
-```
-
-An **iPod Video 5.5th gen** has the same firmware, but its disk uses 2048-byte sectors and a 160 MiB
-firmware partition. Use `--55g` and the `_55g` scripts (`backup_fw_55g.sh`, `write_fw_55g.sh`,
-`rollback_fw_55g.sh`); all the iPod Video tweaks are available. Tested on a device.
-
-An **iPod nano (1st generation)** uses `--nano` and the `_nano` scripts (`backup_fw_nano.sh`,
-`write_fw_nano.sh`, `rollback_fw_nano.sh`): Labels, Composers, Producers, the volume limit and the boot
-logo (upside down, mirrored or your own 62×78 BMP). Its firmware partition is the same size as the
-iPod Video's, so the scripts tell them apart by the USB product ID. Tested on a device: all of these
-(the boot logo with the mirror).
-
-On an **iPod photo / iPod color** (firmware 1.2.1), use `--photo` and the `_photo` scripts:
-
-```sh
-sudo scripts/backup_fw_photo.sh diskNs2                # backup -> firmware/ipodphoto_fw_backup.bin
-python3 scripts/patch.py --photo --check
-python3 scripts/patch.py --photo --labels --composers  # -> firmware/ipodphoto_fw_patched.bin
-sudo scripts/write_fw_photo.sh diskNs2                 # writes only the sectors that differ
-```
-
-**Removing patches.** A normal build only adds patches. With `--exact`, the patches you name are
-applied and every other patch is put back to its original bytes. This matters when your backup was
-made from an iPod that was already patched (`--check` then says `applied`, and the rollback scripts
-would restore those patches):
-
-```sh
-python3 scripts/patch.py --photo --exact --labels      # Labels only; Composers/Producers removed
-python3 scripts/patch.py --photo --exact               # no patches at all
-```
-
-For the iPod photo, the build also says whether the result is identical to Apple's stock `osos`
-image. Write the result with the usual write script. The Clickwheel app always builds with `--exact`.
-
-The 4G scripts auto-detect the iPod's firmware partition. If more than one iPod is connected, pass
-the partition explicitly, e.g. `sudo scripts/write_fw.sh firmware/ipod_fw_patched.bin disk6s2`.
+To put a build on an iPod, use the app: it reads the iPod, builds the selection from that read and
+writes only the sectors that differ (`scripts/write_fd.py`, via `write_sectors.apply`).
 
 ---
 
@@ -287,9 +223,8 @@ All three patches, for the 5G build whose `osos` image is `0x735A00` bytes
 | `--volume` | `0xA4950` | `01 00` | `00 01` (the volume-cap check `and r0, r0, #1` becomes `#0`: never capped; checksum unchanged) |
 
 Checksum with `--labels --composers`: `0x2C7C4881`. With all three: `0x2C7C486D` (at `0x421C`). The 5G partition also holds a
-hibernation image, so 5G images are written with `write_fw_5g.sh`, which writes only the 512-byte
-sectors that differ (all inside `osos`) and leaves the rest alone. Undo with
-`sudo scripts/rollback_fw_5g.sh diskNs2`.
+hibernation image, so only the 512-byte sectors that differ (all inside `osos`, or `aupd` for the
+boot logo) are written, and the rest is left alone.
 
 **iPod Video 5.5th gen (`--55g`)**: a 160 MiB partition with 2048-byte sectors. Each image starts one
 2048-byte sector after its directory offset (512 bytes on the others), so `osos` sits at `0x5000`
@@ -333,42 +268,32 @@ are in [`REVERSE_ENGINEERING.md`](REVERSE_ENGINEERING.md).
 
 | Situation | What to do |
 |---|---|
-| Undo everything | `sudo scripts/rollback_fw.sh` (5G: `sudo scripts/rollback_fw_5g.sh diskNs2`) writes your original backup back |
-| Different set of patches | Build the set you want (with `-o` for a new file name) and write it |
-| iPod doesn't boot (Apple logo, folder icon, reboot loop) | **Disk mode:** hold *Menu + Select* to reset. As soon as the Apple logo appears, switch to holding *Select + Play* until "Do not disconnect" appears. Connect it and run the rollback. |
-| Nothing else works | Restore in Finder/iTunes. This reinstalls stock firmware but **erases the music**. iFlash-modded iPods sometimes need extra steps; check iFlash's documentation. |
+| Undo everything | In Clickwheel, switch everything off and press Apply: Apple's original bytes go back |
+| A write was interrupted | Keep the iPod connected and press Apply again: Clickwheel finishes the install (`pending.bin`) |
+| iPod doesn't boot (Apple logo, folder icon, reboot loop) | **Disk mode:** hold *Menu + Select* to reset. As soon as the Apple logo appears, switch to holding *Select + Play* until "Do not disconnect" appears. Connect it and undo in Clickwheel. |
+| Nothing else works | Restore in Finder. This reinstalls stock firmware but **erases the music**. iFlash-modded iPods sometimes need extra steps; check iFlash's documentation. |
 
-A Finder/iTunes **firmware update or restore** removes the patches. Just run the workflow again.
+A Finder **firmware update or restore** removes the patches. Apply them again in Clickwheel.
 
 ## Repository layout
 
 ```
 .
-├── CLAUDE.md                 # step-by-step workflow and safety rules for Claude Code
-├── .claude/
-│   ├── commands/patch-ipod.md  # the /patch-ipod command
-│   └── settings.json           # allows read-only checks, blocks sudo/dd for Claude
-├── scripts/
-│   ├── ipod_info.sh          # read-only: disks, firmware partition, model/firmware
-│   ├── find_ipod.sh          # read-only: locate/validate the Apple_MDFW partition
-│   ├── backup_fw.sh          # sudo: dump the partition (read twice and compare)
-│   ├── patch.py              # build patched copies; --check to inspect
-│   ├── write_fw.sh           # sudo: write an image, read it back and compare
-│   ├── rollback_fw.sh        # sudo: write the original backup back
-│   ├── *_5g.sh               # sudo: iPod Video backup / write / rollback
-│   ├── *_55g.sh              # sudo: iPod Video 5.5G backup / write / rollback (2048-byte sectors)
-│   ├── *_nano.sh             # sudo: iPod nano (1st gen) backup / write / rollback
-│   ├── usb_product.py        # read-only: the iPod's USB product ID (nano vs iPod Video)
-│   ├── *_photo.sh            # sudo: iPod photo backup / write / rollback
+├── app/                      # Clickwheel.app (SwiftUI); build with app/build_app.sh, release with app/release.sh
+├── scripts/                  # what the app runs (bundled into the app)
+│   ├── patch.py              # builds and inspects firmware files (the patches live in MODELS)
+│   ├── patchdata/            # two small data files for the boot-logo tweaks (see License)
+│   ├── backup_fd.py          # reads the iPod (handle from authopen on stdin) twice and compares
+│   ├── write_fd.py           # checks and unmounts the iPod; writes the differing sectors and reads them back
+│   ├── write_sectors.py      # writes only the sectors that differ (512, or 2048 on the 5.5G)
 │   ├── ipod_model.sh         # read-only: which model is this partition?
-│   ├── device_state.sh       # sudo, read-only: which patches are on the iPod now?
-│   ├── same_model.py         # read-only: device and image are the same model (4G write)
-│   ├── library.py            # read-only: the iPod's music per label, for the app's preview
-│   └── write_sectors.py      # helper: write only the sectors that differ (5G, 5.5G, photo)
-├── app/                      # Clickwheel.app (SwiftUI); build with app/build_app.sh
-├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real dumps
-├── docs/REVERSE_ENGINEERING.md
-└── firmware/                 # your dumps and outputs (git-ignored)
+│   ├── usb_product.py        # read-only: the iPod's USB product ID (nano vs iPod Video)
+│   └── library.py            # read-only: the iPod's music per label, for the app's preview
+├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real copies
+├── site/                     # the website (GitHub Pages); site/images/ is shared with the README
+├── docs/                     # this guide, REVERSE_ENGINEERING, ROADMAP, RELEASING
+├── CLAUDE.md                 # notes for Claude Code when working on the code
+└── firmware/                 # local firmware files for tests (git-ignored)
 ```
 
 ### Tests
@@ -389,9 +314,9 @@ synthetic tests on every push (Apple's `/usr/bin/python3` on a Mac, and Python 3
 
 [iPodWizard](https://en.wikipedia.org/wiki/IPodWizard) let Windows users edit iPod firmware
 resources. This project aims for a smaller, safer take on that idea for macOS: verified backups,
-content-checked patches, and Claude Code as the guide.
+content-checked patches, and a native Mac app.
 
-- [x] Verified backup / write / rollback for the 4G and the iPod Video (5G), both tested on a device
+- [x] Verified read / write / undo for every supported model, tested on a device
 - [x] Menu renames: Genres → Labels, Composers → Producers
 - [x] Browse-order change: Label → Composers
 - [x] `patch.py --find TEXT`: read-only string search showing how many bytes each slot allows
