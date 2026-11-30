@@ -585,7 +585,7 @@ final class AppState {
         cmd("authopen: authorize read + write \(path)")
         do {
             let session = try await AuthSession.make(path: path, read: true, write: true,
-                prompt: "Clickwheel wants to modify your iPod's software.")
+                prompt: "Clickwheel wants to access your iPod's software.")
             authCache = (session, Date())
             return session
         } catch AuthSession.Failure.cancelled {
