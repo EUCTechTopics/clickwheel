@@ -306,6 +306,7 @@ final class AppState {
             } else if device != nil {
                 info("iPod disconnected")
                 flashed = nil
+                authCache = nil
                 cachedSysInfo = [:]     // the next iPod may get the same disk name; SysInfo is read again
             }
             // Keep the session across the disconnect/reconnect of a reboot; reset for a different iPod.
@@ -313,6 +314,7 @@ final class AppState {
             device = dev
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
+                if otherIPod { authCache = nil }
                 if otherIPod && (lastSerial != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; ownPicture = []; mirrored = []
                     music = nil; songs = nil; musicFrom = nil }
                 lastSerial = dev.serial; lastModel = dev.model
@@ -556,13 +558,36 @@ final class AppState {
         if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
     }
 
-    /// One password dialog for everything this operation needs on the firmware partition.
-    private func authorize(read: Bool, write: Bool, prompt: String) async -> AuthSession? {
+    /// The last password approval (read and write) for the connected iPod's firmware partition.
+    /// macOS keeps it valid for 5 minutes (the timeout of its sys.openfile rule), so the read on
+    /// connect and an Apply soon after need one password dialog. Dropped when the iPod goes away.
+    private var authCache: (session: AuthSession, since: Date)?
+    /// A little under macOS's 5 minutes, so an approval doesn't run out during an operation.
+    private static let authReuse: TimeInterval = 270
+
+    /// The password given earlier still covers this iPod (the next read or Apply asks nothing).
+    var passwordApproved: Bool {
+        guard let c = authCache, let d = device else { return false }
+        return c.session.path == "/dev/r\(d.partition)" && Date().timeIntervalSince(c.since) < Self.authReuse - 30
+    }
+
+    /// Access to the firmware partition: one password dialog for reading and writing, reused for
+    /// `authReuse` seconds.
+    private func authorize() async -> AuthSession? {
         guard let d = device else { return nil }
+        let path = "/dev/r\(d.partition)"
+        if let c = authCache, c.session.path == path, Date().timeIntervalSince(c.since) < Self.authReuse {
+            info("authopen: reusing the password approval from \(Int(Date().timeIntervalSince(c.since))) s ago")
+            return c.session
+        }
+        authCache = nil
         busy = "Waiting for your Mac password"
-        cmd("authopen: authorize \([read ? "read" : nil, write ? "write" : nil].compactMap { $0 }.joined(separator: " + ")) /dev/r\(d.partition)")
+        cmd("authopen: authorize read + write \(path)")
         do {
-            return try await AuthSession.make(path: "/dev/r\(d.partition)", read: read, write: write, prompt: prompt)
+            let session = try await AuthSession.make(path: path, read: true, write: true,
+                prompt: "Clickwheel wants to modify your iPod's software.")
+            authCache = (session, Date())
+            return session
         } catch AuthSession.Failure.cancelled {
             info("password dialog cancelled; nothing was read or written")
         } catch {
@@ -680,8 +705,7 @@ final class AppState {
         let wantedOwn = ownPicture
         begin([.prepare, .install, .verify])
         defer { end() }
-        guard let auth = await authorize(read: true, write: true,
-                                          prompt: "Clickwheel wants to apply your changes to the iPod. Your music isn't touched.") else { return }
+        guard let auth = await authorize() else { return }
         guard await prepareDevice() else { return }
 
         if hasPending, let p = pending, let c = current {
@@ -783,8 +807,7 @@ final class AppState {
         guard device != nil, !working else { return }
         begin([.read])
         defer { end() }
-        guard let auth = await authorize(read: true, write: false,
-                                          prompt: "Clickwheel wants to read your iPod's software to see which changes are on it. Nothing on the iPod is changed.") else { return }
+        guard let auth = await authorize() else { return }
         stage = .read
         progress = 0
         guard await readIntoLibrary(auth), let ds = deviceState else { return }

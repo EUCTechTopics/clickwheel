@@ -377,7 +377,8 @@ struct ActionBar: View {
         return state.selected.isEmpty ? "Remove all changes from \(name)?" : "Apply your changes to \(name)?"
     }
     private var confirmMessage: String {
-        "macOS asks for your Mac password. Keep the iPod connected until Clickwheel is done. Your music isn't touched."
+        (state.passwordApproved ? "" : "macOS asks for your Mac password. ")
+            + "Keep the iPod connected until Clickwheel is done. Your music isn't touched."
     }
 
     // Idle: just the Apply button.

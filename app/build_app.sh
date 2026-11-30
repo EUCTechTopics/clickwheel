@@ -1,8 +1,11 @@
 #!/bin/zsh
 # Builds Clickwheel.app into app/build/: a universal (Apple Silicon + Intel) app that carries its own
 # copy of scripts/ and a standalone Python (app/bundle_python.sh), so it runs on any Mac without the
-# repository or Apple's developer tools. No signing needed to run it locally (ad-hoc signature).
+# repository or Apple's developer tools. Signed with an "Apple Development" certificate from the
+# keychain when there is one (a stable signature, so macOS remembers Clickwheel's permissions, such
+# as Removable Volumes, across builds), else ad hoc (then macOS asks again after every build).
 # Usage: app/build_app.sh            then: open app/build/Clickwheel.app
+#   CLICKWHEEL_DEV_SIGN_ID="Apple Development: Name (TEAMID)"   which certificate ("-" = ad hoc)
 #   CLICKWHEEL_NO_PYTHON=1 app/build_app.sh   development build without the bundled Python
 #                                            (uses /usr/bin/python3, needs the developer tools)
 set -euo pipefail
@@ -72,13 +75,16 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Ad-hoc signature: every Mach-O file inside first, then the app.
+# Signature: every Mach-O file inside first, then the app.
+SIGN_ID=${CLICKWHEEL_DEV_SIGN_ID:-$(security find-identity -v -p codesigning 2>/dev/null |
+  sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1)}
+SIGN_ID=${SIGN_ID:--}
 if [[ -d "$OUT/Contents/Resources/python" ]]; then
   find "$OUT/Contents/Resources/python" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0 |
     while IFS= read -r -d '' f; do
       [[ "$(head -c 4 "$f" | xxd -p)" == cafebabe || "$(head -c 4 "$f" | xxd -p)" == cffaedfe ]] &&
-        codesign --force --sign - "$f" >/dev/null
+        codesign --force --sign "$SIGN_ID" "$f" >/dev/null
     done
 fi
-codesign --force --sign - "$OUT" >/dev/null
-echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), SDK $SDK_VERSION, python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"
+codesign --force --sign "$SIGN_ID" "$OUT" >/dev/null
+echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), SDK $SDK_VERSION, signed: ${SIGN_ID/#-/ad hoc}, python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"

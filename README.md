@@ -58,8 +58,8 @@ the 4th generation).
 2. **Connect your iPod** and open Clickwheel. It shows your iPod, which changes are available and a
    preview of the iPod's menus.
 3. **Choose your changes** with the switches.
-4. Press **Apply**. macOS asks for your Mac password (Clickwheel needs it to reach the iPod's
-   software). Keep the iPod connected until Clickwheel says it's done; this takes a few minutes.
+4. Press **Apply**. macOS asks for your Mac password or Touch ID (Clickwheel needs it to reach the
+   iPod's software), unless you gave it in the last few minutes. Keep the iPod connected until Clickwheel says it's done; this takes a few minutes.
 5. Press **Eject**. The iPod restarts by itself with your changes.
 
 <picture>

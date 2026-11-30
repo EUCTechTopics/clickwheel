@@ -94,7 +94,10 @@ nor Apple's developer tools. For working on the scripts without rebuilding, use
 
 - **Apply** asks for your Mac password once (macOS's own dialog, `/usr/libexec/authopen`), which
   gives Clickwheel a handle to the firmware partition and nothing else. The app never sees your
-  password and nothing runs as root. Then it:
+  password and nothing runs as root. One approval covers reading and writing and is reused for
+  4.5 minutes (macOS keeps it for 5), so the read on connect and an Apply soon after ask once.
+  (A privileged helper doesn't help: macOS refuses raw access to removable disks for root daemons,
+  even with Full Disk Access; only `authopen` is exempt.) Then it:
   1. checks the iPod and unmounts it (`scripts/write_fd.py prepare`);
   2. reads the firmware partition twice and compares (`scripts/backup_fd.py dump`);
   3. builds your selection from that read with `patch.py --exact`;
