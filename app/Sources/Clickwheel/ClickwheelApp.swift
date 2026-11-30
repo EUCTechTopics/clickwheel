@@ -94,6 +94,15 @@ enum Snapshotter {
         func shot(_ name: String, sheet: Bool = false) {
             guard let main = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent == nil }) else { return }
             let win = sheet ? (main.attachedSheet ?? main) : main
+            if ProcessInfo.processInfo.environment["CLICKWHEEL_SCREENCAPTURE"] != nil {
+                // A real capture of the window on screen (corners, shadow, active controls). Needs
+                // Screen Recording permission for whatever launched the app (e.g. Terminal).
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = ["-x", "-l\(win.windowNumber)", URL(fileURLWithPath: dir).appendingPathComponent("\(name).png").path]
+                try? p.run(); p.waitUntilExit()
+                return
+            }
             guard let view = win.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
@@ -104,6 +113,7 @@ enum Snapshotter {
             try? await Task.sleep(for: .seconds(1))
         }
         shot("main")
+        let demoName = state.device?.volumeName
         if ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil {
             // the redaction case from a real report: an iPod simply named "iPod"
             state.device?.volumeName = "iPod"
@@ -117,6 +127,7 @@ enum Snapshotter {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("guide.png"))
         }
         guard ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil else { NSApp.terminate(nil); return }
+        state.device?.volumeName = demoName ?? "Demo's iPod"   // the screenshots show the demo iPod's own name
         state.selected = [.labels, .composers]
         state.schedulePlan()
         try? await Task.sleep(for: .seconds(1.5))

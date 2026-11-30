@@ -130,7 +130,7 @@ Every patch must report `original` (or `applied` if the device was already patch
 Ask which patches they want: any combination of `--labels`, `--composers` and `--producers`.
 `--labels --composers` is the usual choice. Add `--producers` if they keep the producer in the
 Composer tag. Show
-the plan: the offsets and old/new bytes from the table in `README.md` ("What the patches
+the plan: the offsets and old/new bytes from the table in `docs/DEVELOPERS.md` ("What the patches
 change"), plus the new osos checksum. **Wait for confirmation.**
 
 ### 5. Build the patched copy
@@ -241,6 +241,7 @@ If the user prefers the app, explain that, and don't run it to change anything f
 | `.github/` | Issue forms (not recognised / something went wrong) and the tests workflow |
 | `docs/REVERSE_ENGINEERING.md` | How the patches were found; offsets and structures for extending them |
 | `THIRD_PARTY_NOTICES.txt` | Licenses of the Python bundled in the app (update when `app/bundle_python.sh` changes the Python version) |
+| `docs/DEVELOPERS.md` | Technical guide: command line, Claude Code, exact bytes per patch, app internals, tests (the README is for users) |
 | `docs/ROADMAP.md` | Release 1.0 plan (downloadable app, website) and features still to build, with status |
 
 ## Extending
@@ -250,7 +251,7 @@ It lists every occurrence with context and how many bytes each slot allows. Only
 English UI block (where the existing rename offsets are), with the same length or shorter.
 `python3 scripts/patch.py --photo --plan --json --labels` shows a build as JSON without writing
 (the app uses this). To add a patch, add an entry to the model's `patches` in `MODELS` (`scripts/patch.py`) with exact original bytes and
-enough surrounding context to reject other firmware builds, and document it in `README.md`.
+enough surrounding context to reject other firmware builds, and document it in `docs/DEVELOPERS.md` (and, if users see it, in `README.md`).
 Background (script VM, method descriptors, category numbers, handler functions) is in
 `docs/REVERSE_ENGINEERING.md`. Only change behaviour that can be verified statically, and ask the
 user to test on the device.

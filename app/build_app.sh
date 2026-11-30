@@ -19,7 +19,11 @@ if [[ -z "${CLICKWHEEL_NO_PYTHON:-}" ]]; then
   PYDIR=$("$APP_DIR/bundle_python.sh")
 fi
 
-swift build -c release --arch arm64 --arch x86_64
+# Record the SDK the app is built with. Some toolchains (Xcode 27 beta) record the deployment target
+# (14.0) instead, and macOS then shows the app in the old style (no new window toolbars/tabs).
+SDK_VERSION=$(xcrun --show-sdk-version)
+swift build -c release --arch arm64 --arch x86_64 \
+  -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION"
 BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Clickwheel
 
 rm -rf "$OUT"
@@ -77,4 +81,4 @@ if [[ -d "$OUT/Contents/Resources/python" ]]; then
     done
 fi
 codesign --force --sign - "$OUT" >/dev/null
-echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"
+echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), SDK $SDK_VERSION, python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"

@@ -122,8 +122,9 @@ What still blocks a public release:
 - [ ] "Does my iPod work?": supported models and firmware, and how to find your model number.
 - [ ] Step-by-step guide with app screenshots; recovery page; FAQ (including the hearing warning
       for the volume limit).
-- [ ] README: a short user section linking to the site; the rest stays developer documentation.
-      Update the intro, badges and compatibility table for all five models.
+- [x] README rewritten for users (what you can change, does my iPod work, how to use it, safety,
+      questions); the technical content moved to `docs/DEVELOPERS.md` (2026-11-30). Link the site
+      from it once it exists.
 
 ## Phase 5: Beta, then 1.0
 
