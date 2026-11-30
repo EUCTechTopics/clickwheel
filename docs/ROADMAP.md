@@ -44,13 +44,14 @@ What still blocks a public release:
       `ClickwheelRepoPath` and the "choose the repository folder" dialog. Development override:
       Clickwheel ▸ Use Development Scripts…. Builds from the bundled scripts are byte-identical to
       the repo's (nano, 5.5G). (2026-11-30)
-- [ ] Remove the Python requirement (option A chosen, 2026-11-30). Done: `app/bundle_python.sh`
+- [x] Remove the Python requirement (option A chosen, 2026-11-30). Done: `app/bundle_python.sh`
       (Python 3.13.18, python-build-standalone 20261124, both archs pinned by sha256, merged with
       lipo, unused modules removed); the app uses `Contents/Resources/python/bin/python3`;
       `ipod_model.sh` takes `CLICKWHEEL_PYTHON` from `backup_fd.py`; Python runs with `-B` so it
       never writes into the signed app. App 56 MB, about 23 MB zipped. Builds with the bundled
       Python are byte-identical to the repo's on arm64 and x86_64 (nano, 5.5G). Opened with the user's iPod
-      connected: recognised, preview fine (2026-11-30). **To do:** a test write on a device.
+      connected: recognised, preview fine (2026-11-30). Test write with the self-contained app: the user removed all tweaks
+      (Apply), worked (2026-11-30).
       Note: running the x86_64 slice on an Apple Silicon Mac (`arch -x86_64`) goes through Rosetta,
       and macOS then warns that Clickwheel "will not open in macOS 28". Normal launches use the
       arm64 slice. Test the Intel slice on a real Intel Mac only.
