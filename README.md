@@ -11,7 +11,7 @@ macOS 14 or later · Apple Silicon and Intel · signed and notarized by Apple ·
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
-  <img src="docs/images/app-light.png" alt="Clickwheel with an iPod photo: a switch for each change on the left, all off, and a preview of the iPod's Music menu on the right" width="560">
+  <img src="docs/images/app-light.png" alt="Clickwheel with an iPod photo: a switch for each change on the left, all off, and a preview of the iPod's Music menu on the right" width="640">
 </picture>
 
 ---
@@ -64,7 +64,7 @@ the 4th generation).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/all-on-dark.png">
-  <img src="docs/images/all-on-light.png" alt="Clickwheel with every change switched on, the preview showing Labels and Producers, ready to Apply" width="560">
+  <img src="docs/images/all-on-light.png" alt="Clickwheel with every change switched on, the preview showing Labels and Producers, ready to Apply" width="640">
 </picture>
 
 **Your own pictures:** Option-click the Apple logo switch to pick your own picture instead (a BMP
