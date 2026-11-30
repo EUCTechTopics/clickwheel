@@ -10,6 +10,7 @@ APP_DIR=${0:A:h}
 REPO=${APP_DIR:h}
 OUT="$APP_DIR/build/Clickwheel.app"
 VERSION=$(<"$APP_DIR/VERSION")
+BUILD_NUMBER=$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)   # increases with every commit
 cd "$APP_DIR"
 
 PYDIR=""
@@ -52,7 +53,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Clickwheel reads iPod_Control/Device/SysInfo on the iPod to identify the model and firmware version. It never changes files on the iPod.</string>

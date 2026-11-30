@@ -31,9 +31,9 @@ What still blocks a public release:
 
 ## Decisions (open)
 
-- [ ] Is the repo public, or will it become public at release?
-- [ ] Apple Developer account ($99/year) for signing and notarization? Without one, users have to
-      get past a Gatekeeper warning.
+- [x] Is the repo public? Yes, `EUCTechTopics/clickwheel` is already public (2026-11-30).
+- [x] Apple Developer account: yes, the user has one (Developer ID Application certificate on the
+      user's Mac; notarization login stored as `clickwheel-notary`). (2026-11-30)
 - [ ] Python inside the app (recommended for 1.0) or a Swift rewrite of the patch engine?
 - [ ] Website address: `euctechtopics.github.io/clickwheel` or a custom domain?
 - [ ] Lowest macOS version to support (now 14; 12 or 13 would reach more older Macs).
@@ -89,9 +89,12 @@ What still blocks a public release:
 
 ## Phase 3: Distribution via GitHub
 
-- [ ] Sign the app with a Developer ID (hardened runtime, every binary inside, including the
-      bundled Python) and have Apple notarize and staple it. Check that `authopen` still works.
-- [ ] `Clickwheel-x.y.dmg` with a drag-to-Applications layout.
+- [x] Sign the app with a Developer ID (hardened runtime, every binary inside, including the
+      bundled Python) and have Apple notarize and staple it: `app/release.sh`, steps in
+      `docs/RELEASING.md`. 0.9.0 accepted by Apple, Gatekeeper: "Notarized Developer ID" (2026-11-30).
+      Tested by the user on another Mac with an iPod 4G: works (2026-11-30).
+- [x] `Clickwheel-x.y.dmg` with a link to Applications, signed, notarized and stapled (25 MB).
+      Tested on another Mac with an iPod 4G (2026-11-30).
 - [ ] GitHub Actions: pushing a version tag builds, signs, notarizes and attaches the DMG to a
       GitHub Release. Keep the signing secrets in the repo's Actions secrets.
 - [ ] Version number in the app; a "new version available" check against the GitHub Releases API
