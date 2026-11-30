@@ -12,11 +12,18 @@ symlinks = {"Applications": "/Applications"}
 icon = defines.get("icon")               # noqa: F821 (the disk's own icon: the app icon)
 background = defines["background"]       # noqa: F821 (app/make_dmg_background.swift, 1x + 2x TIFF)
 
-# 640×400 points of content, matching the background; the icons sit either side of its arrow.
-window_rect = ((200, 120), (640, 400))
-icon_size = 128
+# 660×400 points of content, matching the background; the icons sit either side of its arc.
+window_rect = ((200, 120), (660, 400))
+icon_size = 115
 text_size = 13
-icon_locations = {appname: (170, 185), "Applications": (470, 185)}
+icon_locations = {
+    appname: (165, 168),
+    "Applications": (495, 168),
+    # the hidden files, far below the window (in case Finder shows hidden files)
+    ".background.tiff": (170, 1000),
+    ".VolumeIcon.icns": (330, 1000),
+    ".DS_Store": (490, 1000),
+}
 hide_extensions = [appname]              # "Clickwheel", not "Clickwheel.app"
 default_view = "icon-view"
 show_status_bar = False
