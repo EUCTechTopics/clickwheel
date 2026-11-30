@@ -125,6 +125,8 @@ nor Apple's developer tools. For working on the scripts without rebuilding, use
   `off.png` (every switch off) becomes `app-<appearance>.png` and `all.png` (every switch on)
   becomes `all-on-<appearance>.png`. The window is set to 940×730 points for the screenshots and
   put back to its own size before the app quits.
+  Compress them before committing: `pngquant --quality 80-98 --speed 1 --strip --ext .png --force docs/images/*.png`
+  (`brew install pngquant`; about 70% smaller, no visible difference).
   Without `CLICKWHEEL_SCREENCAPTURE` the window is rendered offscreen: no screen access needed, but
   no window corners or shadow, and dark-mode switches lose their tint.
 
