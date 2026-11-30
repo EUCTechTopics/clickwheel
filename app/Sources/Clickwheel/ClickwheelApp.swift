@@ -32,6 +32,9 @@ struct ClickwheelApp: App {
                 }
             }
         }
+        Settings {
+            MixSettings().environment(state)
+        }
         Window("Clickwheel Details", id: "details") {
             DetailsView()
                 .environment(state)

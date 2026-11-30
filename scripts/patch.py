@@ -25,6 +25,8 @@ Patches:
   --labels     rename the English "Genres" menu labels to "Labels" (5 strings)
   --composers  after picking a genre/label, show Composers instead of Artists (1 byte)
   --producers  rename the English "Composers" menu labels to "Producers" (5 strings)
+  --mixes [NAME]  iPod Video: rename the English "Podcasts" menus to NAME (default "Mixies"; at most 8
+               characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
   --logo       iPod photo and iPod Video: the boot Apple logo upside down (in the encrypted aupd image)
@@ -39,7 +41,7 @@ Safety: the input must be a full firmware partition of the selected model whose 
 exact expected size and a valid checksum, and every patched location must contain exactly the
 expected original bytes (or already the patched bytes). Otherwise the script stops without writing.
 """
-import argparse, hashlib, json, os, struct, sys
+import argparse, hashlib, json, os, re, struct, sys
 
 ENTRY = 0x4200                  # first image-directory entry (format v3: dir_off 0x4000 + 0x200)
 CHK_OFF = ENTRY + 28            # osos checksum field (partition offset 0x421C)
@@ -99,6 +101,15 @@ MODELS = {
             'producers': {
                 'desc': 'English "Composers" -> "Producers" (5 menu strings)',
                 'edits': [(o, b'Composers', b'Producers') for o in (0x4B5A0C, 0x4B6744, 0x4B7FA6, 0x4B814C, 0x4B884C)],
+                'context': [],
+            },
+            'mixes': {
+                # The English "Podcasts" strings (not "Video Podcasts"): main menu, Music menu, settings
+                # lists. Each is NUL-terminated in a padded slot, so a shorter name ends with NULs.
+                # A free name ('rename'): the user picks it (default "Mixies"), at most 8 characters.
+                'desc': 'English "Podcasts" -> your own name (4 menu strings)',
+                'rename': {'old': b'Podcasts', 'default': 'Mixies'},
+                'edits': [(o, b'Podcasts', b'Mixies\x00\x00') for o in (0x4B58B8, 0x4B5B04, 0x4B7FDA, 0x4B8828)],
                 'context': [],
             },
             'logo': {
@@ -549,8 +560,36 @@ def images(buf):
         out.append({'type': typ.decode(), 'offset': devoff + sector(buf), 'length': length})
     return out
 
+RENAME_OK = re.compile(rb'[A-Za-z0-9 &\'!+.\-]{1,8}')
+
+
+def rename_name(buf, p):
+    """The name in a 'rename' patch's slots: the original (bytes), one valid new name, or None."""
+    old = p['rename']['old']
+    slots = {bytes(buf[o:o + len(old)]) for o, _, _ in p['edits']}
+    if len(slots) != 1:
+        return None
+    cur = slots.pop()
+    if cur == old:
+        return old
+    name = cur.rstrip(b'\0')
+    return name if RENAME_OK.fullmatch(name) and b'\0' not in name else None
+
+
+def rename_bytes(name, p):
+    """A new name for a 'rename' patch as slot bytes, or an error message."""
+    old = p['rename']['old']
+    raw = name.encode('ascii', 'replace')
+    if not RENAME_OK.fullmatch(raw) or len(raw) > len(old):
+        return None, f'"{name}": use 1 to {len(old)} letters, digits, spaces or & \' ! + . -'
+    return raw.ljust(len(old), b'\0'), None
+
+
 def state(buf, p):
     """'original', 'applied' or 'mismatch' for one patch."""
+    if 'rename' in p:        # a free name: the original, or any valid name in every slot
+        n = rename_name(buf, p)
+        return 'mismatch' if n is None else 'original' if n == p['rename']['old'] else 'applied'
     if 'cipher' in p:        # decrypted: Apple's, Apple's flipped, or another picture ('custom')
         return cipher_state(buf, p['cipher'])
     if 'picture' in p:       # any content is 'applied' (a custom picture); Apple's pixels are 'original'
@@ -602,6 +641,8 @@ def main():
     ap.add_argument('--labels', action='store_true', help='English "Genres" -> "Labels"')
     ap.add_argument('--composers', action='store_true', help='Genre/Label list opens Composers instead of Artists')
     ap.add_argument('--producers', action='store_true', help='English "Composers" -> "Producers"')
+    ap.add_argument('--mixes', nargs='?', const='Mixies', metavar='NAME',
+                    help='iPod Video: English "Podcasts" -> NAME (default "Mixies", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--dnd', metavar='FILE.bmp',
                     help='iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP); "keep" keeps the one on the iPod')
@@ -641,7 +682,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'producers', 'logo', 'dnd', 'volume'):
+    for n in ('labels', 'composers', 'producers', 'mixes', 'logo', 'dnd', 'volume'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
@@ -666,6 +707,7 @@ def main():
               'osos': {'offset': start, 'length': length, 'checksum': chk, 'stock': osos_stock},
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'patches': {n: {'state': states[n], 'desc': p['desc'],
+                              **({'name': (rename_name(orig, p) or b'').decode('ascii', 'replace')} if 'rename' in p else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}
     bad = [n for n, s in states.items() if s == 'mismatch']
@@ -686,6 +728,19 @@ def main():
     for n in wanted + removed:
         if states[n] == 'mismatch':
             fail(f'patch "{n}": the firmware does not contain the expected bytes')
+    for n in wanted + removed:
+        p = patches[n]
+        if 'rename' not in p:
+            continue
+        old = p['rename']['old']
+        cur = [bytes(orig[o:o + len(old)]) for o, _, _ in p['edits']]
+        if n in wanted:
+            new, err = rename_bytes(getattr(a, n), p)
+            if err:
+                fail(f'--{n} {err}')
+            p['edits'] = [(o, c, new) for (o, _, _), c in zip(p['edits'], cur)]
+        else:                                          # removals write `old` (here: the original name)
+            p['edits'] = [(o, old, c) for (o, _, _), c in zip(p['edits'], cur)]
     originals = a.originals or os.path.join(os.path.dirname(os.path.abspath(a.input)), 'originals')
     save_originals = []
     for n in wanted + removed:

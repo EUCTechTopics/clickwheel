@@ -37,6 +37,7 @@ struct MainView: View {
         }
         .navigationTitle("Clickwheel")
         .hiddenToolbarBackground()
+        .sheet(item: $state.pendingMix) { m in MixSheet(mix: m).environment(state) }
         .alert(item: $state.alert) { a in
             if a.fullDiskAccess {
                 Alert(title: Text(a.title), message: Text(a.message),
@@ -253,6 +254,10 @@ struct ChangeRow: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Button("Choose Another…") { choose() }.controlSize(.small)
                     }
+                } else if patch.freeName {
+                    Text(on ? "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name."
+                            : "Option-click the switch to choose your own name (up to 8 characters).")
+                        .font(.caption).foregroundStyle(.tertiary)
                 } else if patch.ownPictureOptional(on: state.model) {
                     Text("Option-click the switch to use your own \(patch.pictureSize(on: state.model).width)×\(patch.pictureSize(on: state.model).height) BMP instead.")
                         .font(.caption).foregroundStyle(.tertiary)
@@ -265,6 +270,10 @@ struct ChangeRow: View {
                     let option = NSEvent.modifierFlags.contains(.option)
                     let command = NSEvent.modifierFlags.contains(.command)
                     withAnimation(.snappy(duration: 0.2)) { state.previewMode = patch.previewMode }
+                    if option && patch.freeName {
+                        askName()      // on (or a new name) when a valid name is given; cancelling changes nothing
+                        return
+                    }
                     if v && command && patch.ownPictureOptional(on: state.model) {
                         mirror()       // easter egg: Apple's logo mirrored left-right
                         return
@@ -291,6 +300,32 @@ struct ChangeRow: View {
     }
 
     /// Easter egg: switch the boot logo on as Apple's logo mirrored left-right (patch.py --logo-image mirror).
+    /// Asks for the name of a free rename (e.g. Podcasts → your own), up to 8 characters.
+    private func askName() {
+        let alert = NSAlert()
+        alert.messageText = "Name for the Podcasts menu"
+        alert.informativeText = "Up to 8 characters: letters, digits, spaces and & ' ! + . -"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.stringValue = state.chosenName(patch)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard AppState.validName(name), name != "Podcasts" else {
+            state.alert = AppState.AlertInfo(title: "That name doesn't fit",
+                                             message: "Use 1 to 8 letters, digits, spaces or & ' ! + . -")
+            return
+        }
+        withAnimation(.snappy(duration: 0.2)) {
+            state.customNames[patch] = name
+            state.selected.insert(patch)
+            state.flashed = nil
+        }
+        state.schedulePlan()
+    }
+
     private func mirror() {
         withAnimation(.snappy(duration: 0.2)) {
             state.customPictures[patch] = nil
@@ -665,5 +700,34 @@ extension View {
         } else {
             self.toolbarBackground(.hidden, for: .windowToolbar)
         }
+    }
+}
+
+/// Clickwheel ▸ Settings: which playlists become Mixies.
+struct MixSettings: View {
+    @Environment(AppState.self) private var state
+    @State private var prefix = ""
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Playlist prefix", text: $prefix, prompt: Text("mix_"))
+                    .onSubmit(save)
+                Text("Playlists in Music whose name starts with this become series under Mixies (any capitals). For example, with “\(prefix.isEmpty ? "mix_" : prefix)” the playlist “\(prefix.isEmpty ? "mix_" : prefix)Summer” becomes the series “Summer”. After converting, the playlists themselves are hidden on the iPod.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Mixies")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        .onAppear { prefix = state.mixPrefix }
+        .onDisappear(perform: save)
+    }
+
+    private func save() {
+        let p = prefix.trimmingCharacters(in: .whitespaces)
+        if !p.isEmpty && p != state.mixPrefix { state.mixPrefix = p }
     }
 }

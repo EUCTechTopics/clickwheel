@@ -77,16 +77,19 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, producers, logo, dnd, volume
+    case labels, composers, producers, mixes, logo, dnd, volume
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
         switch self {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
+        case .mixes: return model?.isVideo == true
         default: return true
         }
     }
+    /// A rename with a name the user picks (Option-click asks for it; the default is "Mixies").
+    var freeName: Bool { self == .mixes }
     /// Turning it on asks for a picture file (a BMP of `pictureSize`).
     var takesPicture: Bool { self == .dnd }
     /// The preview screen that shows this change.
@@ -104,6 +107,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "Genres → Labels"
         case .composers: return "Label → Composers"
         case .producers: return "Composers → Producers"
+        case .mixes: return "Podcasts → Mixes"
         case .logo: return "Apple logo upside down"
         case .dnd: return "Own “Do not disconnect” picture"
         case .volume: return "No volume limit"
@@ -115,6 +119,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "tag"
         case .composers: return "arrow.triangle.branch"
         case .producers: return "slider.horizontal.3"
+        case .mixes: return "waveform"
         case .logo: return "apple.logo"
         case .dnd: return "photo"
         case .volume: return "speaker.wave.3"
@@ -126,6 +131,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "Rename Genres to Labels"
         case .composers: return "Open a label to see its composers"
         case .producers: return "Rename Composers to Producers"
+        case .mixes: return "Rename Podcasts to Mixes"
         case .logo: return "Flip the Apple logo upside down"
         case .dnd: return "Use your own “Do not disconnect” picture"
         case .volume: return "Remove the volume limit"
@@ -136,6 +142,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "For collections sorted by record label. The Genres menu is called Labels."
         case .composers: return "Picking a label (or genre) lists its composers, then albums, then songs. Normally it lists artists."
         case .producers: return "For people who keep the producer in the Composer field. The Composers menu is called Producers."
+        case .mixes: return "The Podcasts menu is called Mixes. Drop an MP3 on the iPod on the right to add a mix."
         case .logo: return "The Apple logo shown while the iPod starts up is upside down."
         case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
@@ -146,6 +153,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "Labels"
         case .composers: return "Composers per label"
         case .producers: return "Producers"
+        case .mixes: return "Mixes"
         case .logo: return "Upside-down logo"
         case .dnd: return "Own Do not disconnect picture"
         case .volume: return "No volume limit"
@@ -156,6 +164,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "Renames the English Genres menu to Labels (5 strings, same length)."
         case .composers: return "Picking a label opens its Composers instead of its Artists (1 bytecode operand)."
         case .producers: return "Renames the English Composers menu to Producers (5 strings, same length)."
+        case .mixes: return "Renames the English Podcasts menus to Mixes (4 strings, ended early with NULs; Video Podcasts stays)."
         case .logo: return "Flips the boot logo, or puts your own BMP there, in the encrypted aupd image (same size); the iPod copies it into its boot ROM at the next start."
         case .dnd: return "Replaces the 100×100 picture (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
         case .volume: return "The volume-cap check (which sets the maximum to 216 instead of 256) always answers no: and r0, r0, #1 becomes #0 (2 bytes, checksum unchanged)."
@@ -232,7 +241,7 @@ struct LibraryReport: Decodable {
 struct PatchReport: Decodable {
     struct Osos: Decodable { let offset: Int; let length: Int; let checksum: UInt32; let stock: Bool? }
     struct Edit: Decodable { let offset: Int; let old: String; let new: String }
-    struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit] }
+    struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit]; let name: String? }
     struct Image: Decodable { let type: String; let offset: Int; let length: Int }
     struct Change: Decodable { let offset: Int; let old: UInt8; let new: UInt8 }
 
