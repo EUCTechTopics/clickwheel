@@ -89,8 +89,8 @@ open app/build/Clickwheel.app
 The app is self-contained: it carries its own copy of `scripts/` and a standalone Python 3
 (`app/bundle_python.sh` downloads two pinned [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
 builds, checks their sha256 and merges them), so the Mac it runs on needs neither this repository
-nor Apple's developer tools. For working on the scripts without rebuilding, use
-*Clickwheel ▸ Use Development Scripts…* and pick your checkout.
+nor Apple's developer tools. After a change to `scripts/`, rebuild the app
+(`CLICKWHEEL_NO_PYTHON=1 app/build_app.sh` is quicker and uses `/usr/bin/python3`).
 
 - **Apply** asks for your Mac password once (macOS's own dialog, `/usr/libexec/authopen`), which
   gives Clickwheel a handle to the firmware partition and nothing else. The app never sees your

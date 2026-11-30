@@ -82,7 +82,7 @@ final class AppState {
     private static func migratePreferences() {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "migratedOldPreferences"), let old = UserDefaults(suiteName: "io.github.clickwheel") else { return }
-        for key in ["recoveryGuideSeen", "repoPath"] where d.object(forKey: key) == nil {
+        for key in ["recoveryGuideSeen"] where d.object(forKey: key) == nil {
             if let v = old.object(forKey: key) { d.set(v, forKey: key) }
         }
         d.set(true, forKey: "migratedOldPreferences")
@@ -90,8 +90,9 @@ final class AppState {
 
     init() {
         Self.migratePreferences()
+        UserDefaults.standard.removeObject(forKey: "repoPath")   // from the removed "Use Development Scripts…"
         repo = Self.locateRepo()
-        if let repo { info("scripts: \(repo.path)\(usingDevelopmentScripts ? " (development)" : ""), python: \(Self.python)") }
+        if let repo { info("scripts: \(repo.path), python: \(Self.python)") }
         else { err("Clickwheel's scripts are missing from the app; please download it again") }
         if let other = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_OTHER"] {
             // Developer aid for UI review: windows | several, no device access at all.
@@ -124,14 +125,10 @@ final class AppState {
 
     // MARK: repo
 
-    /// Where the scripts come from: a folder chosen via Clickwheel ▸ Use Development Scripts… (for
-    /// working on them without rebuilding), else the copy inside the app (Contents/Resources/scripts).
+    /// Where the scripts come from: the copy inside the app (Contents/Resources/scripts).
     static func locateRepo() -> URL? {
         let fm = FileManager.default
         func isRepo(_ u: URL) -> Bool { fm.fileExists(atPath: u.appendingPathComponent("scripts/patch.py").path) }
-        if let saved = UserDefaults.standard.string(forKey: "repoPath"), isRepo(URL(fileURLWithPath: saved)) {
-            return URL(fileURLWithPath: saved)
-        }
         if let res = Bundle.main.resourceURL, isRepo(res) { return res }
         // `swift run` during development: the repository the package sits in.
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
@@ -148,31 +145,6 @@ final class AppState {
         }
         return "/usr/bin/python3"
     }()
-
-    var usingDevelopmentScripts: Bool { UserDefaults.standard.string(forKey: "repoPath") != nil }
-
-    func chooseRepo() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.message = "Choose a Clickwheel repository folder (the one containing scripts/patch.py). Its scripts are used instead of the ones inside the app."
-        guard panel.runModal() == .OK, let u = panel.url else { return }
-        guard FileManager.default.fileExists(atPath: u.appendingPathComponent("scripts/patch.py").path) else {
-            alert = AlertInfo(title: "Not a Clickwheel repository", message: "\(u.path) has no scripts/patch.py.")
-            return
-        }
-        UserDefaults.standard.set(u.path, forKey: "repoPath")
-        repo = u
-        info("scripts: \(u.path) (development)")
-        Task { await refreshFiles() }
-    }
-
-    func useBundledScripts() {
-        UserDefaults.standard.removeObject(forKey: "repoPath")
-        repo = Self.locateRepo()
-        info("scripts: \(repo?.path ?? "none")")
-        Task { await refreshFiles() }
-    }
 
     var model: IPodModel? { device?.model }
     /// The changes offered for the connected iPod.
@@ -920,7 +892,7 @@ final class AppState {
         #endif
         var r = ["Clickwheel diagnostics",
                  "app: \(b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") (\(arch)), "
-                    + "python: \(Self.python.hasPrefix("/usr/bin") ? "system" : "bundled"), scripts: \(usingDevelopmentScripts ? "development" : repo.map { $0 == Bundle.main.resourceURL ? "bundled" : "checkout" } ?? "missing")",
+                    + "python: \(Self.python.hasPrefix("/usr/bin") ? "system" : "bundled"), scripts: \(repo.map { $0 == Bundle.main.resourceURL ? "bundled" : "checkout" } ?? "missing")",
                  "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
                  "screen: \(phaseSummary)",
                  "iPods: \(macIPodCount) Mac-formatted, " + (otherIPods.isEmpty ? "no others" : otherIPods.map { $0.windows ? "Windows-formatted" : "no firmware partition" }.joined(separator: ", "))]

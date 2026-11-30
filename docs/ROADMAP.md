@@ -41,8 +41,8 @@ What still blocks a public release:
 ## Phase 1: Self-contained app (first, everything else depends on it)
 
 - [x] Put `scripts/` (including `patchdata/`) inside the app (`Contents/Resources/scripts`); remove
-      `ClickwheelRepoPath` and the "choose the repository folder" dialog. Development override:
-      Clickwheel ▸ Use Development Scripts…. Builds from the bundled scripts are byte-identical to
+      `ClickwheelRepoPath` and the "choose the repository folder" dialog. (The development override,
+      Clickwheel ▸ Use Development Scripts…, was removed again: rebuild after a script change.) Builds from the bundled scripts are byte-identical to
       the repo's (nano, 5.5G). (2026-11-30)
 - [x] Remove the Python requirement (option A chosen, 2026-11-30). Done: `app/bundle_python.sh`
       (Python 3.13.18, python-build-standalone 20261124, both archs pinned by sha256, merged with

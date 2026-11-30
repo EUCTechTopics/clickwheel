@@ -203,8 +203,8 @@ Same workflow and the same rules. The 4G scripts refuse an iPod photo (same 32 M
 `app/` holds a native macOS app (SwiftUI) that runs the same scripts: `app/build_app.sh`, then
 `open app/build/Clickwheel.app`. The app is self-contained: `build_app.sh` copies `scripts/` into
 `Contents/Resources/scripts` and a standalone universal Python (`app/bundle_python.sh`, pinned by
-sha256, cached in `app/.cache/`) into `Contents/Resources/python`, so after a script change, rebuild
-(or use Clickwheel ▸ Use Development Scripts…). Scripts the app runs must not call
+sha256, cached in `app/.cache/`) into `Contents/Resources/python`, so after a script change, rebuild.
+Scripts the app runs must not call
 `/usr/bin/python3` (it needs Apple's developer tools): use `sys.executable`, or `CLICKWHEEL_PYTHON`
 in shell scripts. It needs no Terminal and makes no safety copy in `firmware/`: Apply
 asks for the password once (macOS's own dialog via `/usr/libexec/authopen`, see
