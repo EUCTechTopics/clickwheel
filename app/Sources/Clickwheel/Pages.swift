@@ -167,7 +167,12 @@ struct DeviceHeader: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(state.device?.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
                 Text(facts).foregroundStyle(.secondary)
-                status
+                // The status line always takes its space, so the name and facts don't move when it appears.
+                ZStack(alignment: .leading) {
+                    Text(" ").font(.callout).hidden()
+                    status.transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.2), value: state.checking || state.stage == .read)
             }
         }
     }
@@ -377,7 +382,7 @@ struct ActionBar: View {
             }
         }
         .confirmationDialog(confirmTitle, isPresented: $confirm) {
-            Button(state.selected.isEmpty ? "Remove All Tweaks" : "Apply") { Task { await state.apply() } }
+            Button(state.selected.isEmpty ? "Remove All Changes" : "Apply") { Task { await state.apply() } }
         } message: {
             Text(confirmMessage)
         }
@@ -385,7 +390,7 @@ struct ActionBar: View {
 
     private var confirmTitle: String {
         let name = state.device?.volumeName.map { "“\($0)”" } ?? "your iPod"
-        return state.selected.isEmpty ? "Remove all tweaks from \(name)?" : "Apply your tweaks to \(name)?"
+        return state.selected.isEmpty ? "Remove all changes from \(name)?" : "Apply your changes to \(name)?"
     }
     private var confirmMessage: String {
         "macOS asks for your Mac password. Keep the iPod connected until Clickwheel is done. Your music isn't touched."
@@ -442,7 +447,7 @@ struct ActionBar: View {
         HStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(Theme.phosphor)
             VStack(alignment: .leading, spacing: 3) {
-                Text(state.selected.isEmpty ? "Done. Your iPod has Apple's original software again." : "Done. Your tweaks are on the iPod.").font(.headline)
+                Text(state.selected.isEmpty ? "Done. Your iPod has Apple's original software again." : "Done. Your changes are on the iPod.").font(.headline)
                 Text("Eject it to finish. It then restarts by itself.")
                     .font(.callout).foregroundStyle(.secondary)
             }

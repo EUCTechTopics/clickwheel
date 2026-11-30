@@ -676,7 +676,7 @@ final class AppState {
         begin([.prepare, .install, .verify])
         defer { end() }
         guard let auth = await authorize(read: true, write: true,
-                                          prompt: "Clickwheel wants to apply your tweaks to the iPod. Your music isn't touched.") else { return }
+                                          prompt: "Clickwheel wants to apply your changes to the iPod. Your music isn't touched.") else { return }
         guard await prepareDevice() else { return }
 
         if hasPending, let p = pending, let c = current {
