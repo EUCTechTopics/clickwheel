@@ -4,16 +4,21 @@ on:
   pull_request:
 permissions:
   contents: read
+# Synthetic firmware only (no Apple code); the round trips on real dumps run locally.
 jobs:
-  python:
-    # Synthetic firmware only (no Apple code); the round trips on real dumps run locally.
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.9", "3.13"]     # Apple's /usr/bin/python3 and the Python bundled in the app
+  mac-system-python:
+    # Apple's /usr/bin/python3, as used by the command-line scripts
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - run: /usr/bin/python3 --version
+      - run: /usr/bin/python3 -m unittest discover -s tests -v
+  python-313:
+    # the Python version bundled in Clickwheel.app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.13"
       - run: python -m unittest discover -s tests -v

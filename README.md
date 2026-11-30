@@ -365,7 +365,7 @@ removals and refusals, plus `write_sectors.py` against a file standing in for th
 firmware dumps on the Mac (`firmware/*.bin`, or the app's copies in
 `~/Library/Application Support/Clickwheel`), the tests also check that every tweak can be put on and
 taken off again with the original bytes coming back. They only read the dumps. GitHub Actions runs the
-synthetic tests on every push (Python 3.9 and 3.13).
+synthetic tests on every push (Apple's `/usr/bin/python3` on a Mac, and Python 3.13 as bundled in the app).
 
 ## Roadmap: a light, modern iPodWizard for Mac
 
