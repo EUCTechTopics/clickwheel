@@ -21,7 +21,39 @@ A release is a signed, notarized `Clickwheel-<version>.dmg` that opens without w
    ```
 3. The standalone Python is downloaded once by `app/bundle_python.sh` (pinned by sha256).
 
-## Making a release
+## Making a release on GitHub (usual)
+
+`.github/workflows/release.yml` does everything on a GitHub Mac when a version tag is pushed:
+
+1. Set the version in `app/VERSION`, commit and push.
+2. `git tag v<version> && git push origin v<version>` (the tag must match `app/VERSION`).
+3. GitHub ▸ Actions ▸ the "release" run ▸ **Review deployments** ▸ Approve. Signing waits for this.
+4. After about 20 minutes a **draft** release holds the DMG and `.sha256`. Edit the notes, test the
+   DMG if you like, and press **Publish**. Nothing is public before that.
+
+### One-time setup for GitHub
+
+The `release` environment (Settings ▸ Environments) needs the owner's approval for every run and is
+only available to `v*` tags. Its secrets (never in the repository, never shared with forks):
+
+1. **Certificate**: Keychain Access ▸ My Certificates ▸ right-click "Developer ID Application: …" ▸
+   Export ▸ `.p12` with a new password. Then, in the repo folder:
+   ```
+   base64 -i ~/Desktop/Certificates.p12 | gh secret set DEVELOPER_ID_P12 --env release
+   gh secret set DEVELOPER_ID_P12_PASSWORD --env release          # asks for the export password
+   ```
+2. **Notarization key**: App Store Connect ▸ Users and Access ▸ Integrations ▸ App Store Connect API
+   ▸ Team Keys ▸ + (access: Developer). Download the `.p8` (possible only once) and note the Key ID
+   and Issuer ID. Then:
+   ```
+   gh secret set NOTARY_KEY_P8 --env release < ~/Downloads/AuthKey_XXXXXXXXXX.p8
+   gh secret set NOTARY_KEY_ID --env release                     # asks for the Key ID
+   gh secret set NOTARY_ISSUER_ID --env release                  # asks for the Issuer ID
+   ```
+3. Delete the exported `.p12` and `.p8` files. If one ever leaks, revoke the key in App Store Connect
+   and the certificate at developer.apple.com.
+
+## Making a release on this Mac
 
 1. Set the version in `app/VERSION` (e.g. `0.9.0`; the build number is the commit count).
 2. Run the tests: `python3 -m unittest discover -s tests`.

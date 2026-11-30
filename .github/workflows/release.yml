@@ -1,0 +1,87 @@
+name: release
+# Push a tag like v0.9.1 (matching app/VERSION) to build, sign and notarize Clickwheel-<version>.dmg
+# and attach it to a DRAFT release. Nothing is public until you press Publish on GitHub.
+#
+# Signing runs in the "release" environment: it waits for the owner's approval, and only that
+# environment holds the secrets (see docs/RELEASING.md):
+#   DEVELOPER_ID_P12, DEVELOPER_ID_P12_PASSWORD     the Developer ID Application certificate (base64 .p12)
+#   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER_ID  an App Store Connect API key for notarization
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: write        # create the draft release
+      id-token: write        # build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0       # the build number is the commit count
+          persist-credentials: false
+
+      - name: Check the tag matches app/VERSION
+        run: |
+          version=$(<app/VERSION)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match app/VERSION ($version)"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Tests
+        run: /usr/bin/python3 -m unittest discover -s tests
+
+      - name: Load the signing certificate into a temporary keychain
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpw=$(openssl rand -hex 24)
+          printf '%s' "$P12" | base64 -D > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          printf '%s' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          security find-identity -v -p codesigning "$kc"
+
+      - name: Build, sign and notarize
+        env:
+          CLICKWHEEL_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          CLICKWHEEL_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          CLICKWHEEL_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: app/release.sh
+
+      - name: Build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: app/build/Clickwheel-${{ env.VERSION }}.dmg
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=(); [[ "$VERSION" == 0.* || "$VERSION" == *-* ]] && pre=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${pre[@]}" \
+            --title "Clickwheel $VERSION" --generate-notes \
+            "app/build/Clickwheel-$VERSION.dmg" "app/build/Clickwheel-$VERSION.dmg.sha256"
+
+      - name: Remove the keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"

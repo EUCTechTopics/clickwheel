@@ -10,6 +10,8 @@
 #   CLICKWHEEL_SIGN_ID="Developer ID Application: Name (TEAMID)"   which certificate (default: the only one)
 #   CLICKWHEEL_NOTARY_PROFILE=clickwheel-notary                     which stored notarization login
 #   CLICKWHEEL_SKIP_NOTARIZE=1                                      sign only (for a quick local check)
+#   CLICKWHEEL_NOTARY_KEY=AuthKey.p8 CLICKWHEEL_NOTARY_KEY_ID=… CLICKWHEEL_NOTARY_ISSUER=…
+#                                     notarize with an App Store Connect API key instead (GitHub Actions)
 set -euo pipefail
 APP_DIR=${0:A:h}
 BUILD="$APP_DIR/build"
@@ -17,6 +19,11 @@ APP="$BUILD/Clickwheel.app"
 VERSION=$(<"$APP_DIR/VERSION")
 DMG="$BUILD/Clickwheel-$VERSION.dmg"
 PROFILE=${CLICKWHEEL_NOTARY_PROFILE:-clickwheel-notary}
+if [[ -n "${CLICKWHEEL_NOTARY_KEY:-}" ]]; then
+  NOTARY_AUTH=(--key "$CLICKWHEEL_NOTARY_KEY" --key-id "$CLICKWHEEL_NOTARY_KEY_ID" --issuer "$CLICKWHEEL_NOTARY_ISSUER")
+else
+  NOTARY_AUTH=(--keychain-profile "$PROFILE")
+fi
 
 step() { print -P "\n%B==> $*%b" }
 
@@ -46,13 +53,13 @@ sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
 notarize() {
-  xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json > "$BUILD/notary.json" || true
+  xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait --output-format json > "$BUILD/notary.json" || true
   local id result
   id=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$BUILD/notary.json")
   result=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$BUILD/notary.json")
   echo "notarization $id: $result"
   if [[ "$result" != Accepted ]]; then
-    [[ -n "$id" ]] && xcrun notarytool log "$id" --keychain-profile "$PROFILE" >&2
+    [[ -n "$id" ]] && xcrun notarytool log "$id" "${NOTARY_AUTH[@]}" >&2
     echo "Notarization failed; see the log above." >&2
     exit 1
   fi
@@ -73,7 +80,12 @@ trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Clickwheel.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -quiet -volname "Clickwheel $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+# hdiutil sometimes fails with "Resource busy" on build machines; try a few times
+for try in 1 2 3; do
+  hdiutil create -quiet -volname "Clickwheel $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" && break
+  (( try == 3 )) && exit 1
+  sleep 5
+done
 codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
 
 if [[ -z "${CLICKWHEEL_SKIP_NOTARIZE:-}" ]]; then
@@ -86,5 +98,5 @@ if [[ -z "${CLICKWHEEL_SKIP_NOTARIZE:-}" ]]; then
   spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 fi
 
-shasum -a 256 "$DMG" | tee "$DMG.sha256"
+(cd "$BUILD" && shasum -a 256 "$DMG:t" | tee "$DMG:t.sha256")     # file name only, so users can check it
 step "Done: $DMG ($(du -h "$DMG" | cut -f1))"

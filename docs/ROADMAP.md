@@ -95,8 +95,14 @@ What still blocks a public release:
       Tested by the user on another Mac with an iPod 4G: works (2026-11-30).
 - [x] `Clickwheel-x.y.dmg` with a link to Applications, signed, notarized and stapled (25 MB).
       Tested on another Mac with an iPod 4G (2026-11-30).
-- [ ] GitHub Actions: pushing a version tag builds, signs, notarizes and attaches the DMG to a
-      GitHub Release. Keep the signing secrets in the repo's Actions secrets.
+- [x] First release by hand: v0.9.0 published as a pre-release with `gh release create`
+      (https://github.com/EUCTechTopics/clickwheel/releases/tag/v0.9.0), DMG + `.sha256`; the download
+      matches the notarized DMG. README links to the latest release. (2026-11-30)
+- [x] GitHub Actions (`.github/workflows/release.yml`): pushing a `v<version>` tag builds, signs,
+      notarizes and attaches the DMG to a draft release, with build provenance. Secrets live only in
+      the `release` environment (owner approval required, `v*` tags only). (2026-11-30)
+- [ ] Secrets added (certificate `.p12`, App Store Connect API key) and a first release built by
+      GitHub.
 - [ ] Version number in the app; a "new version available" check against the GitHub Releases API
       (Sparkle is optional).
 - [ ] Legal housekeeping: a "not affiliated with Apple" disclaimer in the app, README and site; no

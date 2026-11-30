@@ -11,6 +11,10 @@
 ![claude code](https://img.shields.io/badge/guided%20by-Claude%20Code-d97757)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
+**[⬇ Download Clickwheel for Mac](https://github.com/EUCTechTopics/clickwheel/releases/latest)** (macOS 14 or
+later, Apple Silicon or Intel; signed and notarized). Open the DMG, drag Clickwheel to Applications,
+connect your iPod. The rest of this page is for people who want the details or the command line.
+
 If you use the iPod's *Genre* tag for the **record label**, this makes the menus match:
 
 | | Stock firmware | Patched |
