@@ -119,10 +119,12 @@ nor Apple's developer tools. For working on the scripts without rebuilding, use
 - **Screenshots** (`docs/images/`): put a copy of an iPod photo dump in a folder as `ipod.bin`, then
   run, from Terminal (which needs Screen Recording permission), once with `light` and once with `dark`:
   ```
-  CLICKWHEEL_APPEARANCE=light CLICKWHEEL_DEMO=/path/to/folder CLICKWHEEL_SNAPSHOT=/path/to/out \
-    CLICKWHEEL_SCREENCAPTURE=1 app/build/Clickwheel.app/Contents/MacOS/Clickwheel
+  CLICKWHEEL_APPEARANCE=light CLICKWHEEL_DEMO=/path/to/folder CLICKWHEEL_DEMO_DND=/path/to/100x100.bmp \
+    CLICKWHEEL_SNAPSHOT=/path/to/out CLICKWHEEL_SCREENCAPTURE=1 app/build/Clickwheel.app/Contents/MacOS/Clickwheel
   ```
-  `changed.png` becomes `app-<appearance>.png` and `working.png` becomes `applying-<appearance>.png`.
+  `off.png` (every switch off) becomes `app-<appearance>.png` and `all.png` (every switch on)
+  becomes `all-on-<appearance>.png`. The window is set to 940×730 points for the screenshots and
+  put back to its own size before the app quits.
   Without `CLICKWHEEL_SCREENCAPTURE` the window is rendered offscreen: no screen access needed, but
   no window corners or shadow, and dark-mode switches lose their tint.
 

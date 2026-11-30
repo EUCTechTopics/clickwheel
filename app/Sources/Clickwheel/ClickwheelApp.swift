@@ -128,10 +128,33 @@ enum Snapshotter {
         }
         guard ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil else { NSApp.terminate(nil); return }
         state.device?.volumeName = demoName ?? "Demo's iPod"   // the screenshots show the demo iPod's own name
+        // a little taller, so the list fits with every switch on (and the extra picture row)
+        let mainWindow = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent == nil })
+        let savedFrame = mainWindow?.frame      // put back before quitting: macOS remembers the size
+        if let w = mainWindow, let saved = savedFrame {
+            w.setContentSize(NSSize(width: 940, height: 730))
+            w.setFrameTopLeftPoint(NSPoint(x: saved.minX, y: saved.maxY))
+        }
+        // a stock iPod, nothing chosen yet (the README's first screenshot)
+        state.demoPatches = Dictionary(uniqueKeysWithValues: PatchID.allCases.map { ($0.rawValue, "original") })
+        state.selected = []
+        state.schedulePlan()
+        try? await Task.sleep(for: .seconds(1.5))
+        shot("off")
         state.selected = [.labels, .composers]
         state.schedulePlan()
         try? await Task.sleep(for: .seconds(1.5))
         shot("changed")
+        // every switch on; the "Do not disconnect" switch needs a 100×100 BMP (CLICKWHEEL_DEMO_DND)
+        state.selected = Set(PatchID.allCases.filter { $0.available(on: state.model) })
+        if let dnd = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_DND"] {
+            state.customPictures[.dnd] = URL(fileURLWithPath: dnd)
+        } else {
+            state.selected.remove(.dnd)
+        }
+        state.schedulePlan()
+        try? await Task.sleep(for: .seconds(2))
+        shot("all")
         state.stages = [.prepare, .install, .verify]
         state.stage = .install
         state.progress = 0.62
@@ -139,11 +162,12 @@ enum Snapshotter {
         try? await Task.sleep(for: .seconds(0.8))
         shot("working")
         state.stages = []; state.stage = nil; state.progress = nil; state.busy = nil
-        state.demoPatches = ["labels": "applied", "composers": "applied", "producers": "original"]
+        state.demoPatches = Dictionary(uniqueKeysWithValues: PatchID.allCases.map { ($0.rawValue, state.selected.contains($0) ? "applied" : "original") })
         state.flashed = URL(fileURLWithPath: "/tmp/demo.bin")
         try? await Task.sleep(for: .seconds(1.2))
         shot("done")
         state.flashed = nil
+        if let w = mainWindow, let saved = savedFrame { w.setFrame(saved, display: false) }
         NSApp.terminate(nil)
     }
 }
