@@ -81,9 +81,15 @@ window per iPod, like Finder's device page: the three changes as switches, an an
 shows the result, and an **Apply** button. Switching everything off puts Apple's original menus back.
 
 ```sh
-app/build_app.sh                 # needs Xcode or the Command Line Tools (swift)
+app/build_app.sh                 # needs Xcode (universal build: Apple Silicon + Intel)
 open app/build/Clickwheel.app
 ```
+
+The app is self-contained: it carries its own copy of `scripts/` and a standalone Python 3
+(`app/bundle_python.sh` downloads two pinned [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+builds, checks their sha256 and merges them), so the Mac it runs on needs neither this repository
+nor Apple's developer tools. For working on the scripts without rebuilding, use
+*Clickwheel ▸ Use Development Scripts…* and pick your checkout.
 
 - **Apply** asks for your Mac password once (macOS's own dialog, `/usr/libexec/authopen`), which
   gives Clickwheel a handle to the firmware partition and nothing else. The app never sees your

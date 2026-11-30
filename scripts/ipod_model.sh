@@ -15,7 +15,7 @@ case "$BOARD" in
   "iPod Q21") echo 4g ;;
   "iPod P98") echo photo ;;
   "") case "$SIZE" in
-        67108864) [[ "$(/usr/bin/python3 -I "${0:A:h}/usb_product.py" "$PART")" == 4618 ]] && echo nano || echo 5g ;;
+        67108864) [[ "$("${CLICKWHEEL_PYTHON:-/usr/bin/python3}" -I "${0:A:h}/usb_product.py" "$PART")" == 4618 ]] && echo nano || echo 5g ;;
         167772160) echo 55g ;;
         *) echo unknown ;;
       esac ;;

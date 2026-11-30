@@ -13,3 +13,6 @@ __pycache__/
 # Clickwheel app build output
 app/.build/
 app/build/
+
+# downloaded/merged standalone Python (app/bundle_python.sh)
+app/.cache/

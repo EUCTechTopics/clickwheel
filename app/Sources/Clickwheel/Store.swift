@@ -68,7 +68,8 @@ final class AppState {
 
     init() {
         repo = Self.locateRepo()
-        if let repo { info("repository: \(repo.path)") } else { err("repository not found; choose it via Clickwheel ▸ Choose Repository…") }
+        if let repo { info("scripts: \(repo.path)\(usingDevelopmentScripts ? " (development)" : ""), python: \(Self.python)") }
+        else { err("Clickwheel's scripts are missing from the app; please download it again") }
         if let demo = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] {
             // Developer aid for UI review: a simulated iPod photo, no device access at all. The folder
             // stands in for the Library folder and holds ipod.bin.
@@ -92,30 +93,38 @@ final class AppState {
 
     // MARK: repo
 
+    /// Where the scripts come from: a folder chosen via Clickwheel ▸ Use Development Scripts… (for
+    /// working on them without rebuilding), else the copy inside the app (Contents/Resources/scripts).
     static func locateRepo() -> URL? {
         let fm = FileManager.default
         func isRepo(_ u: URL) -> Bool { fm.fileExists(atPath: u.appendingPathComponent("scripts/patch.py").path) }
         if let saved = UserDefaults.standard.string(forKey: "repoPath"), isRepo(URL(fileURLWithPath: saved)) {
             return URL(fileURLWithPath: saved)
         }
-        if let p = Bundle.main.object(forInfoDictionaryKey: "ClickwheelRepoPath") as? String, isRepo(URL(fileURLWithPath: p)) {
-            return URL(fileURLWithPath: p)
-        }
-        var u = Bundle.main.bundleURL
-        for _ in 0..<6 {
-            u.deleteLastPathComponent()
-            if isRepo(u) { return u }
-        }
+        if let res = Bundle.main.resourceURL, isRepo(res) { return res }
+        // `swift run` during development: the repository the package sits in.
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
         for c in [cwd, cwd.deletingLastPathComponent()] where isRepo(c) { return c }
         return nil
     }
 
+    /// The Python that runs the scripts: the one inside the app (Contents/Resources/python), so the
+    /// user needs no developer tools; Apple's /usr/bin/python3 only for a development build without it.
+    static let python: String = {
+        if let res = Bundle.main.resourceURL {
+            let p = res.appendingPathComponent("python/bin/python3").path
+            if FileManager.default.isExecutableFile(atPath: p) { return p }
+        }
+        return "/usr/bin/python3"
+    }()
+
+    var usingDevelopmentScripts: Bool { UserDefaults.standard.string(forKey: "repoPath") != nil }
+
     func chooseRepo() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.message = "Choose the Clickwheel repository folder (the one containing scripts/patch.py)"
+        panel.message = "Choose a Clickwheel repository folder (the one containing scripts/patch.py). Its scripts are used instead of the ones inside the app."
         guard panel.runModal() == .OK, let u = panel.url else { return }
         guard FileManager.default.fileExists(atPath: u.appendingPathComponent("scripts/patch.py").path) else {
             alert = AlertInfo(title: "Not a Clickwheel repository", message: "\(u.path) has no scripts/patch.py.")
@@ -123,7 +132,14 @@ final class AppState {
         }
         UserDefaults.standard.set(u.path, forKey: "repoPath")
         repo = u
-        info("repository: \(u.path)")
+        info("scripts: \(u.path) (development)")
+        Task { await refreshFiles() }
+    }
+
+    func useBundledScripts() {
+        UserDefaults.standard.removeObject(forKey: "repoPath")
+        repo = Self.locateRepo()
+        info("scripts: \(repo?.path ?? "none")")
         Task { await refreshFiles() }
     }
 
@@ -345,7 +361,7 @@ final class AppState {
                    "\((db[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)", "\((db[.size] as? Int) ?? 0)"]
             .joined(separator: "|")
         guard key != musicFrom else { return }
-        let r = await Runner.run("/usr/bin/env", ["python3", "-I", "scripts/library.py", mp, "--json"], cwd: repo)
+        let r = await Runner.run(Self.python, ["-I", "-B", "scripts/library.py", mp, "--json"], cwd: repo)
         guard let rep = try? JSONDecoder().decode(LibraryReport.self, from: Data(r.stdout.utf8)), rep.ok else { return }
         musicFrom = key
         let g = rep.genres ?? []
@@ -360,7 +376,7 @@ final class AppState {
         guard let repo else { return nil }
         let full = ["scripts/patch.py"] + args + ["--json"]
         cmd("python3 " + full.joined(separator: " "))
-        let r = await Runner.run("/usr/bin/env", ["python3", "-I"] + full, cwd: repo)
+        let r = await Runner.run(Self.python, ["-I", "-B"] + full, cwd: repo)
         guard let rep = try? JSONDecoder().decode(PatchReport.self, from: Data(r.stdout.utf8)) else {
             err("patch.py produced no report: \(r.combined)")
             return nil
@@ -480,7 +496,7 @@ final class AppState {
 
     private func script(_ name: String, _ args: [String]) async -> RunResult {
         cmd("python3 scripts/\(name) " + args.joined(separator: " "))
-        let r = await Runner.run("/usr/bin/python3", ["-I", "scripts/\(name)"] + args, cwd: repo)
+        let r = await Runner.run(Self.python, ["-I", "-B", "scripts/\(name)"] + args, cwd: repo)
         out(r.combined)
         return r
     }
@@ -530,7 +546,7 @@ final class AppState {
         cmd("python3 scripts/\(name) " + args.joined(separator: " ") + " < \(auth.path)")
         let total = Double(model.partitionSize)
         let readsTwice = name == "backup_fd.py" && args.first == "dump"
-        let r = await Runner.run("/usr/bin/python3", ["-I", "scripts/\(name)"] + args, cwd: repo, stdin: fd) { [weak self] line in
+        let r = await Runner.run(Self.python, ["-I", "-B", "scripts/\(name)"] + args, cwd: repo, stdin: fd) { [weak self] line in
             Task { @MainActor in
                 guard let self else { return }
                 if line.hasPrefix("progress: "), !self.pacing, self.stage != .prepare,

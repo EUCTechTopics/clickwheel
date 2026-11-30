@@ -71,8 +71,10 @@ def out_path(model):
 
 def check_model(model, part):
     """SysInfo-based model check; needs the iPod's data volume mounted (else 'unknown' is accepted)."""
+    # The app's own Python, so a Mac without Apple's developer tools never needs /usr/bin/python3.
+    env = dict(os.environ, CLICKWHEEL_PYTHON=sys.executable)
     found = subprocess.run([os.path.join(ROOT, "scripts", "ipod_model.sh"), part],
-                           capture_output=True, text=True).stdout.strip()
+                           capture_output=True, text=True, env=env).stdout.strip()
     if found not in (model, "unknown"):
         die(f"ABORT: this iPod is identified as '{found}', not {MODELS[model][2]}.")
 
@@ -206,7 +208,7 @@ def state(model, part):
             got = read_all(0, size, hashlib.sha256(), f)
         if got != size:
             die(f"ABORT: read {got} of {size} bytes")
-        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "patch.py"),
+        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "scripts", "patch.py"),
                             "--model", model, "--check", "-i", tmp, "--json"], capture_output=True, text=True)
         print(r.stdout.strip(), flush=True)
         if r.stderr.strip():

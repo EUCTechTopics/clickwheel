@@ -40,16 +40,27 @@ What still blocks a public release:
 
 ## Phase 1: Self-contained app (first, everything else depends on it)
 
-- [ ] Put `scripts/` (including `patchdata/`) inside the app (`Contents/Resources/scripts`); remove
-      `ClickwheelRepoPath` and the "choose the repository folder" dialog. The repo/dev mode can stay
-      for development.
-- [ ] Remove the Python requirement:
+- [x] Put `scripts/` (including `patchdata/`) inside the app (`Contents/Resources/scripts`); remove
+      `ClickwheelRepoPath` and the "choose the repository folder" dialog. Development override:
+      Clickwheel ▸ Use Development Scripts…. Builds from the bundled scripts are byte-identical to
+      the repo's (nano, 5.5G). (2026-11-30)
+- [ ] Remove the Python requirement (option A chosen, 2026-11-30). Done: `app/bundle_python.sh`
+      (Python 3.13.18, python-build-standalone 20261124, both archs pinned by sha256, merged with
+      lipo, unused modules removed); the app uses `Contents/Resources/python/bin/python3`;
+      `ipod_model.sh` takes `CLICKWHEEL_PYTHON` from `backup_fd.py`; Python runs with `-B` so it
+      never writes into the signed app. App 56 MB, about 23 MB zipped. Builds with the bundled
+      Python are byte-identical to the repo's on arm64 and x86_64 (nano, 5.5G). Opened with the user's iPod
+      connected: recognised, preview fine (2026-11-30). **To do:** a test write on a device.
+      Note: running the x86_64 slice on an Apple Silicon Mac (`arch -x86_64`) goes through Rosetta,
+      and macOS then warns that Clickwheel "will not open in macOS 28". Normal launches use the
+      arm64 slice. Test the Intel slice on a real Intel Mac only.
   - **A (recommended for 1.0):** ship a standalone Python 3 inside the app (about 30–40 MB). The
     tested code stays unchanged. Check that the `authopen` handle on stdin still reaches the script.
   - **B (later, maybe v2):** rewrite the patch engine (`patch.py`, `write_sectors.py`,
     `backup_fd.py`, `write_fd.py`, `library.py`; about 1,400 lines) in Swift. Every build must be
     checked against the existing backups byte for byte.
-- [ ] Universal binary (arm64 + x86_64). Many iPod users have older Intel Macs.
+- [x] Universal binary (arm64 + x86_64), minimum macOS still 14 (checked with `vtool`). Not yet
+      run on an Intel Mac. (2026-11-30)
 - [ ] Decide and test the minimum macOS version.
 - [ ] Test the built app on a clean macOS user account (or VM) without the developer tools.
 

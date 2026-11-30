@@ -1,17 +1,34 @@
 #!/bin/zsh
-# Builds Clickwheel.app into app/build/. No signing needed to run it locally.
+# Builds Clickwheel.app into app/build/: a universal (Apple Silicon + Intel) app that carries its own
+# copy of scripts/ and a standalone Python (app/bundle_python.sh), so it runs on any Mac without the
+# repository or Apple's developer tools. No signing needed to run it locally (ad-hoc signature).
 # Usage: app/build_app.sh            then: open app/build/Clickwheel.app
+#   CLICKWHEEL_NO_PYTHON=1 app/build_app.sh   development build without the bundled Python
+#                                            (uses /usr/bin/python3, needs the developer tools)
 set -euo pipefail
 APP_DIR=${0:A:h}
 REPO=${APP_DIR:h}
 OUT="$APP_DIR/build/Clickwheel.app"
+VERSION=$(<"$APP_DIR/VERSION")
 cd "$APP_DIR"
-swift build -c release
-BIN=$(swift build -c release --show-bin-path)/Clickwheel
+
+PYDIR=""
+if [[ -z "${CLICKWHEEL_NO_PYTHON:-}" ]]; then
+  PYDIR=$("$APP_DIR/bundle_python.sh")
+fi
+
+swift build -c release --arch arm64 --arch x86_64
+BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Clickwheel
 
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN" "$OUT/Contents/MacOS/Clickwheel"
+
+# the scripts the app runs (same files as in the repo)
+rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude '.DS_Store' "$REPO/scripts" "$OUT/Contents/Resources/"
+if [[ -n "$PYDIR" ]]; then
+  rsync -a "$PYDIR/" "$OUT/Contents/Resources/python/"
+fi
 
 # icon
 ICONSET="$APP_DIR/build/Clickwheel.iconset"
@@ -34,15 +51,22 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Clickwheel</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Clickwheel reads iPod_Control/Device/SysInfo on the iPod to identify the model and firmware version. It never changes files on the iPod.</string>
   <key>NSAppleEventsUsageDescription</key><string>Clickwheel asks macOS for administrator rights to read and write the iPod's firmware partition.</string>
-  <key>ClickwheelRepoPath</key><string>$REPO</string>
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$OUT" >/dev/null 2>&1 || true
-echo "built $OUT"
+# Ad-hoc signature: every Mach-O file inside first, then the app.
+if [[ -d "$OUT/Contents/Resources/python" ]]; then
+  find "$OUT/Contents/Resources/python" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0 |
+    while IFS= read -r -d '' f; do
+      [[ "$(head -c 4 "$f" | xxd -p)" == cafebabe || "$(head -c 4 "$f" | xxd -p)" == cffaedfe ]] &&
+        codesign --force --sign - "$f" >/dev/null
+    done
+fi
+codesign --force --sign - "$OUT" >/dev/null
+echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"

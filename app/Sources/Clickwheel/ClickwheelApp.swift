@@ -16,7 +16,10 @@ struct ClickwheelApp: App {
         .defaultSize(width: 940, height: 680)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Choose Repository…") { state.chooseRepo() }
+                Button("Use Development Scripts…") { state.chooseRepo() }
+                if state.usingDevelopmentScripts {
+                    Button("Use the App's Own Scripts") { state.useBundledScripts() }
+                }
             }
             CommandGroup(after: .toolbar) {
                 Button("Look for iPods Again") { Task { await state.scan(quiet: false) } }
