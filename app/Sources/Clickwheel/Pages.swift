@@ -165,14 +165,17 @@ struct DeviceHeader: View {
                 .frame(width: 64, height: 76)
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 5) {
-                Text(state.device?.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
-                Text(facts).foregroundStyle(.secondary)
-                // The status line always takes its space, so the name and facts don't move when it appears.
-                ZStack(alignment: .leading) {
-                    Text(" ").font(.callout).hidden()
-                    status.transition(.opacity)
+                HStack(spacing: 10) {
+                    Text(state.device?.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
+                    // While Clickwheel reads the iPod (the bar at the bottom says what it's doing).
+                    if state.checking || state.stage == .read {
+                        ProgressView().controlSize(.small)
+                            .help("Checking what's on your iPod…")
+                            .transition(.opacity)
+                    }
                 }
                 .animation(.easeInOut(duration: 0.2), value: state.checking || state.stage == .read)
+                Text(facts).foregroundStyle(.secondary)
             }
         }
     }
@@ -183,25 +186,6 @@ struct DeviceHeader: View {
         if let c = d.capacity { parts.append(ByteCountFormatter.string(fromByteCount: Int64(c), countStyle: .file)) }
         if let v = d.firmwareVersion { parts.append("Software \(v)") }
         return parts.joined(separator: " · ")
-    }
-
-    @ViewBuilder private var status: some View {
-        if state.checking || state.stage == .read {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text("Checking what's on your iPod…")
-            }
-            .font(.callout).foregroundStyle(.secondary)
-        } else if state.deviceState == nil {
-            HStack(spacing: 6) {
-                Text("Clickwheel hasn't read this iPod yet.")
-                Button("Check") { Task { await state.readDeviceState() } }
-                    .buttonStyle(.link)
-                    .disabled(state.working)
-                    .help("Reads the iPod (asks for your Mac password). Changes nothing.")
-            }
-            .font(.callout).foregroundStyle(.secondary)
-        }
     }
 }
 
