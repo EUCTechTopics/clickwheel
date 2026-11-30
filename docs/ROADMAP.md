@@ -87,7 +87,7 @@ What still blocks a public release:
       removed. (2026-11-30)
 - [x] GitHub issue forms: "my iPod isn't recognised" and "something went wrong". (2026-11-30)
 
-## Phase 3: Distribution via GitHub
+## Phase 3: Distribution via GitHub (done 2026-11-30)
 
 - [x] Sign the app with a Developer ID (hardened runtime, every binary inside, including the
       bundled Python) and have Apple notarize and staple it: `app/release.sh`, steps in
@@ -103,7 +103,10 @@ What still blocks a public release:
       the `release` environment (owner approval required, `v*` tags and `main`); "Run workflow" on main is a test run without a release. (2026-11-30)
 - [x] Secrets added (certificate `.p12`, App Store Connect API key); test run on GitHub signed and
       notarized app and DMG, Gatekeeper "Notarized Developer ID" (2026-11-30, about 4 min).
-- [ ] First tagged release built by GitHub (draft release + provenance path still untried).
+- [x] First tagged release built by GitHub: v0.9.1 (2026-11-30), draft → published as a
+      pre-release; checksum, Gatekeeper and build provenance verified on the download. Betas stay
+      pre-releases until 1.0, so the README links to the Releases page (GitHub's
+      `releases/latest` skips pre-releases); switch it back to `releases/latest` at 1.0.
 - Update check: moved to the backlog (Part B, item 11), not needed for 1.0.
 - [x] Legal housekeeping (2026-11-30): disclaimer in About Clickwheel (copyright line + Credits),
       the safety tip, README and release notes; no Apple logos (own icon); `scripts/patchdata/*`
