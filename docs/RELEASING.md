@@ -58,8 +58,10 @@ only available to `v*` tags and `main` (for test runs: Actions ▸ release ▸ R
 1. Set the version in `app/VERSION` (e.g. `0.9.0`; the build number is the commit count).
 2. Run the tests: `python3 -m unittest discover -s tests`.
 3. `app/release.sh`. It builds the app, signs the bundled Python and the app with the hardened
-   runtime, notarizes and staples the app, packs it into `app/build/Clickwheel-<version>.dmg` (with a
-   link to Applications), signs, notarizes and staples the DMG, and checks both with Gatekeeper
+   runtime, notarizes and staples the app, packs it into `app/build/Clickwheel-<version>.dmg` (a window
+   with the app, an arrow and a link to Applications: background from `app/make_dmg_background.swift`,
+   layout in `app/dmg_settings.py`, written by `dmgbuild`, pinned with hashes in
+   `app/dmg-requirements.txt`), signs, notarizes and staples the DMG, and checks both with Gatekeeper
    (`spctl`). Notarization usually takes a few minutes per step.
    `CLICKWHEEL_SKIP_NOTARIZE=1 app/release.sh` signs only, for a quick local check.
 4. Test the DMG on another Mac or a fresh user account: download it (so it gets the quarantine flag),

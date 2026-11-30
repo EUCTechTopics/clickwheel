@@ -75,14 +75,23 @@ if [[ -z "${CLICKWHEEL_SKIP_NOTARIZE:-}" ]]; then
 fi
 
 step "Making $DMG:t"
-STAGE=$(mktemp -d "$BUILD/dmg.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/Clickwheel.app"
-ln -s /Applications "$STAGE/Applications"
+# The window: a background with an arrow from the app to Applications (app/make_dmg_background.swift)
+# and the layout in app/dmg_settings.py, written by dmgbuild (pinned in app/dmg-requirements.txt).
+DMGENV="$BUILD/dmgenv"
+if [[ ! -x "$DMGENV/bin/dmgbuild" ]]; then
+  /usr/bin/python3 -m venv "$DMGENV"
+  "$DMGENV/bin/pip" install --quiet --disable-pip-version-check --require-hashes -r "$APP_DIR/dmg-requirements.txt"
+fi
+BG="$BUILD/dmg-background"
+mkdir -p "$BG"
+swift "$APP_DIR/make_dmg_background.swift" "$BG/bg.png" 1
+swift "$APP_DIR/make_dmg_background.swift" "$BG/bg@2x.png" 2
+tiffutil -cathidpicheck "$BG/bg.png" "$BG/bg@2x.png" -out "$BG/bg.tiff" >/dev/null 2>&1
 rm -f "$DMG"
-# hdiutil sometimes fails with "Resource busy" on build machines; try a few times
+# hdiutil (used by dmgbuild) sometimes fails with "Resource busy" on build machines; try a few times
 for try in 1 2 3; do
-  hdiutil create -quiet -volname "Clickwheel $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" && break
+  "$DMGENV/bin/dmgbuild" -s "$APP_DIR/dmg_settings.py" -D app="$APP" -D background="$BG/bg.tiff" \
+    -D icon="$APP/Contents/Resources/AppIcon.icns" "Clickwheel $VERSION" "$DMG" && break
   (( try == 3 )) && exit 1
   sleep 5
 done
