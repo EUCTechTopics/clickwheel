@@ -1,9 +1,23 @@
 name: tests
+# Only when something the tests cover changes (not for screenshots, docs or app UI).
 on:
   push:
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/tests.yml"
   pull_request:
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/tests.yml"
 permissions:
   contents: read
+# A new push cancels an older run of the same branch that is still waiting or running
+# (GitHub's Mac runners can take a while to become free).
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 # Synthetic firmware only (no Apple code); the round trips on real dumps run locally.
 jobs:
   mac-system-python:
