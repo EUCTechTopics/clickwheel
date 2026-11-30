@@ -532,7 +532,6 @@ struct PreviewColumn: View {
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
-        .background(.background.secondary)
     }
 
     /// What the picture screen shows, from the plan's result.

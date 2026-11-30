@@ -36,6 +36,7 @@ struct MainView: View {
             }
         }
         .navigationTitle("Clickwheel")
+        .hiddenToolbarBackground()
         .alert(item: $state.alert) { a in
             if a.fullDiskAccess {
                 Alert(title: Text(a.title), message: Text(a.message),
@@ -76,6 +77,7 @@ private struct Hero<Content: View>: View {
             .padding(.vertical, 60)
             .frame(maxWidth: .infinity)
         }
+        .noTopScrollEdgeEffect()
     }
 }
 
@@ -144,6 +146,7 @@ struct DeviceScreen: View {
                     .frame(maxWidth: 680, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
+                .noTopScrollEdgeEffect()
                 ActionBar()
             }
             Divider()
@@ -637,6 +640,27 @@ struct ConsolePage: View {
         case .err: return Color(red: 1, green: 0.42, blue: 0.4)
         case .info: return .white.opacity(0.55)
         case .out: return Theme.phosphorOnDark.opacity(0.75)
+        }
+    }
+}
+
+extension View {
+    /// A soft fade under the title bar instead of a title bar band with a line (macOS 26 and later
+    /// show that band over a scroll view, e.g. when the pointer is over the title bar).
+    @ViewBuilder func noTopScrollEdgeEffect() -> some View {
+        if #available(macOS 26, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// No title bar background: the window's content shows through, also on hover.
+    @ViewBuilder func hiddenToolbarBackground() -> some View {
+        if #available(macOS 15, *) {
+            self.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            self.toolbarBackground(.hidden, for: .windowToolbar)
         }
     }
 }
