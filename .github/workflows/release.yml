@@ -1,6 +1,7 @@
 name: release
 # Push a tag like v0.9.1 (matching app/VERSION) to build, sign and notarize Clickwheel-<version>.dmg
 # and attach it to a DRAFT release. Nothing is public until you press Publish on GitHub.
+# Actions ▸ release ▸ Run workflow (on main) is a test run: build, sign and notarize, no release.
 #
 # Signing runs in the "release" environment: it waits for the owner's approval, and only that
 # environment holds the secrets (see docs/RELEASING.md):
@@ -9,6 +10,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -32,10 +34,13 @@ jobs:
       - name: Check the tag matches app/VERSION
         run: |
           version=$(<app/VERSION)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "::notice::test run: build, sign and notarize $version, no release"; exit 0
+          fi
           if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match app/VERSION ($version)"; exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Tests
         run: /usr/bin/python3 -m unittest discover -s tests
@@ -67,11 +72,13 @@ jobs:
         run: app/release.sh
 
       - name: Build provenance
+        if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: app/build/Clickwheel-${{ env.VERSION }}.dmg
 
       - name: Draft release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -34,7 +34,7 @@ A release is a signed, notarized `Clickwheel-<version>.dmg` that opens without w
 ### One-time setup for GitHub
 
 The `release` environment (Settings ▸ Environments) needs the owner's approval for every run and is
-only available to `v*` tags. Its secrets (never in the repository, never shared with forks):
+only available to `v*` tags and `main` (for test runs: Actions ▸ release ▸ Run workflow, which builds, signs and notarizes but makes no release). Its secrets (never in the repository, never shared with forks):
 
 1. **Certificate**: Keychain Access ▸ My Certificates ▸ right-click "Developer ID Application: …" ▸
    Export ▸ `.p12` with a new password. Then, in the repo folder:

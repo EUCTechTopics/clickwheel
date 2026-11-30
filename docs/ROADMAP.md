@@ -100,7 +100,7 @@ What still blocks a public release:
       matches the notarized DMG. README links to the latest release. (2026-11-30)
 - [x] GitHub Actions (`.github/workflows/release.yml`): pushing a `v<version>` tag builds, signs,
       notarizes and attaches the DMG to a draft release, with build provenance. Secrets live only in
-      the `release` environment (owner approval required, `v*` tags only). (2026-11-30)
+      the `release` environment (owner approval required, `v*` tags and `main`); "Run workflow" on main is a test run without a release. (2026-11-30)
 - [ ] Secrets added (certificate `.p12`, App Store Connect API key) and a first release built by
       GitHub.
 - [ ] Version number in the app; a "new version available" check against the GitHub Releases API
