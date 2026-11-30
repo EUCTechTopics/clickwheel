@@ -101,10 +101,10 @@ What still blocks a public release:
 - [x] GitHub Actions (`.github/workflows/release.yml`): pushing a `v<version>` tag builds, signs,
       notarizes and attaches the DMG to a draft release, with build provenance. Secrets live only in
       the `release` environment (owner approval required, `v*` tags and `main`); "Run workflow" on main is a test run without a release. (2026-11-30)
-- [ ] Secrets added (certificate `.p12`, App Store Connect API key) and a first release built by
-      GitHub.
-- [ ] Version number in the app; a "new version available" check against the GitHub Releases API
-      (Sparkle is optional).
+- [x] Secrets added (certificate `.p12`, App Store Connect API key); test run on GitHub signed and
+      notarized app and DMG, Gatekeeper "Notarized Developer ID" (2026-11-30, about 4 min).
+- [ ] First tagged release built by GitHub (draft release + provenance path still untried).
+- Update check: moved to the backlog (Part B, item 11), not needed for 1.0.
 - [ ] Legal housekeeping: a "not affiliated with Apple" disclaimer in the app, README and site; no
       Apple logos; a deliberate decision on `scripts/patchdata/*` (derived from Apple data);
       LICENSE (MIT) reviewed.
@@ -226,3 +226,9 @@ pixel).
 
 Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done). Each one is a separate port, done
 with the gated process in `CLAUDE.md`.
+
+## 11. Update check (backlog)
+
+A "new version available" notice in the app, checked against the GitHub Releases API (latest
+release tag vs `CFBundleShortVersionString`), with a link to the download page. Sparkle (automatic
+download and install) is optional. Moved out of Release 1.0 on 2026-11-30.
