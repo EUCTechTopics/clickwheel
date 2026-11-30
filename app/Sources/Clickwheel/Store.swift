@@ -276,7 +276,11 @@ final class AppState {
             let mount = data?["MountPoint"] as? String
             var sys: [String: String] = [:]
             if let mount { sys = await Self.readSysInfo(mount) }
-            if sys.isEmpty, let c = cachedSysInfo[fwID] { sys = c }  // unmounted by a script: reuse what we read before
+            // Unmounted by a script: reuse what we read before. Keyed by partition, its size and the disk's
+            // size, because macOS reuses disk names when iPods are swapped (a 5G often has no SysInfo
+            // of its own, and must not inherit the 4G's that was on the same disk name).
+            let sysKey = "\(fwID)|\(size)|\((d["Size"] as? Int) ?? 0)"
+            if sys.isEmpty, let c = cachedSysInfo[sysKey] { sys = c }
             // cached per disk and size (macOS reuses disk names when iPods are swapped)
             let usbKey = "\(disk)|\((d["Size"] as? Int) ?? 0)"
             if usbProducts[usbKey] == nil, let p = await Self.usbProduct(disk: disk) { usbProducts[usbKey] = p }
@@ -293,7 +297,7 @@ final class AppState {
         }
         macIPodCount = found.count
         let dev = found.first
-        if let dev, !dev.sysInfo.isEmpty { cachedSysInfo[dev.partition] = dev.sysInfo }
+        if let dev, !dev.sysInfo.isEmpty { cachedSysInfo["\(dev.partition)|\(dev.partitionSize)|\(dev.capacity ?? 0)"] = dev.sysInfo }
         if dev != device {
             if let dev {
                 info("found iPod on /dev/\(dev.disk): firmware partition \(dev.partition), \(dev.partitionSize) bytes"
@@ -302,6 +306,7 @@ final class AppState {
             } else if device != nil {
                 info("iPod disconnected")
                 flashed = nil
+                cachedSysInfo = [:]     // the next iPod may get the same disk name; SysInfo is read again
             }
             // Keep the session across the disconnect/reconnect of a reboot; reset for a different iPod.
             let otherIPod = dev != nil && (dev?.serial != lastSerial || dev?.model != lastModel)
