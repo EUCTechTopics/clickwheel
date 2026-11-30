@@ -103,11 +103,23 @@ struct UnsupportedScreen: View {
     @Environment(AppState.self) private var state
     var reason: String
     var body: some View {
-        Hero(symbol: "exclamationmark.triangle", tint: Theme.amber, title: "Clickwheel can't change this iPod",
+        let several = state.macIPodCount + state.otherIPods.count > 1
+        Hero(symbol: several ? "rectangle.stack" : "exclamationmark.triangle", tint: Theme.amber,
+             title: several ? "Several iPods are connected" : "Clickwheel can't change this iPod",
              text: LocalizedStringKey(reason)) {
-            if state.device != nil {
-                Button("Eject iPod", systemImage: "eject") { Task { await state.eject() } }
-                    .controlSize(.large)
+            HStack(spacing: 12) {
+                if state.oneIPod {
+                    Button("Eject iPod", systemImage: "eject") { Task { await state.eject() } }
+                }
+                if !several {
+                    Button("Copy Diagnostics", systemImage: "doc.on.doc") { state.copyDiagnostics() }
+                        .help("Copies a report for a bug report (without your iPod's serial number or name)")
+                }
+            }
+            .controlSize(.large)
+            if !several {
+                Link("Report a problem on GitHub", destination: AppState.issuesURL)
+                    .font(.callout)
             }
         }
     }
@@ -333,6 +345,9 @@ struct ChangeRow: View {
 struct ActionBar: View {
     @Environment(AppState.self) private var state
     @State private var confirm = false
+    @State private var guide = false
+    /// The recovery guide is shown before the first Apply on this Mac.
+    @AppStorage("recoveryGuideSeen") private var guideSeen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -352,6 +367,15 @@ struct ActionBar: View {
             .animation(.snappy, value: state.working)
         }
         .background(.bar)
+        .sheet(isPresented: $guide) {
+            RecoveryGuideSheet(model: state.model) { go in
+                guide = false
+                if go {
+                    guideSeen = true
+                    Task { try? await Task.sleep(for: .milliseconds(350)); confirm = true }
+                }
+            }
+        }
         .confirmationDialog(confirmTitle, isPresented: $confirm) {
             Button(state.selected.isEmpty ? "Remove All Tweaks" : "Apply") { Task { await state.apply() } }
         } message: {
@@ -372,7 +396,7 @@ struct ActionBar: View {
         HStack(spacing: 16) {
             Spacer()
             Button {
-                confirm = true
+                if guideSeen { confirm = true } else { guide = true }
             } label: {
                 Text("Apply").frame(minWidth: 90)
             }
@@ -500,18 +524,67 @@ struct TechnicalView: View {
                     }
                 }
                 Card(title: "If something goes wrong", symbol: "lifepreserver") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("**Undo:** switch everything off in the main window and press Apply. That puts Apple's original bytes back.", systemImage: "arrow.uturn.backward")
-                        Label("**An install didn't finish:** keep the iPod connected and press Apply again; Clickwheel completes it.", systemImage: "arrow.clockwise")
-                        Label("**Doesn't start:** hold Menu + Select to reset; when the Apple logo appears, hold Select + Play until “Do not disconnect” (disk mode). Connect it and press Apply (or switch everything off and press Apply).", systemImage: "power")
-                        Label("**Last resort:** restore in Finder. That reinstalls Apple's software and erases the music.", systemImage: "exclamationmark.triangle")
+                    RecoveryTips()
+                }
+                Card(title: "Problems", symbol: "ladybug") {
+                    HStack {
+                        Button("Copy Diagnostics", systemImage: "doc.on.doc") { state.copyDiagnostics() }
+                        Link("Report a Problem on GitHub", destination: AppState.issuesURL)
+                        Spacer()
                     }
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .controlSize(.small)
+                    Text("Diagnostics contain your iPod's model and software version and Clickwheel's recent log, without its serial number or name. Paste them into the report.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(20)
         }
+    }
+}
+
+/// What to do when something goes wrong: in the Details window and in the guide before the first Apply.
+struct RecoveryTips: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("**Undo:** switch everything off and press Apply. That puts Apple's original software back.", systemImage: "arrow.uturn.backward")
+            Label("**An install didn't finish** (for example, the cable came out): connect the iPod again and press Apply; Clickwheel completes it.", systemImage: "arrow.clockwise")
+            Label("**The iPod doesn't start:** hold **Menu + Select** until the Apple logo appears (that restarts it). Then immediately hold **Select + Play** until “Do not disconnect” or “Disk Mode” appears. Connect it to the Mac and switch everything off, then press Apply.", systemImage: "power")
+            Label("**Last resort:** restore the iPod in Finder. That reinstalls Apple's software but **erases the music** on it.", systemImage: "exclamationmark.triangle")
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Shown before the first Apply on this Mac: what can go wrong and how to get back.
+struct RecoveryGuideSheet: View {
+    var model: IPodModel?
+    var done: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "lifepreserver").font(.system(size: 30)).foregroundStyle(Theme.amber)
+                Text("Before you change your iPod").font(.title2.weight(.semibold))
+            }
+            Text("Clickwheel changes the iPod's own software. It checks everything first, writes only what changes and reads it back, and your music isn't touched. Still, read how to get back if something goes wrong. You can find this again under Help ▸ If Something Goes Wrong.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            RecoveryTips()
+                .padding(14)
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text("Keep the iPod connected while Clickwheel works (it keeps your Mac awake). You use Clickwheel at your own risk; it is not made by or affiliated with Apple.")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { done(false) }.keyboardShortcut(.cancelAction)
+                Button("Continue") { done(true) }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
     }
 }
 

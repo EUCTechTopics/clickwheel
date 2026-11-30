@@ -348,9 +348,24 @@ A Finder/iTunes **firmware update or restore** removes the patches. Just run the
 │   ├── library.py            # read-only: the iPod's music per label, for the app's preview
 │   └── write_sectors.py      # helper: write only the sectors that differ (5G, 5.5G, photo)
 ├── app/                      # Clickwheel.app (SwiftUI); build with app/build_app.sh
+├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real dumps
 ├── docs/REVERSE_ENGINEERING.md
 └── firmware/                 # your dumps and outputs (git-ignored)
 ```
+
+### Tests
+
+```sh
+python3 -m unittest discover -s tests            # about a minute with dumps on this Mac
+```
+
+The tests use only Python's standard library and contain no Apple firmware. They build synthetic
+firmware images with just the bytes `patch.py` checks for, and test every model's checks, builds,
+removals and refusals, plus `write_sectors.py` against a file standing in for the iPod. If there are
+firmware dumps on the Mac (`firmware/*.bin`, or the app's copies in
+`~/Library/Application Support/Clickwheel`), the tests also check that every tweak can be put on and
+taken off again with the original bytes coming back. They only read the dumps. GitHub Actions runs the
+synthetic tests on every push (Python 3.9 and 3.13).
 
 ## Roadmap: a light, modern iPodWizard for Mac
 

@@ -70,16 +70,22 @@ What still blocks a public release:
 - [ ] Device test: *Do not disconnect* picture on the iPod photo and the iPod Video (Part B item 3).
 - [ ] Device test: volume limit on a European iPod photo. If there's no unit to test with, ship that
       switch marked "experimental".
-- [ ] Plain-words screens for the dead ends: a Windows-formatted iPod (no `Apple_MDFW`), another
-      firmware version (`mismatch`), an unknown model, several iPods connected at once. Explain the
-      options; for example, converting to Mac format means a restore, which erases the music.
-- [ ] In-app recovery guide (disk mode, rollback, Finder restore), shown before the first write.
-- [ ] Automated tests that contain no Apple firmware (small fake images for the patch logic, the
-      checksums, BMP parsing and sector diffs), plus a local-only test that rebuilds against the
-      backups in `firmware/` and compares hashes.
-- [ ] "Copy diagnostics" button for bug reports (model, firmware, `--check` output; serial number
-      only if the user agrees).
-- [ ] GitHub issue templates: "my iPod isn't recognised" and "something went wrong".
+- [x] Plain-words screens for the dead ends: a Windows-formatted iPod (found by its `iPod_Control`
+      folder on a disk without `Apple_MDFW`), another firmware version (advice: Check for Update in
+      Finder), unrecognised firmware, an unknown model, several iPods connected at once (Clickwheel
+      then does nothing until one is left). Reviewed with screenshots (`CLICKWHEEL_DEMO_OTHER=windows|several`).
+      Not yet seen with a real Windows-formatted iPod. (2026-11-30)
+- [x] In-app recovery guide (disk mode, undo, Finder restore), shown before the first Apply on a Mac
+      and under Help ▸ If Something Goes Wrong. The Mac no longer idle-sleeps while Clickwheel reads or
+      writes. (2026-11-30)
+- [x] Automated tests that contain no Apple firmware (`tests/`: synthetic images for every model's
+      byte patches, refusals and checksums, `write_sectors` on a file, BMPs), plus round trips on the
+      real dumps on this Mac (9 dumps, all five models, pass). GitHub Actions runs the synthetic tests
+      on every push. (2026-11-30)
+- [x] "Copy Diagnostics" (Help menu, Details window, the "can't change" screen): versions, model,
+      firmware, `--check` result and the recent log, with the serial number, iPod name and home folder
+      removed. (2026-11-30)
+- [x] GitHub issue forms: "my iPod isn't recognised" and "something went wrong". (2026-11-30)
 
 ## Phase 3: Distribution via GitHub
 

@@ -28,6 +28,11 @@ struct ClickwheelApp: App {
             CommandGroup(after: .windowList) {
                 OpenDetailsButton()
             }
+            CommandGroup(replacing: .help) {
+                OpenDetailsButton(title: "If Something Goes Wrong…", shortcut: false)
+                Button("Copy Diagnostics") { state.copyDiagnostics() }
+                Link("Report a Problem…", destination: AppState.issuesURL)
+            }
         }
         Window("Clickwheel Details", id: "details") {
             DetailsView()
@@ -39,9 +44,14 @@ struct ClickwheelApp: App {
 
 private struct OpenDetailsButton: View {
     @Environment(\.openWindow) private var openWindow
+    var title = "Details & Log"
+    var shortcut = true
     var body: some View {
-        Button("Details & Log") { openWindow(id: "details") }
-            .keyboardShortcut("i")
+        if shortcut {
+            Button(title) { openWindow(id: "details") }.keyboardShortcut("i")
+        } else {
+            Button(title) { openWindow(id: "details") }
+        }
     }
 }
 
@@ -90,6 +100,18 @@ enum Snapshotter {
             try? await Task.sleep(for: .seconds(1))
         }
         shot("main")
+        if ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil {
+            // the redaction case from a real report: an iPod simply named "iPod"
+            state.device?.volumeName = "iPod"
+            state.info("found iPod on /dev/disk4: mounted at /Volumes/iPod; Volume iPod on disk4s3 unmounted; serial DEMO0000")
+        }
+        try? state.diagnostics().write(to: URL(fileURLWithPath: dir).appendingPathComponent("diagnostics.txt"), atomically: true, encoding: .utf8)
+        // The guide shown before the first Apply, rendered on its own.
+        let guide = ImageRenderer(content: RecoveryGuideSheet(model: state.model) { _ in }.background(Color(nsColor: .windowBackgroundColor)))
+        guide.scale = 2
+        if let img = guide.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("guide.png"))
+        }
         guard ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil else { NSApp.terminate(nil); return }
         state.selected = [.labels, .composers]
         state.schedulePlan()

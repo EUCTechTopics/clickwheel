@@ -1,0 +1,41 @@
+name: My iPod isn't recognised
+description: Clickwheel says it can't change your iPod, or doesn't see it at all.
+title: "[iPod not recognised] "
+labels: ["not recognised"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Clickwheel only changes iPod models and software versions it knows byte
+        for byte, so an unknown one is refused on purpose. With the details below we can see whether
+        support can be added.
+  - type: input
+    id: model
+    attributes:
+      label: Which iPod is it?
+      description: For example "iPod Video 30 GB, black" or the model number on the back (e.g. MA146).
+    validations:
+      required: true
+  - type: dropdown
+    id: screen
+    attributes:
+      label: What does Clickwheel show?
+      options:
+        - "\"Connect your iPod\" although it is connected"
+        - "\"This iPod is set up for Windows\""
+        - "\"Clickwheel doesn't recognise the software on this iPod\""
+        - "\"This iPod ... isn't one Clickwheel can change\""
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Clickwheel, choose Help ▸ Copy Diagnostics and paste here. It contains no serial number or iPod name.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Has the iPod been modified (iFlash or another storage mod, a new battery, iPodWizard, Rockbox)?

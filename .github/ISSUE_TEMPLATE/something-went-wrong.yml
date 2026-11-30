@@ -1,0 +1,39 @@
+name: Something went wrong
+description: An error while reading or applying, or the iPod behaves strangely afterwards.
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If your iPod doesn't start:** don't panic, there is a way back. Hold Menu + Select until the
+        Apple logo appears, then immediately hold Select + Play until "Do not disconnect" appears (disk
+        mode). Connect it, open Clickwheel, switch everything off and press Apply. Help ▸ If Something
+        Goes Wrong has the full steps.
+  - type: input
+    id: model
+    attributes:
+      label: Which iPod is it?
+      description: For example "iPod Video 30 GB" or the model number on the back.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you switch on or off, what did you expect, and what happened instead? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Clickwheel, choose Help ▸ Copy Diagnostics and paste here. It contains no serial number or iPod name.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac
+      description: For example "MacBook Air M2, macOS 15.3" or "iMac 2017 (Intel), macOS 14.7".

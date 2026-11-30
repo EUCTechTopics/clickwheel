@@ -51,6 +51,18 @@ final class AppState {
     var flashed: URL?
     var alert: AlertInfo?
 
+    /// An iPod Clickwheel can't change: set up for Windows (no Apple_MDFW firmware partition), or a
+    /// Mac-formatted one without one. Found by its iPod_Control folder; shown so the user isn't told
+    /// to "connect an iPod" while one is connected.
+    struct OtherIPod: Equatable {
+        var disk: String
+        var volumeName: String?
+        var windows: Bool
+    }
+    var otherIPods: [OtherIPod] = []
+    /// Mac-formatted iPods found (Clickwheel only works when exactly one iPod is connected).
+    var macIPodCount = 0
+
     struct AlertInfo: Identifiable {
         let id = UUID()
         let title: String
@@ -70,6 +82,14 @@ final class AppState {
         repo = Self.locateRepo()
         if let repo { info("scripts: \(repo.path)\(usingDevelopmentScripts ? " (development)" : ""), python: \(Self.python)") }
         else { err("Clickwheel's scripts are missing from the app; please download it again") }
+        if let other = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_OTHER"] {
+            // Developer aid for UI review: windows | several, no device access at all.
+            info("demo mode: \(other)")
+            otherIPods = [OtherIPod(disk: "disk5", volumeName: "Demo's iPod", windows: other == "windows")]
+            if other == "several" { otherIPods.append(OtherIPod(disk: "disk6", volumeName: "Another iPod", windows: true)) }
+            scannedOnce = true
+            return
+        }
         if let demo = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] {
             // Developer aid for UI review: a simulated iPod photo, no device access at all. The folder
             // stands in for the Library folder and holds ipod.bin.
@@ -225,10 +245,21 @@ final class AppState {
         }
         defer { scannedOnce = true }
         var found: [Device] = []
+        var others: [OtherIPod] = []
         for d in disks {
             guard let disk = d["DeviceIdentifier"] as? String, let parts = d["Partitions"] as? [[String: Any]] else { continue }
             guard let fw = parts.first(where: { ($0["Content"] as? String) == "Apple_MDFW" }),
-                  let fwID = fw["DeviceIdentifier"] as? String else { continue }
+                  let fwID = fw["DeviceIdentifier"] as? String else {
+                // Not one Clickwheel can change; still an iPod if a volume on it has iPod_Control.
+                for p in parts {
+                    guard let mp = p["MountPoint"] as? String, await Self.hasIPodControl(mp) else { continue }
+                    let fat = ((d["Content"] as? String) == "FDisk_partition_scheme")
+                        || parts.contains { (($0["Content"] as? String) ?? "").contains("FAT") }
+                    others.append(OtherIPod(disk: disk, volumeName: p["VolumeName"] as? String, windows: fat))
+                    break
+                }
+                continue
+            }
             let size = (fw["Size"] as? Int) ?? 0
             let data = parts.first(where: { ($0["Content"] as? String) == "Apple_HFS" })
             let mount = data?["MountPoint"] as? String
@@ -243,13 +274,20 @@ final class AppState {
         }
         let present = Set(disks.map { "\(($0["DeviceIdentifier"] as? String) ?? "")|\(($0["Size"] as? Int) ?? 0)" })
         usbProducts = usbProducts.filter { present.contains($0.key) }
+        if others != otherIPods {
+            for o in others where !otherIPods.contains(o) {
+                info("found an iPod Clickwheel can't change on /dev/\(o.disk): " + (o.windows ? "set up for Windows" : "no Apple_MDFW firmware partition"))
+            }
+            otherIPods = others
+        }
+        macIPodCount = found.count
         let dev = found.first
         if let dev, !dev.sysInfo.isEmpty { cachedSysInfo[dev.partition] = dev.sysInfo }
         if dev != device {
             if let dev {
                 info("found iPod on /dev/\(dev.disk): firmware partition \(dev.partition), \(dev.partitionSize) bytes"
                      + (dev.board.map { ", \($0)" } ?? "") + (dev.visibleBuildID.map { ", fw \($0)" } ?? ""))
-                if found.count > 1 { err("several iPods connected; using \(dev.partition). Disconnect the others.") }
+                if found.count + others.count > 1 { err("several iPods connected: Clickwheel waits until only one is connected") }
             } else if device != nil {
                 info("iPod disconnected")
                 flashed = nil
@@ -289,10 +327,23 @@ final class AppState {
         Task { await self.readDeviceState() }   // own task: device detection keeps running meanwhile
     }
 
+    /// iPod_Control on a mounted volume, off the main thread (may wait on a macOS privacy prompt).
+    nonisolated static func hasIPodControl(_ mount: String) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            var dir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: mount + "/iPod_Control", isDirectory: &dir) && dir.boolValue
+        }.value
+    }
+
+    /// Exactly one iPod is connected (a Mac-formatted one or one Clickwheel can't change).
+    var oneIPod: Bool {
+        device != nil ? macIPodCount <= 1 && otherIPods.isEmpty : otherIPods.count == 1
+    }
+
     func eject() async {
-        guard let d = device else { return }
-        cmd("diskutil eject \(d.disk)")
-        let r = await Runner.run("/usr/sbin/diskutil", ["eject", d.disk])
+        guard let disk = device?.disk ?? (otherIPods.count == 1 ? otherIPods[0].disk : nil) else { return }
+        cmd("diskutil eject \(disk)")
+        let r = await Runner.run("/usr/sbin/diskutil", ["eject", disk])
         out(r.combined)
         await scan(quiet: true)
     }
@@ -475,8 +526,19 @@ final class AppState {
     private var paceVerify = false
     private var paceDone = false
 
-    private func begin(_ s: [Stage]) { stages = s; stage = s.first; progress = s.first == .prepare ? 0 : nil }
-    private func end() { stages = []; stage = nil; progress = nil; busy = nil }
+    /// Keeps the Mac from idle-sleeping while Clickwheel reads or writes the iPod.
+    private var awake: NSObjectProtocol?
+    private func begin(_ s: [Stage]) {
+        stages = s; stage = s.first; progress = s.first == .prepare ? 0 : nil
+        if awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                          reason: "Reading or writing the iPod's firmware")
+        }
+    }
+    private func end() {
+        stages = []; stage = nil; progress = nil; busy = nil
+        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+    }
 
     /// One password dialog for everything this operation needs on the firmware partition.
     private func authorize(read: Bool, write: Bool, prompt: String) async -> AuthSession? {
@@ -759,17 +821,29 @@ final class AppState {
 
     var phase: Phase {
         guard scannedOnce else { return .searching }
-        guard let d = device else { return .connect }
+        let works = "Clickwheel works with the " + IPodModel.allCases.map(\.displayName).joined(separator: ", ") + "."
+        if macIPodCount + otherIPods.count > 1 {
+            return .unsupported("Clickwheel changes one iPod at a time, so it doesn't choose one for you. Eject the others in Finder and leave only the iPod you want to change connected.")
+        }
+        guard let d = device else {
+            if let o = otherIPods.first {
+                return .unsupported(o.windows
+                    ? "This iPod is set up for Windows. Clickwheel only works with iPods set up for a Mac.\n\nTo change that, restore the iPod in Finder on this Mac. That sets it up for a Mac, but it **erases all music on the iPod**, so make sure you have a copy first. iPods with a memory-card mod (such as iFlash) sometimes have trouble with a restore."
+                    : "Clickwheel doesn't recognise this iPod. " + works)
+            }
+            return .connect
+        }
         guard let m = d.model else {
-            return .unsupported(d.board == nil
+            if let b = d.board { return .unsupported("This iPod (\(b)) isn't one Clickwheel can change. " + works) }
+            return .unsupported(d.mountPoint == nil
                 ? "Clickwheel can't read this iPod's details. Open the iPod in Finder (so it shows up there), and Clickwheel will look again."
-                : "This iPod (\(d.board!)) isn't one Clickwheel can change.")
+                : "Clickwheel doesn't recognise this iPod. " + works)
         }
         if d.firmwareMatches == false {
-            return .unsupported("This \(m.displayName) runs software version \(d.firmwareVersion ?? "?"). Clickwheel only works with version \(m.firmware.split(separator: " ").first ?? ""). Your iPod was not changed.")
+            return .unsupported("This \(m.displayName) has software version \(d.firmwareVersion ?? "?"). Clickwheel works with version \(m.firmware.split(separator: " ").first ?? ""), the last one Apple released.\n\nUpdate the iPod in Finder: select it in the sidebar and click **Check for Update**. Updating keeps your music. Then connect it again. Your iPod was not changed.")
         }
         if let c = check, c.ok, c.patchable != true {
-            return .unsupported("This iPod's software isn't the exact version the changes were made for, so Clickwheel won't touch it. Your iPod was not changed.")
+            return .unsupported("Clickwheel doesn't recognise the software on this iPod, so it won't change anything. Your iPod was not changed.\n\nUsually the iPod has an older software version: update it in Finder (**Check for Update** keeps your music) and connect it again. Another tool (such as iPodWizard) may also have changed it. If neither is the case, please use **Copy Diagnostics** and report it.")
         }
         return .ready
     }
@@ -791,4 +865,73 @@ final class AppState {
         return (patchIDs.filter { selected.contains($0) && (d.patches[$0.rawValue] != want[$0.rawValue] || newPicture($0)) },
                 patchIDs.filter { !selected.contains($0) && ["applied", "custom"].contains(d.patches[$0.rawValue]) && !isCustom($0) })
     }
+
+    // MARK: diagnostics (for bug reports)
+
+    /// A plain-text report for a bug report: versions, the iPod's model and firmware, what Clickwheel
+    /// found and the recent log. Personal details are removed: the serial number, the iPod's name and
+    /// the home folder.
+    func diagnostics() -> String {
+        let b = Bundle.main
+        var arch = "unknown"
+        #if arch(arm64)
+        arch = "arm64"
+        #elseif arch(x86_64)
+        arch = "x86_64"
+        #endif
+        var r = ["Clickwheel diagnostics",
+                 "app: \(b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev") (\(arch)), "
+                    + "python: \(Self.python.hasPrefix("/usr/bin") ? "system" : "bundled"), scripts: \(usingDevelopmentScripts ? "development" : repo.map { $0 == Bundle.main.resourceURL ? "bundled" : "checkout" } ?? "missing")",
+                 "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
+                 "screen: \(phaseSummary)",
+                 "iPods: \(macIPodCount) Mac-formatted, " + (otherIPods.isEmpty ? "no others" : otherIPods.map { $0.windows ? "Windows-formatted" : "no firmware partition" }.joined(separator: ", "))]
+        if let d = device {
+            r += ["model: \(d.model?.rawValue ?? "unknown")",
+                  "board: \(d.board ?? "-"), model no.: \(d.modelNumber ?? "-"), usb product: \(d.usbProduct.map(String.init) ?? "-")",
+                  "software: \(d.visibleBuildID ?? "-"), build: \(d.buildID ?? "-")",
+                  "firmware partition: \(d.partitionSize) bytes, data volume: \(d.mountPoint == nil ? "not mounted" : "mounted"), capacity: \(d.capacity.map(String.init) ?? "-")"]
+        }
+        if check == nil, device != nil {
+            r.append("check: " + (working || checking ? "still reading or checking the iPod" : "not read yet"))
+        }
+        if let c = check {
+            r.append("check: ok \(c.ok), patchable \(c.patchable.map { "\($0)" } ?? "-"), osos stock \(c.osos?.stock.map { "\($0)" } ?? "-")"
+                     + (c.error.map { ", error: \($0)" } ?? ""))
+            if let p = c.patches { r.append("patches: " + p.keys.sorted().map { "\($0)=\(p[$0]!.state)" }.joined(separator: ", ")) }
+        }
+        r.append("")
+        r.append("recent log:")
+        r += log.suffix(150).map { "\($0.time.formatted(date: .omitted, time: .standard)) \($0.kind == .cmd ? "$ " : "")\($0.text)" }
+        var text = r.joined(separator: "\n")
+        // Serial numbers are unique strings: removed wherever they appear (e.g. the Library folder name).
+        for id in Set([device?.serial, device?.sysInfo["FirewireGuid"]].compactMap { $0 }) where id.count >= 6 {
+            text = text.replacingOccurrences(of: id, with: "<serial>")
+        }
+        // The iPod's name can be an ordinary word (often just "iPod"): only removed where it is used as
+        // a name, never as a word inside other text.
+        for name in Set(([device?.volumeName] + otherIPods.map(\.volumeName)).compactMap { $0 }) where !name.isEmpty {
+            for (a, b) in [("/Volumes/", ""), ("“", "”"), ("\"", "\""), ("Volume ", " on ")] {
+                text = text.replacingOccurrences(of: a + name + b, with: a + "<iPod name>" + b)
+            }
+        }
+        text = text.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        return text
+    }
+
+    private var phaseSummary: String {
+        switch phase {
+        case .searching: return "searching"
+        case .connect: return "connect"
+        case .ready: return "ready"
+        case .unsupported(let why): return "unsupported: " + (why.split(separator: "\n").first.map(String.init) ?? why)
+        }
+    }
+
+    func copyDiagnostics() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(diagnostics(), forType: .string)
+        info("diagnostics copied to the clipboard")
+    }
+
+    static let issuesURL = URL(string: "https://github.com/EUCTechTopics/clickwheel/issues/new/choose")!
 }
