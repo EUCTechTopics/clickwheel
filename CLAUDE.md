@@ -242,6 +242,7 @@ If the user prefers the app, explain that, and don't run it to change anything f
 | `docs/REVERSE_ENGINEERING.md` | How the patches were found; offsets and structures for extending them |
 | `THIRD_PARTY_NOTICES.txt` | Licenses of the Python bundled in the app (update when `app/bundle_python.sh` changes the Python version) |
 | `docs/DEVELOPERS.md` | Technical guide: command line, Claude Code, exact bytes per patch, app internals, tests (the README is for users) |
+| `site/` | The website (GitHub Pages, `.github/workflows/pages.yml`): plain HTML/CSS; `site/images/` holds the screenshots used by the site and the README |
 | `docs/ROADMAP.md` | Release 1.0 plan (downloadable app, website) and features still to build, with status |
 
 ## Extending
