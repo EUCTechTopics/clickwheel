@@ -149,9 +149,12 @@ struct DeviceScreen: View {
                 .noTopScrollEdgeEffect()
                 ActionBar()
             }
-            Divider()
+            Divider().ignoresSafeArea(edges: .top)
             PreviewColumn()
                 .frame(width: 280)
+                // A faint tint over the full height, title bar included, like an inspector: a little
+                // lighter in dark mode, a little darker in light mode.
+                .background(Color.primary.opacity(0.03))
         }
     }
 }
