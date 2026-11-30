@@ -7,11 +7,12 @@ no iPodWizard, no command line.
 **[⬇ Download Clickwheel for Mac](https://github.com/EUCTechTopics/clickwheel/releases)**
 (beta: take the newest version at the top)
 
-macOS 14 or later · Apple Silicon and Intel · signed and notarized by Apple · free and open source
+macOS 14 or later · Apple Silicon and Intel · signed and notarized by Apple · free and open source ·
+**[Website](https://euctechtopics.github.io/clickwheel/)**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
-  <img src="docs/images/app-light.png" alt="Clickwheel with an iPod photo: a switch for each change on the left, all off, and a preview of the iPod's Music menu on the right" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="site/images/app-dark.png">
+  <img src="site/images/app-light.png" alt="Clickwheel with an iPod photo: a switch for each change on the left, all off, and a preview of the iPod's Music menu on the right" width="720">
 </picture>
 
 ---
@@ -63,8 +64,8 @@ the 4th generation).
 5. Press **Eject**. The iPod restarts by itself with your changes.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/all-on-dark.png">
-  <img src="docs/images/all-on-light.png" alt="Clickwheel with every change switched on, the preview showing Labels and Producers, ready to Apply" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="site/images/all-on-dark.png">
+  <img src="site/images/all-on-light.png" alt="Clickwheel with every change switched on, the preview showing Labels and Producers, ready to Apply" width="720">
 </picture>
 
 **Your own pictures:** Option-click the Apple logo switch to pick your own picture instead (a BMP

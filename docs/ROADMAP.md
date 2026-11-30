@@ -117,14 +117,17 @@ What still blocks a public release:
 
 ## Phase 4: Website (GitHub Pages)
 
-- [ ] A static site from a `site/` folder (or a `gh-pages` branch), deployed by GitHub Actions.
-- [ ] Home page: what it does, before/after screenshots, a Download button for the latest release.
-- [ ] "Does my iPod work?": supported models and firmware, and how to find your model number.
-- [ ] Step-by-step guide with app screenshots; recovery page; FAQ (including the hearing warning
-      for the volume limit).
+- [x] A static site from `site/` (plain HTML and CSS, light and dark), published to GitHub Pages
+      by `.github/workflows/pages.yml` (2026-11-30). The screenshots live in `site/images/` and are
+      shared with the README.
+- [x] Home page: what it does, screenshots, a Download button that links straight to the newest
+      release's DMG (via the GitHub API; falls back to the Releases page) (2026-11-30).
+- [x] "Does my iPod work?": supported models, software versions, model numbers on the back
+      (2026-11-30).
+- [x] Guide (step by step, with screenshots); Help with recovery and FAQ, including the hearing
+      warning for the volume limit (2026-11-30).
 - [x] README rewritten for users (what you can change, does my iPod work, how to use it, safety,
-      questions); the technical content moved to `docs/DEVELOPERS.md` (2026-11-30). Link the site
-      from it once it exists.
+      questions); the technical content moved to `docs/DEVELOPERS.md` (2026-11-30). It links the site.
 
 ## Phase 5: Beta, then 1.0
 

@@ -119,16 +119,17 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
   in `~/Library/Logs/Clickwheel.log`).
 - The `sudo scripts/*.sh` commands (with their safety copies in `firmware/`) stay available for
   working in Terminal.
-- **Screenshots** (`docs/images/`): put a copy of an iPod photo dump in a folder as `ipod.bin`, then
+- **Screenshots** (`site/images/`, used by the README and the website): put a copy of an iPod photo dump in a folder as `ipod.bin`, then
   run, from Terminal (which needs Screen Recording permission), once with `light` and once with `dark`:
   ```
   CLICKWHEEL_APPEARANCE=light CLICKWHEEL_DEMO=/path/to/folder CLICKWHEEL_DEMO_DND=/path/to/100x100.bmp \
     CLICKWHEEL_SNAPSHOT=/path/to/out CLICKWHEEL_SCREENCAPTURE=1 app/build/Clickwheel.app/Contents/MacOS/Clickwheel
   ```
-  `off.png` (every switch off) becomes `app-<appearance>.png` and `all.png` (every switch on)
-  becomes `all-on-<appearance>.png`. The window is set to 940×730 points for the screenshots and
+  `off.png` (every switch off) becomes `app-<appearance>.png`, `all.png` (every switch on)
+  `all-on-<appearance>.png` and `working.png` `installing-<appearance>.png`. Don't publish screenshots
+  of the Startup preview: it shows Apple's logo from the iPod's software. The window is set to 940×730 points for the screenshots and
   put back to its own size before the app quits.
-  Compress them before committing: `pngquant --quality 80-98 --speed 1 --strip --ext .png --force docs/images/*.png`
+  Compress them before committing: `pngquant --quality 80-98 --speed 1 --strip --ext .png --force site/images/*.png`
   (`brew install pngquant`; about 70% smaller, no visible difference).
   Without `CLICKWHEEL_SCREENCAPTURE` the window is rendered offscreen: no screen access needed, but
   no window corners or shadow, and dark-mode switches lose their tint.

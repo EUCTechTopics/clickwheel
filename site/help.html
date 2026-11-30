@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help · Clickwheel</title>
+<meta name="description" content="What to do if your iPod doesn't start after a change, and answers to common questions about Clickwheel.">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./"><img src="icon.png" alt="">Clickwheel</a>
+  <nav>
+    <a href="./">Home</a>
+    <a href="ipods.html">Does my iPod work?</a>
+    <a href="guide.html">Guide</a>
+    <a href="help.html" aria-current="page">Help</a>
+    <a href="https://github.com/EUCTechTopics/clickwheel">GitHub</a>
+  </nav>
+</div></header>
+
+<main>
+<div class="wrap narrow page-title">
+  <h1>Help</h1>
+  <p>What to do if something goes wrong, and answers to common questions.</p>
+</div>
+
+<section id="recovery">
+  <div class="wrap narrow">
+    <h2>If your iPod doesn't start</h2>
+    <p>It can be put back. You'll find these steps in the app too, under Help ▸ If Something Goes Wrong.</p>
+    <ol class="steps" style="margin-top:28px">
+      <li>
+        <h3>Restart the iPod</h3>
+        <p>Hold <kbd>Menu</kbd> and <kbd>Select</kbd> (the centre button) together until the Apple logo appears. On the iPod nano, the same buttons work.</p>
+      </li>
+      <li>
+        <h3>Start it in disk mode</h3>
+        <p>As soon as the Apple logo appears, let go and hold <kbd>Select</kbd> and <kbd>Play</kbd> until "Do not disconnect" or "Disk Mode" appears.</p>
+      </li>
+      <li>
+        <h3>Undo the changes</h3>
+        <p>Connect the iPod to your Mac, open Clickwheel, switch everything off and press Apply. The iPod gets Apple's original software back.</p>
+      </li>
+    </ol>
+    <div class="note warn">
+      <p><strong>Last resort:</strong> restore the iPod in Finder (select it in the sidebar, then Restore iPod). That puts Apple's software back but <strong>erases the music</strong> on the iPod. iPods with an iFlash card can sometimes have trouble with a restore.</p>
+    </div>
+    <div class="note">
+      <p><strong>Clickwheel says "Do not unplug the iPod".</strong> A check after writing found a difference. Leave the iPod connected and press Apply again: Clickwheel then finishes the install.</p>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="faq">
+  <div class="wrap narrow">
+    <h2>Questions</h2>
+    <details>
+      <summary>Will I lose my music?</summary>
+      <p>No. Clickwheel changes only the iPod's software, not your music, playlists or settings.</p>
+    </details>
+    <details>
+      <summary>Can I go back to Apple's software?</summary>
+      <p>Yes. Switch everything off and press Apply. A restore in Finder also removes the changes, but erases the music.</p>
+    </details>
+    <details>
+      <summary>Why does it ask for my password?</summary>
+      <p>macOS only lets an app reach the iPod's software with your permission. The dialog is macOS's own, also with Touch ID. Clickwheel never sees your password. One approval lasts a few minutes, so reading the iPod and applying soon after asks only once.</p>
+    </details>
+    <details>
+      <summary>Is the volume limit change safe for my ears?</summary>
+      <p>It only removes the built-in cap that European iPods have; you decide how loud you listen. Loud music, especially for a long time, can damage your hearing. After the change, raise Settings → Volume Limit on the iPod only as far as you need.</p>
+    </details>
+    <details>
+      <summary>Do I need Windows, iPodWizard or iTunes?</summary>
+      <p>No. Clickwheel is a Mac app and does everything itself.</p>
+    </details>
+    <details>
+      <summary>My iPod isn't recognised.</summary>
+      <p>Check <a href="ipods.html">Does my iPod work?</a>: the model, the software version (Settings → About) and whether it was set up on a Mac. If it should work, choose Help ▸ Copy Diagnostics in Clickwheel and <a href="https://github.com/EUCTechTopics/clickwheel/issues/new/choose">open an issue</a> with it pasted in. The diagnostics don't contain your iPod's serial number.</p>
+    </details>
+    <details>
+      <summary>Does Clickwheel contain Apple's software?</summary>
+      <p>No. It works on the copy that's already on your iPod and changes a few bytes of it, in places it checks first.</p>
+    </details>
+    <details>
+      <summary>What does it cost?</summary>
+      <p>Nothing. Clickwheel is free and open source under the MIT license.</p>
+    </details>
+    <details>
+      <summary>Can I use it from the command line?</summary>
+      <p>Yes. The app runs Python scripts that you can also use in Terminal. See the <a href="https://github.com/EUCTechTopics/clickwheel/blob/main/docs/DEVELOPERS.md">technical guide</a>.</p>
+    </details>
+  </div>
+</section>
+
+<section>
+  <div class="wrap narrow">
+    <h2>Still stuck?</h2>
+    <p>Open an issue on GitHub with the diagnostics from Help ▸ Copy Diagnostics in the app: <a href="https://github.com/EUCTechTopics/clickwheel/issues/new/choose">report a problem</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <p>Clickwheel is free and open source (<a href="https://github.com/EUCTechTopics/clickwheel/blob/main/LICENSE">MIT license</a>) · <a href="https://github.com/EUCTechTopics/clickwheel">Source code</a> · <a href="https://github.com/EUCTechTopics/clickwheel/issues/new/choose">Report a problem</a></p>
+  <p>Clickwheel contains no Apple software: it works on the copy already on your iPod. Not affiliated with or endorsed by Apple Inc. iPod is a trademark of Apple Inc.</p>
+</div></footer>
+</body>
+</html>
