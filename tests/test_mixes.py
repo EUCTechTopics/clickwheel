@@ -119,11 +119,15 @@ class MixesTest(unittest.TestCase):
             t = tracks[tid]
             self.assertEqual(t.u32(0xD0), 5)
             self.assertEqual(bytes(t.header[0xa5:0xa8]), b'\1\1\1')
-            self.assertEqual(t.header[0x197], 1, 'kept out of Songs, Artists and Albums')
+            self.assertEqual(t.header[0x197], 1, 'as on Finder\'s podcasts')
+            self.assertEqual(bytes(t.header[0x124:0x12c]), m.mixes_source(root), 'own source, like Finder\'s podcasts')
+            self.assertNotEqual(bytes(t.header[0x124:0x12c]), LIBRARY_ID)
             self.assertNotEqual(t.u32(0x8c), 0, 'an episode needs a release date')
         self.assertEqual(tracks[103].u32(0xD0), 1, 'songs outside mix playlists stay songs')
-        self.assertEqual(m.strings(tracks[101])[1], '#30 - Mix One')
-        self.assertEqual(m.strings(tracks[102])[1], 'Mix Two')
+        for tid in (101, 102):
+            self.assertEqual(m.strings(tracks[tid])[3], 'Test', 'the series is the album: shown while playing')
+        self.assertEqual(m.strings(tracks[101])[1], '#1 - Mix One', 'numbered by the place in the playlist')
+        self.assertEqual(m.strings(tracks[102])[1], '#2 - Mix Two', 'not by the track number (Mix One has 30)')
         for typ in (3, 2):
             names = [m.strings(p).get(1) for p in m.section(root, typ).kids(b'mhyp')]
             self.assertEqual(names, ['iPod', 'Podcasts'], 'Podcasts right after the master; mix playlist hidden')
@@ -131,10 +135,17 @@ class MixesTest(unittest.TestCase):
             h = pod.header
             # what made Finder refuse the database when it was wrong
             self.assertEqual(h[0x1c:0x24], h[0x44:0x4c], 'the playlist id is stored twice')
-            self.assertEqual(bytes(h[0x3c:0x44]), LIBRARY_ID, 'source library = the music library')
+            self.assertEqual(bytes(h[0x3c:0x44]), m.mixes_source(root), 'source = the mixes source, as on the episodes')
             for a, b in ((0x50, 0x6c), (0x70, 0xb8)):     # +0x6c is a date
                 self.assertEqual(bytes(h[a:b]), m.PODCAST_PLAYLIST_HDR[a:b], 'settings kept as Finder writes them')
             self.assertEqual(struct.unpack_from('<H', h, 42)[0], 1)
+        tracks = m.section(root, 1).kids(b'mhit')
+        for typ in (3, 2):                              # re-sorted in the title index: "#n - …" with the numbers
+            master = m.section(root, typ).kids(b'mhyp')[0]
+            idx = next(x for x in master.kids(b'mhod') if x.u32(12) == 52 and struct.unpack_from('<I', x.raw, 0)[0] == 3)
+            cnt = struct.unpack_from('<I', idx.raw, 4)[0]
+            order = [m.strings(tracks[i]).get(1) for i in struct.unpack_from(f'<{cnt}I', idx.raw, 48)]
+            self.assertEqual(sorted(order, key=m.sort_key), order)
         grouped = m.section(root, 3).kids(b'mhyp')[1].kids(b'mhip')
         self.assertTrue(grouped[0].u32(16) & 0x100)
         self.assertEqual(m.strings(grouped[0])[1], 'Test')
@@ -143,28 +154,62 @@ class MixesTest(unittest.TestCase):
         quiet(m.convert, self.ipod, 'mix_', self.backup)
         self.assertEqual(open(self.db, 'rb').read(), raw, 'a second run changes nothing')
 
+    def test_order_by_place(self):
+        # added at the same moment, no date in the comment: the later place in the playlist is the newer episode
+        raw, root = m.load(self.db)
+        ts = {t.u32(16): t for t in m.section(root, 1).kids(b'mhit')}
+        ts[102].set32(0x68, ts[101].u32(0x68))
+        open(self.db, 'wb').write(m.serialize(root))
+        quiet(m.convert, self.ipod, 'mix_', self.backup)
+        ts = {t.u32(16): t for t in m.section(self.root(), 1).kids(b'mhit')}
+        self.assertGreater(ts[102].u32(0x8c), ts[101].u32(0x8c), '#2 above #1 (newest first)')
+
+    def test_renumbering(self):
+        # a number Clickwheel put there before is replaced, not repeated
+        raw, root = m.load(self.db)
+        t = next(t for t in m.section(root, 1).kids(b'mhit') if t.u32(16) == 101)
+        m.set_string(t, 1, '#7 - Mix One')
+        self.assertEqual(m.numbered_title(t, 3), '#3 - Mix One')
+
+    def test_comment_date(self):
+        raw, root = m.load(self.db)
+        ts = {t.u32(16): t for t in m.section(root, 1).kids(b'mhit')}
+        ts[101].children.append(m.string_mhod(8, 'Recorded live 10/29/2026'))
+        ts[102].children.append(m.string_mhod(8, '29/10/2026'))          # not mm/dd: the date added
+        open(self.db, 'wb').write(m.serialize(root))
+        quiet(m.convert, self.ipod, 'mix_', self.backup)
+        ts = {t.u32(16): t for t in m.section(self.root(), 1).kids(b'mhit')}
+        self.assertEqual(time.gmtime(ts[101].u32(0x8c) - m.MAC_EPOCH)[:3], (2026, 10, 29))
+        self.assertNotEqual(time.gmtime(ts[102].u32(0x8c) - m.MAC_EPOCH)[:3], (2026, 10, 29))
+
     def test_other_prefix(self):
         open(self.db, 'wb').write(database('Mixtape_Summer'))
         self.assertEqual(m.scan(self.root(), 'mix_')['playlists'], [])
         quiet(m.convert, self.ipod, 'mixtape_', self.backup)
         self.assertIn('series: Summer', quiet(m.list_mixes, self.root()))
 
-    def test_undo(self):
-        before = open(self.db, 'rb').read()
+    def test_restore_finder_version(self):
+        finder = open(self.db, 'rb').read()             # what Finder wrote
         quiet(m.convert, self.ipod, 'mix_', self.backup)
-        self.assertIsNotNone(m.undo_candidate(self.ipod, self.backup))
-        quiet(m.undo, self.ipod, self.backup)
-        self.assertEqual(open(self.db, 'rb').read(), before)
+        raw, root = m.load(self.db)                     # a second change on top (e.g. a new playlist name)
+        t = next(t for t in m.section(root, 1).kids(b'mhit') if t.u32(16) == 103)
+        m.set_string(t, 1, 'Changed')
+        m.write_db(self.db, root, self.backup)
+        self.assertIsNotNone(m.finder_version(self.ipod, self.backup))
+        quiet(m.restore_finder, self.ipod, self.backup)
+        self.assertEqual(open(self.db, 'rb').read(), finder, "back to Finder's own database, before both changes")
+        self.assertIsNone(m.finder_version(self.ipod, self.backup))
         with self.assertRaises(SystemExit):
-            m.undo(self.ipod, self.backup)
+            m.restore_finder(self.ipod, self.backup)
 
-    def test_no_undo_after_another_change(self):
+    def test_no_restore_after_a_sync(self):
         quiet(m.convert, self.ipod, 'mix_', self.backup)
         d = bytearray(open(self.db, 'rb').read())
-        d[0x30] ^= 1                                   # e.g. a sync in Finder
+        d[0x30] ^= 1                                   # a sync in Finder wrote its own database
         open(self.db, 'wb').write(d)
+        self.assertIsNone(m.finder_version(self.ipod, self.backup))
         with self.assertRaises(SystemExit):
-            m.undo(self.ipod, self.backup)
+            m.restore_finder(self.ipod, self.backup)
         self.assertEqual(open(self.db, 'rb').read(), bytes(d))
 
     def test_refuses_unknown_layout(self):
@@ -174,25 +219,6 @@ class MixesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             m.convert(self.ipod, 'mix_', self.backup)
         self.assertEqual(open(self.db, 'rb').read(), bytes(d))
-
-    def test_id3_dates(self):
-        def tag(ver, frames):
-            def ss(n): return bytes([(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127])
-            body = b''.join(fid + (ss(len(b)) if ver == 4 else struct.pack('>I', len(b))) + b'\0\0' + b for fid, b in frames)
-            return bytes([0x49, 0x44, 0x33, ver, 0, 0]) + ss(len(body)) + body
-        cases = [
-            (tag(4, [(b'TDRL', b'\x032008-01-21T12:55:54Z'), (b'TDRC', b'\x032001-01-01')]), (2008, 1, 21, 12, 55)),
-            (tag(3, [(b'TXXX', b'\x00RELEASETIME\x002026/10/29')]), (2026, 10, 29, 12, 0)),
-            (tag(3, [(b'TXXX', b'\x01' + 'RELEASETIME'.encode('utf-16') + b'\0\0' + '2026-10-01 20:00'.encode('utf-16'))]), (2026, 10, 1, 20, 0)),
-            (tag(3, [(b'TYER', b'\x002024'), (b'TDAT', b'\x001503')]), (2024, 3, 15, 12, 0)),
-            (tag(4, [(b'TDRC', b'\x032025')]), None),
-            (tag(3, [(b'TXXX', b'\x00RELEASETIME\x0029/10/2026')]), None),
-        ]
-        for i, (t, want) in enumerate(cases):
-            p = os.path.join(self.dir, f'{i}.mp3')
-            open(p, 'wb').write(t + bytes(100))
-            got = m.id3_date(p)
-            self.assertEqual(time.gmtime(got)[:5] if got else None, want, f'case {i}')
 
 
 if __name__ == '__main__':

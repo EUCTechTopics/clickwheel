@@ -260,7 +260,7 @@ data volume), with `scripts/mixes.py`: it turns the songs of playlists named `<p
 ```sh
 python3 scripts/mixes.py scan /Volumes/iPod --prefix mix_ --json     # read-only: what convert would do
 python3 scripts/mixes.py convert /Volumes/iPod --prefix mix_ --backup DIR
-python3 scripts/mixes.py undo /Volumes/iPod --backup DIR            # only while the iPod holds what was written
+python3 scripts/mixes.py restore /Volumes/iPod --backup DIR         # Finder's version back (before a sync; undo)
 python3 scripts/mixes.py list /Volumes/iPod                         # read-only: series and episodes
 ```
 
@@ -271,9 +271,11 @@ which Finder writes for the iPod 4G and iPod Video alike):
 |---|---|
 | `mhit +0xD0` | media type 5 (audio + podcast) |
 | `mhit +0xA5..0xA7` | skip when shuffling, remember position, podcast |
-| `mhit +0x197` | 1: kept out of Songs, Artists and Albums (tested on a device) |
-| `mhit +0x8C` | release date, seconds since 1904 in UTC: the RELEASETIME tag (`TDRL` / `TXXX:RELEASETIME`), the recording date, or the date added |
-| title (`mhod 1`) | `#<track number> - <title>` when the song has a track number |
+| `mhit +0x197` | 1, as on Finder's podcasts (it doesn't hide them: the 4G and Video list podcasts under Songs too) |
+| `mhit +0x124` | source library: derived from the music library's id (`mhbd +0x24`), as Finder's podcasts carry their own |
+| master playlist `mhod 52` / `53` | the sorted lists (by title, album, …) and letter jump tables Songs and Albums are shown from, sorted by Finder at sync time: the mixes are moved to where their new title (`#n - …`, with the numbers at the end, as Finder sorts) and album (the series) belong, and the jump tables rebuilt. The 4G has the lists, without jump tables |
+| `mhit +0x8C` | release date, seconds since 1904 in UTC: a date mm/dd/yyyy in the comment (`mhod 8`), else the date added (`+0x68`); plus the episode number in seconds, so the highest number is the newest of a day |
+| title (`mhod 1`) | `#<n> - <title>`, n = the mix's place in its playlist (songs already in an earlier mix playlist don't count); a number Clickwheel added before is replaced |
 | `mhsd 3` | the grouped *Podcasts* playlist (`mhyp +0x2A` = 1): a header item per series (`mhip +0x10` = 0x100) and the episodes (`mhip +0x20` = the header's id) |
 | `mhsd 2` | the same, flat |
 
@@ -284,9 +286,21 @@ onward are settings that must stay as they are (random bytes there made Finder r
 id (`mhit +0x124`); only mixes are ever changed. The mix playlists are removed from the iPod.
 
 Safety: changes only a database that reads back byte for byte and has exactly the known layout
-(version 0x75, record sizes); every change keeps a copy, and `undo` puts it back only while the iPod
-still holds exactly what Clickwheel wrote (a sync in Finder in between makes it refuse). A sync in
-Finder rewrites the database, so the mixes are songs again until the next `convert`.
+(version 0x75, record sizes); every change keeps a copy, and `<copy>.after` records what was written
+over it. `restore` follows that chain back from the iPod's database to the copy Finder wrote and puts
+it back, only while the iPod still holds exactly what Clickwheel wrote (after a sync it refuses).
+
+**Syncing:** Finder replaces a converted mix (it deletes it and copies the song again, as a new file)
+because it no longer matches the song in the Music library. So before a sync the app's **Prepare for
+Sync** puts Finder's own database back (`restore`); Finder then only syncs what's new, and the next
+`convert` (or automatic Make Mixes, which waits while the iPod holds the prepared database) makes the
+Mixes again. Finder's automatic sync on connect has to be off.
+
+In the app, Mixes is hidden until it's turned on in Settings (`mixesEnabled`): the switch, the
+preview's series and the buttons. As long as nobody has chosen in Settings, it turns on by itself when
+the iPod's Podcasts menu is renamed or the iPod holds mixes Clickwheel made. Turned off, it stays off. Turning it off
+with an iPod connected (after a confirmation) puts the mixes back in their playlists (`restore`) and
+turns the rename switch off, so Apply names the menu Podcasts again; the switch stays listed until then.
 
 ## How it works
 

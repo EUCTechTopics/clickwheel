@@ -254,8 +254,10 @@ struct ChangeRow: View {
                         Button("Choose Another…") { choose() }.controlSize(.small)
                     }
                 } else if patch.freeName {
-                    Text(on ? "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name."
-                            : "Option-click the switch to choose your own name (up to 8 characters).")
+                    Text(!on ? "Option-click the switch to choose your own name (up to 8 characters)."
+                         : state.nameOnIPod(patch).map { $0 != state.chosenName(patch) } == true
+                         ? "Now “\(state.nameOnIPod(patch)!)” on the iPod: Apply renames it to “\(state.chosenName(patch))”. Option-click the switch to choose another name."
+                         : "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name.")
                         .font(.caption).foregroundStyle(.tertiary)
                 } else if patch.ownPictureOptional(on: state.model) {
                     Text("Option-click the switch to use your own \(patch.pictureSize(on: state.model).width)×\(patch.pictureSize(on: state.model).height) BMP instead.")
@@ -706,31 +708,54 @@ extension View {
 struct MixSettings: View {
     @Environment(AppState.self) private var state
     @State private var prefix = ""
+    @State private var askOff = false
 
     var body: some View {
+        @Bindable var state = state
         Form {
+            Section {
+                Toggle("Mixes: for DJ sets and recorded mixes", isOn: Binding(
+                    get: { state.mixesEnabled },
+                    set: { on in
+                        if on { state.mixesEnabled = true }
+                        else if state.mixesOnIPod { askOff = true }
+                        else { state.mixesEnabled = false }
+                    }))
+                    .disabled(state.working || state.addingMix)
+                    .confirmationDialog("Turn off Mixes?", isPresented: $askOff) {
+                        Button("Turn Off Mixes") { Task { await state.turnOffMixes() } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Your mixes go back into their playlists as songs, and after Apply the menu is called Podcasts again.")
+                    }
+                Text("Long recordings, like DJ sets or radio shows, get their own menu on the iPod instead of getting lost among your songs. Each playlist named mix_… becomes a series, with its mixes numbered in playlist order and resumed where you left off, as podcasts are. On the iPod Video and 4th generation.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if state.mixesEnabled {
             Section {
                 TextField("Playlist prefix", text: $prefix, prompt: Text("mix_"))
                     .onSubmit(save)
                 Text("Playlists in Music whose name starts with this become series under Mixes (any capitals). For example, with “\(prefix.isEmpty ? "mix_" : prefix)” the playlist “\(prefix.isEmpty ? "mix_" : prefix)Summer” becomes the series “Summer”. After converting, the playlists themselves are hidden on the iPod.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                @Bindable var state = state
                 Toggle("Make Mixes automatically when the iPod connects", isOn: $state.autoMixies)
-                Text("After a sync in Finder your mixes are songs again. With this on, Clickwheel turns them back into Mixes as soon as you connect the iPod (Undo stays available).")
+                Text("After a sync in Finder your mixes are songs again. With this on, Clickwheel turns them back into Mixes as soon as the sync is done (not while it's waiting for you to sync after Prepare for Sync).")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
                 Text("Mixes")
             }
             Section {
-                Label("**Episode number:** give the song a track number in Music (Get Info ▸ Details). Track 30 shows as “#30 – Title”.", systemImage: "number")
-                Label("**Date:** set RELEASETIME in a tag editor such as Mp3tag, for example 2026/10/29 (year first). Without it, the date you added the song to Music.", systemImage: "calendar")
-                Label("**After a sync in Finder** your mixes are songs again: connect the iPod to Clickwheel and press Make Mixes (or turn on the option above).", systemImage: "arrow.triangle.2.circlepath")
+                Label("**Episode number:** the mix's place in its playlist. The third song shows as “#3 – Title”; with the same date, the highest number comes first.", systemImage: "number")
+                Label("**Date:** put it in the song's comments in Music (Get Info ▸ Details), as the iPod shows dates: mm/dd/yyyy, for example 10/29/2026. Without it, the date you added the song to Music.", systemImage: "calendar")
+                Label("**Syncing:** press **Prepare for Sync** in Clickwheel first, then sync in Finder, then Make Mixes (or the option above). Without Prepare, Finder copies every mix again.", systemImage: "arrow.triangle.2.circlepath")
+                Label("**Turn off** “Automatically sync when this iPod is connected” in Finder (select the iPod, General), so Finder waits until you've pressed Prepare for Sync.", systemImage: "exclamationmark.triangle")
             } header: {
-                Text("Tips")
+                Text("How it works")
             }
             .font(.callout)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 460)

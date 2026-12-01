@@ -197,7 +197,7 @@ user's iPod already goes to full volume, the patch is harmless but has no visibl
 
 `--mixes [NAME]` renames the English Podcasts menus (iPod 4G and iPod Video; default "Mixes") and
 `scripts/mixes.py` turns the songs of playlists named `<prefix>…` (Settings; default `mix_`) into
-podcast episodes: series per playlist, `#track - title`, a date from RELEASETIME, kept out of Songs,
+podcast episodes: series per playlist, `#place - title`, a date from the comment (mm/dd/yyyy), sorted with the numbers at the end of Songs (the iPod lists podcasts there too),
 the playlists hidden, Undo. Tested on a device (4G and iPod Video), Finder still syncs. The iPod photo
 and nano: not yet (their music database needs a look first). Drag-and-drop of single MP3s was tried
 and dropped: a Finder sync removes them again.

@@ -154,18 +154,22 @@ struct IPodPreview: View {
         default: return ["Music", "Extras", "Settings", "Shuffle Songs", "Backlight"]
         }
     }
+    /// The Podcasts menu (Mixes, or the name on the iPod) where the iPod has it, right after Songs, on the
+    /// iPods Mixes works on. (The other models leave it out, so Genres and Composers fit on one screen.)
+    private var showsMixies: Bool { model?.isVideo == true || model == .g4 }
+    private var mixiesRow: Int? { showsMixies ? 4 : nil }
     private var musicItems: [String] {
-        ["Playlists", "Artists", "Albums", "Songs", genre, composer, "Audiobooks"]
-            + (model?.isVideo == true ? [mixiesName, "Search"] : model == .g4 ? [mixiesName] : [])
+        ["Playlists", "Artists", "Albums", "Songs"] + (showsMixies ? [mixiesName] : [])
+            + [genre, composer, "Audiobooks"] + (model?.isVideo == true ? ["Search"] : [])
     }
-    /// Podcasts is left out, so Genres/Labels and Composers/Producers fit on the first screen.
-    private static let genreRow = 4
+    /// Genres (Labels): where the autoplay starts in the Music menu.
+    private var genreRow: Int { showsMixies ? 5 : 4 }
 
     /// What a menu shows; `sel` is where the highlight starts (along the browse path the autoplay shows).
     private func screen(_ n: Node) -> Screen {
         switch n {
         case .root: return Screen(title: "iPod", items: rootItems, sel: 0)
-        case .music: return Screen(title: "Music", items: musicItems, sel: Self.genreRow)
+        case .music: return Screen(title: "Music", items: musicItems, sel: genreRow)
         case .extras:
             return Screen(title: "Extras", items: ["Clock", "Contacts", "Calendar", "Notes", "Games"] + (model?.isVideo == true ? ["Stopwatch", "Screen Lock"] : []), sel: 0)
         case .settings:
@@ -209,9 +213,9 @@ struct IPodPreview: View {
             case 1: return .people(composers: false)
             case 2: return .allAlbums
             case 3: return songs?.isEmpty == false ? .songs(SongFilter()) : nil
-            case Self.genreRow: return .labels
-            case Self.genreRow + 1: return .people(composers: true)
-            case Self.genreRow + 3 where model?.isVideo == true || model == .g4: return .mixies
+            case mixiesRow: return .mixies
+            case genreRow: return .labels
+            case genreRow + 1: return .people(composers: true)
             default: return nil
             }
         case .mixies: return (mixies ?? []).indices.contains(i) ? .mixSeries(i) : nil
@@ -538,27 +542,31 @@ struct PreviewColumn: View {
                         picture: state.previewMode.patch.flatMap { state.previewPictures[$0] },
                         music: state.music, songs: state.songs,
                         mixiesName: state.selected.contains(.mixes) ? state.chosenName(.mixes) : "Podcasts",
-                        mixies: state.mixScan?.series)
+                        mixies: state.mixesEnabled ? state.mixScan?.series : nil)
                 .help(state.previewMode == .menus
                       ? "Try it: drag around the wheel, click the centre button, press MENU to go back."
                       : "How the iPod will look after Apply.")
             if let caption {
                 Text(caption).font(.callout).foregroundStyle(.secondary)
             }
-            if let scan = state.mixScan, scan.todo > 0 || scan.undo == true {
+            if state.mixesEnabled, let scan = state.mixScan, scan.todo > 0 || scan.undo == true {
                 VStack(spacing: 6) {
+                    if scan.undo == true {
+                        // the iPod holds Clickwheel's Mixes: put Finder's version back before syncing
+                        Text("Before you sync in Finder:")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button("Prepare for Sync") { Task { await state.prepareForSync() } }
+                            .disabled(state.working || state.addingMix)
+                            .help("Puts back the music database Finder wrote, so Finder only syncs what's new (it would copy every mix again otherwise). Also undoes the Mixes.")
+                    } else if state.readyForSync {
+                        Text("Ready to sync in Finder. Afterwards, Make Mixes puts your mixes back.")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
                     if scan.todo > 0 {
                         Text("\(scan.todo) song\(scan.todo == 1 ? "" : "s") in your \(state.mixPrefix) playlists \(scan.todo == 1 ? "isn't" : "aren't") under Mixes yet")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Make Mixes") { Task { await state.convertMixes() } }
                             .disabled(state.working || state.addingMix)
-                    }
-                    if scan.undo == true {
-                        Button("Undo Last Mixes Change") { Task { await state.undoMixes() } }
-                            .buttonStyle(.link)
-                            .font(.callout)
-                            .disabled(state.working || state.addingMix)
-                            .help("Puts back the iPod's music database from before Clickwheel's last Mixes change.")
                     }
                 }
             }
