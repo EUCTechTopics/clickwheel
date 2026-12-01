@@ -412,17 +412,7 @@ final class AppState {
         await scanMixes()
     }
 
-    // MARK: mixes (prototype): your own MP3s as podcast episodes (scripts/mixes.py)
-
-    /// An MP3 dropped on the preview, waiting for the user to confirm its title, series and artist.
-    struct PendingMix: Identifiable {
-        let id = UUID()
-        let file: URL
-        var title: String
-        var series = "Mixes"
-        var artist = ""
-    }
-    var pendingMix: PendingMix?
+    // MARK: mixes: the songs in your mix playlists as podcast episodes (scripts/mixes.py)
 
     /// Playlists named mix_… on the iPod and how many of their songs aren't Mixes episodes yet.
     struct MixScan: Decodable {
@@ -529,43 +519,8 @@ final class AppState {
     static func validName(_ s: String) -> Bool {
         s.range(of: #"^[A-Za-z0-9 &'!+.\-]{1,8}$"#, options: .regularExpression) != nil
     }
+    /// Make Mixes or Undo is running.
     var addingMix = false
-
-    func dropMix(_ url: URL) {
-        guard mixesAvailable else {
-            alert = AlertInfo(title: "Mixes isn't available for this iPod", message: "Adding mixes works on the iPod 4th generation and the iPod Video (5th and 5.5th generation) for now.")
-            return
-        }
-        guard url.pathExtension.lowercased() == "mp3" else {
-            alert = AlertInfo(title: "Only MP3 files for now", message: "\(url.lastPathComponent) isn't an MP3 file.")
-            return
-        }
-        guard device?.mountPoint != nil, !working, !addingMix else {
-            alert = AlertInfo(title: "The iPod isn't ready", message: "Connect the iPod and wait until Clickwheel shows its music, then drop the mix again.")
-            return
-        }
-        pendingMix = PendingMix(file: url, title: url.deletingPathExtension().lastPathComponent)
-    }
-
-    func addMix(_ m: PendingMix) async {
-        guard let mp = device?.mountPoint, !working, !addingMix else { return }
-        addingMix = true
-        busy = "Adding “\(m.title)” to your iPod"
-        defer { addingMix = false; busy = nil }
-        let r = await script("mixes.py", ["add", mp, m.file.path, "--title", m.title, "--series", m.series,
-                                          "--artist", m.artist, "--backup", mixBackups.path])
-        if r.ok && r.stdout.contains("OK: added") {
-            ok("added mix “\(m.title)” to \(m.series)")
-            musicFrom = ""
-            await loadMusic()
-            alert = AlertInfo(title: "“\(m.title)” is on your iPod",
-                              message: "Eject the iPod: you'll find it under Podcasts ▸ \(m.series).")
-        } else {
-            err("adding the mix failed")
-            alert = AlertInfo(title: "Couldn't add the mix",
-                              message: r.combined.split(separator: "\n").suffix(2).joined(separator: "\n"))
-        }
-    }
 
     // MARK: patch.py (never touches the device)
 

@@ -519,7 +519,6 @@ struct IPodPreview: View {
 /// (Drag around the wheel to scroll, click the centre button, press MENU to go back.)
 struct PreviewColumn: View {
     @Environment(AppState.self) private var state
-    @State private var dropTarget = false
 
     var body: some View {
         @Bindable var state = state
@@ -540,14 +539,6 @@ struct PreviewColumn: View {
                         music: state.music, songs: state.songs,
                         mixiesName: state.selected.contains(.mixes) ? state.chosenName(.mixes) : "Podcasts",
                         mixies: state.mixScan?.series)
-                // Drop an MP3 here to put it on the iPod as a mix (under Podcasts).
-                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .strokeBorder(Color.green, lineWidth: dropTarget ? 3 : 0))
-                .dropDestination(for: URL.self) { urls, _ in
-                    guard let url = urls.first else { return false }
-                    state.dropMix(url)
-                    return true
-                } isTargeted: { dropTarget = $0 }
                 .help(state.previewMode == .menus
                       ? "Try it: drag around the wheel, click the centre button, press MENU to go back."
                       : "How the iPod will look after Apply.")
@@ -588,40 +579,5 @@ struct PreviewColumn: View {
         case (.dnd, "applied"): return "Your own picture"
         default: return "Apple's picture"
         }
-    }
-}
-
-/// Confirms a dropped mix: its title, the series it goes under (the Podcasts menu's group) and artist.
-struct MixSheet: View {
-    @Environment(AppState.self) private var state
-    @Environment(\.dismiss) private var dismiss
-    @State var mix: AppState.PendingMix
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Add a mix to your iPod").font(.title2.weight(.semibold))
-            Text(mix.file.lastPathComponent).font(.callout).foregroundStyle(.secondary)
-            Form {
-                TextField("Title", text: $mix.title)
-                TextField("Series", text: $mix.series)
-                TextField("Artist", text: $mix.artist, prompt: Text("optional"))
-            }
-            Text("It shows up on the iPod under \(state.deviceState?.patches["mixes"] == "applied" ? "Mixes" : "Podcasts") ▸ \(mix.series.isEmpty ? "Mixes" : mix.series), and remembers where you stopped.")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add to iPod") {
-                    var m = mix
-                    if m.series.trimmingCharacters(in: .whitespaces).isEmpty { m.series = "Mixes" }
-                    dismiss()
-                    Task { await state.addMix(m) }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(mix.title.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(24)
-        .frame(width: 420)
     }
 }

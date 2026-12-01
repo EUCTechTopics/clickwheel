@@ -142,7 +142,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .labels: return "For collections sorted by record label. The Genres menu is called Labels."
         case .composers: return "Picking a label (or genre) lists its composers, then albums, then songs. Normally it lists artists."
         case .producers: return "For people who keep the producer in the Composer field. The Composers menu is called Producers."
-        case .mixes: return "The Podcasts menu is called Mixes. Drop an MP3 on the iPod on the right to add a mix."
+        case .mixes: return "The Podcasts menu is called Mixes. Playlists in Music named mix_… become series there: press Make Mixes after syncing."
         case .logo: return "The Apple logo shown while the iPod starts up is upside down."
         case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."

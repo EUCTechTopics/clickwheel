@@ -33,6 +33,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
 | `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back | 20,000 bytes |
+| `--mixes [NAME]` | iPod 4G and iPod Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
 
 The image checksum is recalculated in every case.
@@ -250,6 +251,43 @@ Checksums: `--labels` `0x1DE43E70`, `--composers` `0x1DE43EAA`, `--labels --comp
 patches together were confirmed on a device (MA079). `--check` verifies every byte against *your*
 backup first.
 
+## Mixes: the music database
+
+Besides the firmware, Mixes changes the iPod's **music database** (`iPod_Control/iTunes/iTunesDB` on the
+data volume), with `scripts/mixes.py`: it turns the songs of playlists named `<prefix>…` (default
+`mix_`) into podcast episodes of a series named after the playlist. The music files aren't touched.
+
+```sh
+python3 scripts/mixes.py scan /Volumes/iPod --prefix mix_ --json     # read-only: what convert would do
+python3 scripts/mixes.py convert /Volumes/iPod --prefix mix_ --backup DIR
+python3 scripts/mixes.py undo /Volumes/iPod --backup DIR            # only while the iPod holds what was written
+python3 scripts/mixes.py list /Volumes/iPod                         # read-only: series and episodes
+```
+
+What makes a song an episode (compared byte by byte with Finder's own podcasts, iTunesDB version 0x75,
+which Finder writes for the iPod 4G and iPod Video alike):
+
+| Where | What |
+|---|---|
+| `mhit +0xD0` | media type 5 (audio + podcast) |
+| `mhit +0xA5..0xA7` | skip when shuffling, remember position, podcast |
+| `mhit +0x197` | 1: kept out of Songs, Artists and Albums (tested on a device) |
+| `mhit +0x8C` | release date, seconds since 1904 in UTC: the RELEASETIME tag (`TDRL` / `TXXX:RELEASETIME`), the recording date, or the date added |
+| title (`mhod 1`) | `#<track number> - <title>` when the song has a track number |
+| `mhsd 3` | the grouped *Podcasts* playlist (`mhyp +0x2A` = 1): a header item per series (`mhip +0x10` = 0x100) and the episodes (`mhip +0x20` = the header's id) |
+| `mhsd 2` | the same, flat |
+
+When there's no Podcasts playlist yet, `convert` creates it from Finder's own header: `+0x1C` and
+`+0x44` hold its id (twice), `+0x3C` the source library (the music library, `mhbd +0x24`), and `+0x50`
+onward are settings that must stay as they are (random bytes there made Finder report that the iPod
+"could not be read"). Mixes are told apart from podcasts synced from the Podcasts app by that source
+id (`mhit +0x124`); only mixes are ever changed. The mix playlists are removed from the iPod.
+
+Safety: changes only a database that reads back byte for byte and has exactly the known layout
+(version 0x75, record sizes); every change keeps a copy, and `undo` puts it back only while the iPod
+still holds exactly what Clickwheel wrote (a sync in Finder in between makes it refuse). A sync in
+Finder rewrites the database, so the mixes are songs again until the next `convert`.
+
 ## How it works
 
 On all three models, the UI is partly written as **bytecode for a small JavaScript-style VM**
@@ -288,7 +326,8 @@ A Finder **firmware update or restore** removes the patches. Apply them again in
 │   ├── write_sectors.py      # writes only the sectors that differ (512, or 2048 on the 5.5G)
 │   ├── ipod_model.sh         # read-only: which model is this partition?
 │   ├── usb_product.py        # read-only: the iPod's USB product ID (nano vs iPod Video)
-│   └── library.py            # read-only: the iPod's music per label, for the app's preview
+│   ├── library.py            # read-only: the iPod's music per label, for the app's preview
+│   └── mixes.py              # Mixes: mix playlists → podcast episodes in the music database; undo
 ├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real copies
 ├── site/                     # the website (GitHub Pages); site/images/ is shared with the README
 ├── docs/                     # this guide, REVERSE_ENGINEERING, ROADMAP, RELEASING

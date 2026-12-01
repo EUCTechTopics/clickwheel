@@ -194,20 +194,6 @@ class MixesTest(unittest.TestCase):
             got = m.id3_date(p)
             self.assertEqual(time.gmtime(got)[:5] if got else None, want, f'case {i}')
 
-    @unittest.skipUnless(shutil.which('afinfo'), 'needs macOS afinfo')
-    def test_add_mix(self):
-        mp3 = os.path.join(self.dir, 'mix.mp3')
-        frame = bytes.fromhex('fffb9064') + bytes(413)  # MPEG-1 layer III, 128 kbps, 44.1 kHz, silent
-        open(mp3, 'wb').write(frame * 400)
-        quiet(m.add_mix, self.ipod, mp3, 'Dropped', 'Test', '', self.backup)
-        root = self.root()
-        added = [t for t in m.section(root, 1).kids(b'mhit') if m.strings(t).get(1) == 'Dropped']
-        self.assertEqual(len(added), 1)
-        loc = m.strings(added[0])[2]
-        self.assertTrue(os.path.exists(os.path.join(self.ipod, *loc.strip(':').split(':'))))
-        quiet(m.undo, self.ipod, self.backup)
-        self.assertFalse(os.path.exists(os.path.join(self.ipod, *loc.strip(':').split(':'))), 'undo removes the MP3')
-
 
 if __name__ == '__main__':
     unittest.main()

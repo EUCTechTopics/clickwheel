@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Add your own mixes (MP3 files) to an iPod as podcast episodes, so they show up under Podcasts.
+"""Turn the songs in your mix playlists into podcast episodes, so they show up under Podcasts (Mixes).
 
-PROTOTYPE. Usage:
+Usage:
   mixes.py list IPOD_ROOT                              read-only: the podcast series and episodes
   mixes.py scan IPOD_ROOT [--prefix mix_] [--json]    read-only: playlists named mix_… and what convert would do
   mixes.py convert IPOD_ROOT [--prefix mix_] [--backup DIR]
                                                       turn the songs in every mix_… playlist into podcast
                                                       episodes of a series named after the playlist (mix_Abriss
                                                       -> "Abriss"); songs already converted are left alone
-  mixes.py add  IPOD_ROOT FILE.mp3 --title T [--series S] [--artist A] [--backup DIR]
   mixes.py undo IPOD_ROOT --backup DIR                 put back the database from before Clickwheel's last change,
                                                       if the iPod still holds what Clickwheel wrote
   mixes.py roundtrip ITUNESDB                          read-only check: parse + write gives the same bytes
 
 IPOD_ROOT is the iPod's mount point (/Volumes/iPod) or a test folder with the same layout
-(iPod_Control/iTunes/iTunesDB, iPod_Control/Music/Fxx). `add` copies the MP3 into
-iPod_Control/Music, adds it to iTunesDB as a podcast episode of SERIES (default "Mixes") and writes
-the database back (a copy of the old one goes to --backup first), then reads it back as a check.
+(iPod_Control/iTunes/iTunesDB). `convert` changes only the database, never the music files: before
+writing it checks the database is the layout Finder writes for an iPod 4G or iPod Video (0x75) and reads
+back byte for byte; a copy of the old one goes to --backup first, so `undo` can put it back.
 
 iTunesDB is a tree of chunks: a 4-byte tag, u32 header length at +4, and at +8 either the total length
 (mhbd, mhsd, mhit, mhyp, mhip, mhia, mhii, mhod) or the number of children (the lists mhlt, mhlp,
@@ -31,7 +30,7 @@ Video, iTunesDB version 0x75):
 The master playlist's sort indices (mhod 52) get the new track appended; podcasts don't appear in
 the music menus, so their exact place doesn't matter (to be done properly later).
 """
-import os, random, re, shutil, struct, subprocess, sys, time
+import os, random, re, shutil, struct, sys, time
 
 LISTS = {b'mhlt', b'mhlp', b'mhla', b'mhli'}
 MAC_EPOCH = 2082844800  # seconds between 1904-01-01 and 1970-01-01
@@ -284,17 +283,6 @@ def set_podcast_date(t, when_utc):
     t.header[0x92] = 1
 
 
-def audio_info(path):
-    """Duration (ms), bit rate (kbps) and sample rate (Hz) from macOS's afinfo."""
-    out = subprocess.run(['/usr/bin/afinfo', path], capture_output=True, text=True).stdout
-    dur = re.search(r'estimated duration:\s*([\d.]+)', out)
-    rate = re.search(r'bit rate:\s*(\d+)', out)
-    sr = re.search(r'(\d+) Hz', out)
-    if not dur:
-        raise SystemExit(f'ERROR: macOS could not read {path} as audio')
-    return int(float(dur.group(1)) * 1000), int(rate.group(1)) // 1000 if rate else 0, int(sr.group(1)) if sr else 44100
-
-
 def podcast_lists(root):
     """(master and Podcasts playlists in section 3, the same in section 2)."""
     out = []
@@ -349,150 +337,6 @@ def list_mixes(root):
             t = tracks.get(ip.u32(24))
             s = strings(t) if t else {}
             print(f'  episode: {s.get(1, "?")}  ({s.get(2, "?")})')
-
-
-def add_mix(ipod, mp3, title, series='Mixes', artist='', backup=None):
-    dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
-    raw, root = load_for_write(dbpath)
-    tracks_list = section(root, 1)
-    tracks = tracks_list.kids(b'mhit')
-    ensure_podcasts(root, int(time.time()) + MAC_EPOCH)
-    (master3, pod3), (master2, pod2) = podcast_lists(root)
-    # a track to copy the record layout from: a podcast if there is one, else an MP3 song
-    template = next((t for t in tracks if t.u32(0xD0) & 4 and strings(t).get(2, '').lower().endswith('.mp3')), None) \
-        or next((t for t in tracks if strings(t).get(2, '').lower().endswith('.mp3')), None) or (tracks[0] if tracks else None)
-    if not template:
-        raise SystemExit('ERROR: the iPod has no songs yet; sync at least one song with Finder first')
-
-    length_ms, kbps, rate = audio_info(mp3)
-    size = os.path.getsize(mp3)
-    now = int(time.time()) + MAC_EPOCH
-
-    # copy the file into iPod_Control/Music/Fxx
-    music = os.path.join(ipod, 'iPod_Control', 'Music')
-    folders = sorted(d for d in os.listdir(music) if re.fullmatch(r'F\d\d', d)) or ['F00']
-    folder = random.choice(folders)
-    while True:
-        name = ''.join(random.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZ') for _ in range(4)) + '.mp3'
-        dest = os.path.join(music, folder, name)
-        if not os.path.exists(dest):
-            break
-    location = f':iPod_Control:Music:{folder}:{name}'
-
-    # ids
-    track_id = max(t.u32(16) for t in tracks) + 1
-    all_mhip = [ip for lst in (section(root, 2), section(root, 3)) for p in lst.kids(b'mhyp') for ip in p.kids(b'mhip')]
-    next_ip = max([ip.u32(20) for ip in all_mhip] + [0]) + 1
-    albums = section(root, 4)
-    dbid = random.getrandbits(64)
-
-    # the series: an existing group in the Podcasts playlist, or a new one with its own album
-    group = next((ip for ip in pod3.kids(b'mhip') if ip.u32(16) & 0x100 and strings(ip).get(1) == series), None)
-    album = next((a for a in albums.kids(b'mhia') if strings_album(a).get(200) == series and a.u32(0x1c) == 3), None) if albums else None
-    if album is None and albums is not None:
-        tmpl = next((a for a in albums.kids(b'mhia') if a.u32(16) == template.u32(0x120)), albums.kids(b'mhia')[0])
-        album = Chunk(b'mhia', tmpl.header)
-        album.set32(0x1c, 3)                           # a podcast series
-        album.set32(16, max(a.u32(16) for a in albums.kids(b'mhia')) + 1)
-        struct.pack_into('<Q', album.header, 0x14, random.getrandbits(64))
-        struct.pack_into('<Q', album.header, 0x20, dbid)
-        album.children = [string_mhod(200, series)] + ([string_mhod(201, artist)] if artist else [])
-        albums.children.append(album)
-
-    # the track
-    t = Chunk(b'mhit', template.header)
-    h = t.header
-    t.set32(0x10, track_id)
-    t.set32(0x20, now)
-    t.set32(0x24, size)
-    t.set32(0x28, length_ms)
-    for off in (0x2c, 0x30, 0x34, 0x40, 0x44, 0x48, 0x4c, 0x50, 0x54, 0x58, 0x5c, 0x60, 0x64, 0x6c, 0x7c, 0x9c, 0xa0,
-                0xb8, 0xbc, 0xc0, 0xc8, 0xe0, 0xf0, 0x1b0, 0x1b4, 0x1d0):
-        t.set32(off, 0)
-    t.set32(0x38, kbps)
-    t.set32(0x3c, rate << 16)
-    t.set32(0x68, now)
-    set_podcast_date(t, id3_date(mp3) or int(time.time()))
-    struct.pack_into('<Q', h, 0x70, dbid)
-    struct.pack_into('<Q', h, 0xa8, dbid)
-    h[0xa4] = 0                                          # no artwork
-    mark_episode(t)
-    if album is not None:
-        t.set32(0x120, album.u32(16))
-    t.set32(0x12c, size)
-    t.children = [string_mhod(1, title), string_mhod(3, series)] + ([string_mhod(4, artist)] if artist else []) + \
-        [string_mhod(5, 'Podcast'), string_mhod(6, 'MPEG audio file'), string_mhod(2, location)]
-    index = len(tracks)
-    tracks_list.children.append(t)
-
-    def item(tmpl_ip, ref_track, groupref=0, flag=0):
-        nonlocal next_ip
-        ip = Chunk(b'mhip', tmpl_ip.header)
-        ip.set32(16, flag)
-        ip.set32(20, next_ip)
-        ip.set32(24, ref_track)
-        ip.set32(28, now)
-        ip.set32(32, groupref)
-        if len(ip.header) >= 0x34:
-            struct.pack_into('<Q', ip.header, 0x2c, dbid if ref_track else 0)
-        pos = Chunk(b'mhod', tmpl_ip.kids(b'mhod')[0].header, raw=bytearray(tmpl_ip.kids(b'mhod')[0].raw)) \
-            if tmpl_ip.kids(b'mhod') and tmpl_ip.kids(b'mhod')[0].u32(12) == 100 else None
-        if pos is not None:
-            struct.pack_into('<I', pos.raw, 0, next_ip)
-            ip.children = [pos]
-        next_ip += 1
-        return ip
-
-    # master playlists (all tracks) and their sort indices
-    for master in (master3, master2):
-        master.children.append(item(master.kids(b'mhip')[-1], track_id))
-        for m in master.kids(b'mhod'):
-            if m.u32(12) == 52:
-                cnt = struct.unpack_from('<I', m.raw, 4)[0]
-                m.raw = bytearray(m.raw)
-                struct.pack_into('<I', m.raw, 4, cnt + 1)
-                m.raw = bytes(m.raw) + struct.pack('<I', index)
-
-    # the grouped Podcasts playlist (section 3) and the flat one (section 2)
-    ep_tmpl = next((ip for ip in pod3.kids(b'mhip') if not ip.u32(16) & 0x100), None) or master3.kids(b'mhip')[0]
-    if group is None:
-        hdr_tmpl = next((ip for ip in pod3.kids(b'mhip') if ip.u32(16) & 0x100), None) or Chunk(b'mhip', GROUP_ITEM_HDR)
-        group = Chunk(b'mhip', hdr_tmpl.header)
-        group.set32(20, next_ip); next_ip += 1
-        group.set32(24, 0)
-        group.children = [string_mhod(1, series)]
-        pod3.children.append(group)
-    episode = item(ep_tmpl, track_id, groupref=group.u32(20))
-    # after the group header and its existing episodes
-    kids = pod3.children
-    at = kids.index(group) + 1
-    while at < len(kids) and kids[at].tag == b'mhip' and kids[at].u32(32) == group.u32(20):
-        at += 1
-    kids.insert(at, episode)
-    pod2.children.append(item((pod2.kids(b'mhip') or master2.kids(b'mhip'))[-1], track_id))
-
-    new = serialize(root)
-    check = load_bytes(new)
-    found = [x for x in section(check, 1).kids(b'mhit') if x.u32(16) == track_id]
-    if len(found) != 1 or strings(found[0]).get(2) != location:
-        raise SystemExit('ERROR: the new database did not read back as expected; nothing was changed')
-
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    try:
-        shutil.copyfile(mp3, dest + '.partial')
-        os.replace(dest + '.partial', dest)
-    except OSError as e:
-        for f in (dest + '.partial', dest):
-            if os.path.exists(f):
-                os.remove(f)
-        raise SystemExit(f'ERROR: could not copy the MP3 onto the iPod ({e.strerror}); nothing was changed')
-    try:
-        write_db(dbpath, root, backup, added_files=[location])
-    except BaseException:
-        if os.path.exists(dest) and open(dbpath, 'rb').read() == raw:
-            os.remove(dest)                            # the database didn't change: don't leave the file
-        raise
-    print(f'OK: added "{title}" to {series} ({length_ms // 1000} s, {kbps} kbps) as {location}')
 
 
 def sha256(path):
@@ -768,11 +612,6 @@ def main():
                     print(f'{p["series"]}: {p["tracks"]} tracks, {p["todo"]} to convert')
     elif len(a) == 2 and a[0] == 'list':
         list_mixes(load(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))[1])
-    elif len(a) >= 3 and a[0] == 'add':
-        opts = options(a[3:])
-        if '--title' not in opts:
-            raise SystemExit(__doc__)
-        add_mix(a[1], a[2], opts['--title'], opts.get('--series', 'Mixes'), opts.get('--artist', ''), opts.get('--backup'))
     else:
         raise SystemExit(__doc__)
 

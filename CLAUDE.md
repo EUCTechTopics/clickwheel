@@ -10,8 +10,12 @@ of every patch and the compatibility table are in `docs/DEVELOPERS.md`; how the 
 ## Hard rules
 
 - **Never write to an iPod yourself.** Don't run anything that writes to `/dev/*` (`dd`,
-  `diskutil eraseDisk/partitionDisk`, `write_fd.py write`, …). Device writes happen only in the app,
-  started by the user.
+  `diskutil eraseDisk/partitionDisk`, `write_fd.py write`, …), nor to its data volume: `mixes.py
+  convert/undo` change the music database (`iPod_Control/iTunes/iTunesDB`). Device writes happen only
+  in the app, started by the user. Test `mixes.py` on copies (and `tests/test_mixes.py`).
+- **Music database changes must match what Finder writes.** Compare new structures byte for byte with
+  Finder's own (see "Mixes: the music database" in `docs/DEVELOPERS.md`) and have the user check that
+  Finder still syncs afterwards: a wrong header field once made Finder unable to read the iPod.
 - **Don't open the real app while an iPod is connected without saying so:** it reads the iPod on
   connect, which shows the user a password / Touch ID dialog. For UI checks use demo mode (below).
 - **Never commit firmware.** `firmware/`, `*.bin` and the app's copies in

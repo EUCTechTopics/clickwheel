@@ -37,7 +37,6 @@ struct MainView: View {
         }
         .navigationTitle("Clickwheel")
         .hiddenToolbarBackground()
-        .sheet(item: $state.pendingMix) { m in MixSheet(mix: m).environment(state) }
         .alert(item: $state.alert) { a in
             if a.fullDiskAccess {
                 Alert(title: Text(a.title), message: Text(a.message),
@@ -724,6 +723,14 @@ struct MixSettings: View {
             } header: {
                 Text("Mixes")
             }
+            Section {
+                Label("**Episode number:** give the song a track number in Music (Get Info ▸ Details). Track 30 shows as “#30 – Title”.", systemImage: "number")
+                Label("**Date:** set RELEASETIME in a tag editor such as Mp3tag, for example 2026/10/29 (year first). Without it, the date you added the song to Music.", systemImage: "calendar")
+                Label("**After a sync in Finder** your mixes are songs again: connect the iPod to Clickwheel and press Make Mixes (or turn on the option above).", systemImage: "arrow.triangle.2.circlepath")
+            } header: {
+                Text("Tips")
+            }
+            .font(.callout)
         }
         .formStyle(.grouped)
         .frame(width: 460)

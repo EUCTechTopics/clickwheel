@@ -30,15 +30,18 @@ everything off and press Apply to put Apple's original software back.
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
+| **Mixes** | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *iPod 4th generation and iPod Video.* |
 
 The renames change the English menus only. Your music, playlists and settings aren't touched.
+Mixes is the one change that touches the iPod's list of music: it turns the songs of your mix
+playlists into episodes. The music files stay as they are, and Undo puts the list back.
 
 ## Does my iPod work?
 
 | iPod | Software | What you can change |
 |---|---|---|
-| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit |
-| iPod photo / iPod color | 1.2.1 | Everything |
+| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes |
+| iPod photo / iPod color | 1.2.1 | Everything except Mixes |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
 
@@ -73,6 +76,21 @@ file: 78×100 pixels on the iPod photo, 62×78 on the iPod Video and nano). Turn
 "Do not disconnect" switch asks for a 100×100 BMP.
 
 **After removing the volume limit:** on the iPod, go to Settings → Volume Limit and raise it.
+
+**Your mixes under Mixes:**
+
+1. In Music, make a playlist named `mix_` followed by the series, for example `mix_Summer Sets`,
+   and put your mixes in it. (Another prefix, such as `set_`: Clickwheel ▸ Settings.)
+2. Sync the iPod in Finder as usual, with that playlist.
+3. Connect it to Clickwheel and press **Make Mixes** under the iPod on the right. The playlist's
+   songs become the series "Summer Sets" under Mixes, and the playlist itself is hidden on the iPod.
+4. Turn on the **Rename Podcasts to Mixes** switch once (Option-click for your own name) and Apply.
+
+A song's track number becomes its episode number ("#30 - …"). The date comes from the
+RELEASETIME tag (for example `2026/10/29`, year first), else the date you added it to Music.
+A sync in Finder turns the mixes back into songs: press Make Mixes again afterwards, or turn on
+"Make Mixes automatically" in Clickwheel ▸ Settings. **Undo Last Mixes Change** puts the iPod's
+list back as it was.
 
 ## Is it safe?
 

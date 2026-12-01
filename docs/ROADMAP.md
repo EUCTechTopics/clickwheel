@@ -193,6 +193,15 @@ swap the bytes `01 00` at its end to `00 01`).
 Open question: whether bit 0 is set on this iPod at all (only European units have the cap). If the
 user's iPod already goes to full volume, the patch is harmless but has no visible effect.
 
+## Mixes: your DJ mixes as podcasts (done, 2026-12-01)
+
+`--mixes [NAME]` renames the English Podcasts menus (iPod 4G and iPod Video; default "Mixes") and
+`scripts/mixes.py` turns the songs of playlists named `<prefix>…` (Settings; default `mix_`) into
+podcast episodes: series per playlist, `#track - title`, a date from RELEASETIME, kept out of Songs,
+the playlists hidden, Undo. Tested on a device (4G and iPod Video), Finder still syncs. The iPod photo
+and nano: not yet (their music database needs a look first). Drag-and-drop of single MP3s was tried
+and dropped: a Finder sync removes them again.
+
 ## 3. Device tests for the custom "Do not disconnect" picture
 
 `--dnd` is built and checked on copies (on, then off, gives the original dump byte for byte) for the
