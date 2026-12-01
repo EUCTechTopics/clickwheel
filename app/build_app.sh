@@ -22,16 +22,21 @@ if [[ -z "${CLICKWHEEL_NO_PYTHON:-}" ]]; then
   PYDIR=$("$APP_DIR/bundle_python.sh")
 fi
 
-# Record the SDK the app is built with. Some toolchains (Xcode 27 beta) record the deployment target
-# (14.0) instead, and macOS then shows the app in the old style (no new window toolbars/tabs).
 SDK_VERSION=$(xcrun --show-sdk-version)
-swift build -c release --arch arm64 --arch x86_64 \
-  -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION"
+swift build -c release --arch arm64 --arch x86_64
 BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Clickwheel
 
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN" "$OUT/Contents/MacOS/Clickwheel"
+# The binary must record the SDK it's built with: some toolchains (Xcode 27 beta) record the deployment
+# target (14.0) instead, and macOS then shows the app in the old style (no new window toolbars/tabs).
+# Fixed afterwards with vtool (linker flags for this break universal builds with Xcode 26).
+if vtool -show-build "$OUT/Contents/MacOS/Clickwheel" | grep -q "sdk 14.0$"; then
+  vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
+    -output "$OUT/Contents/MacOS/Clickwheel.tmp" "$OUT/Contents/MacOS/Clickwheel"
+  mv "$OUT/Contents/MacOS/Clickwheel.tmp" "$OUT/Contents/MacOS/Clickwheel"
+fi
 
 # the scripts the app runs (same files as in the repo)
 rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude '.DS_Store' "$REPO/scripts" "$OUT/Contents/Resources/"
