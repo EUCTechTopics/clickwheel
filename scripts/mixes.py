@@ -265,7 +265,16 @@ def number_title(t):
 def needs_fix(t):
     """An episode converted by an earlier version: no date yet, or no track number in its title."""
     n = t.u32(0x2c)
-    return t.u32(0x8c) == 0 or bool(n and not re.match(rf'#\s*{n}\b', strings(t).get(1) or ''))
+    return t.u32(0x8c) == 0 or t.header[0x197] != 1 or bool(n and not re.match(rf'#\s*{n}\b', strings(t).get(1) or ''))
+
+
+def mark_episode(t):
+    """The podcast flags of a track, as Finder sets them on its own podcast episodes: media type 5 (audio +
+    podcast), skip when shuffling, remember position, podcast (+0xA5..0xA7), and +0x197 = 1, which keeps
+    the episode out of the music menus (Songs, Artists, Albums)."""
+    t.set32(0xD0, 5)
+    t.header[0xa5], t.header[0xa6], t.header[0xa7] = 1, 1, 1
+    t.header[0x197] = 1
 
 
 def set_podcast_date(t, when_utc):
@@ -406,8 +415,8 @@ def add_mix(ipod, mp3, title, series='Mixes', artist='', backup=None):
     set_podcast_date(t, id3_date(mp3) or int(time.time()))
     struct.pack_into('<Q', h, 0x70, dbid)
     struct.pack_into('<Q', h, 0xa8, dbid)
-    h[0xa4], h[0xa5], h[0xa6], h[0xa7] = 0, 1, 1, 1      # no artwork; skip when shuffling, remember position, podcast
-    t.set32(0xd0, 5)
+    h[0xa4] = 0                                          # no artwork
+    mark_episode(t)
     if album is not None:
         t.set32(0x120, album.u32(16))
     t.set32(0x12c, size)
@@ -576,6 +585,16 @@ def mix_playlists(root, prefix):
     return out
 
 
+def own_episodes(root):
+    """Episodes in the Podcasts playlist that came from the music library (+0x124 = the music library's id,
+    mhbd +0x24), i.e. mixes, not podcasts Finder synced from the Podcasts app."""
+    tracks = {t.u32(16): t for t in section(root, 1).kids(b'mhit')}
+    (_, pod3), _ = podcast_lists(root)
+    lib = bytes(root.header[0x24:0x2c])
+    ids = [ip.u32(24) for ip in (pod3.kids(b'mhip') if pod3 else []) if not ip.u32(16) & 0x100]
+    return [tracks[i] for i in ids if i in tracks and tracks[i].u32(0xD0) & 4 and bytes(tracks[i].header[0x124:0x12c]) == lib]
+
+
 def scan(root, prefix):
     tracks = {t.u32(16): t for t in section(root, 1).kids(b'mhit')}
     (_, pod3), (_, pod2) = podcast_lists(root)
@@ -585,7 +604,15 @@ def scan(root, prefix):
         audio = [i for i in ids if i in tracks and tracks[i].u32(0xD0) & 1]
         todo = [i for i in audio if not (tracks[i].u32(0xD0) & 4 and i in in_pod) or needs_fix(tracks[i])]
         result.append({'series': series, 'tracks': len(audio), 'todo': len(todo)})
-    return {'playlists': result, 'podcasts_playlist': bool(pod3 and pod2)}
+    series, cur = [], None                             # what the Podcasts menu shows, for the app's preview
+    for ip in (pod3.kids(b'mhip') if pod3 else []):
+        if ip.u32(16) & 0x100:
+            cur = {'name': strings(ip).get(1) or '', 'episodes': []}
+            series.append(cur)
+        elif cur is not None and ip.u32(24) in tracks:
+            cur['episodes'].append(strings(tracks[ip.u32(24)]).get(1) or '')
+    fix = sum(1 for t in own_episodes(root) if needs_fix(t))   # mixes converted by an earlier version
+    return {'playlists': result, 'podcasts_playlist': bool(pod3 and pod2), 'series': series, 'fix': fix}
 
 
 def convert(ipod, prefix='mix_', backup=None):
@@ -627,15 +654,15 @@ def convert(ipod, prefix='mix_', backup=None):
                         added = t.u32(0x68) - MAC_EPOCH - time.localtime().tm_gmtoff if t.u32(0x68) else int(time.time())
                         set_podcast_date(t, id3_date(path) or added)
                     number_title(t)
+                    mark_episode(t)
                     done += 1
                 continue                               # already a podcast episode
-            t.set32(0xD0, 5)                           # audio + podcast
+            mark_episode(t)
             number_title(t)
             loc = strings(t).get(2, '')
             path = os.path.join(ipod, *loc.strip(':').split(':')) if loc else ''
             added = t.u32(0x68) - MAC_EPOCH - (time.localtime().tm_gmtoff if t.u32(0x68) else 0)
             set_podcast_date(t, id3_date(path) or (added if t.u32(0x68) else int(time.time())))
-            t.header[0xa5], t.header[0xa6], t.header[0xa7] = 1, 1, 1   # skip when shuffling, remember position, podcast
             dbid = struct.unpack_from('<Q', t.header, 0x70)[0]
             def item(tmpl, groupref):
                 ip = Chunk(b'mhip', tmpl.header)
@@ -661,6 +688,17 @@ def convert(ipod, prefix='mix_', backup=None):
                 pod2.children.append(item(pod2.kids(b'mhip')[-1] if pod2.kids(b'mhip') else master2.kids(b'mhip')[0], 0))
                 in2.add(tid)
             done += 1
+    # Mixes converted by an earlier version (their playlist is already hidden): add what's missing.
+    for t in own_episodes(root):
+        if needs_fix(t):
+            if t.u32(0x8c) == 0:
+                loc = strings(t).get(2, '')
+                path = os.path.join(ipod, *loc.strip(':').split(':')) if loc else ''
+                added = t.u32(0x68) - MAC_EPOCH - time.localtime().tm_gmtoff if t.u32(0x68) else int(time.time())
+                set_podcast_date(t, id3_date(path) or added)
+            number_title(t)
+            mark_episode(t)
+            done += 1
     # The mix playlists themselves are no longer needed on the iPod: their songs are under the series now.
     # (A Finder sync brings them back; the next convert hides them again.)
     hidden = 0
@@ -677,7 +715,7 @@ def convert(ipod, prefix='mix_', backup=None):
         lst.children = keep
     if done or hidden:
         write_db(dbpath, root, backup)
-    print(f'OK: converted {done} track(s) into Mixies episodes, hid {hidden} mix playlist(s)'
+    print(f'OK: converted {done} track(s) into Mixes episodes, hid {hidden} mix playlist(s)'
           + (' (created the Podcasts playlist)' if created and done else ''))
 
 

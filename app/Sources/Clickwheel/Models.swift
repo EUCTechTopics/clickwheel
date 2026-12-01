@@ -84,11 +84,11 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
-        case .mixes: return model?.isVideo == true
+        case .mixes: return model?.isVideo == true || model == .g4
         default: return true
         }
     }
-    /// A rename with a name the user picks (Option-click asks for it; the default is "Mixies").
+    /// A rename with a name the user picks (Option-click asks for it; the default is "Mixes").
     var freeName: Bool { self == .mixes }
     /// Turning it on asks for a picture file (a BMP of `pictureSize`).
     var takesPicture: Bool { self == .dnd }

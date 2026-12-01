@@ -1,4 +1,4 @@
-"""scripts/mixes.py (Mixies) on a synthetic iTunesDB: no Apple data, just the structure Finder writes for
+"""scripts/mixes.py (Mixes) on a synthetic iTunesDB: no Apple data, just the structure Finder writes for
 an iPod Video (version 0x75) with three songs, a master playlist and a mix_ playlist."""
 import os, shutil, struct, subprocess, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
@@ -119,6 +119,7 @@ class MixesTest(unittest.TestCase):
             t = tracks[tid]
             self.assertEqual(t.u32(0xD0), 5)
             self.assertEqual(bytes(t.header[0xa5:0xa8]), b'\1\1\1')
+            self.assertEqual(t.header[0x197], 1, 'kept out of Songs, Artists and Albums')
             self.assertNotEqual(t.u32(0x8c), 0, 'an episode needs a release date')
         self.assertEqual(tracks[103].u32(0xD0), 1, 'songs outside mix playlists stay songs')
         self.assertEqual(m.strings(tracks[101])[1], '#30 - Mix One')

@@ -703,7 +703,7 @@ extension View {
     }
 }
 
-/// Clickwheel ▸ Settings: which playlists become Mixies.
+/// Clickwheel ▸ Settings: which playlists become Mixes.
 struct MixSettings: View {
     @Environment(AppState.self) private var state
     @State private var prefix = ""
@@ -713,11 +713,16 @@ struct MixSettings: View {
             Section {
                 TextField("Playlist prefix", text: $prefix, prompt: Text("mix_"))
                     .onSubmit(save)
-                Text("Playlists in Music whose name starts with this become series under Mixies (any capitals). For example, with “\(prefix.isEmpty ? "mix_" : prefix)” the playlist “\(prefix.isEmpty ? "mix_" : prefix)Summer” becomes the series “Summer”. After converting, the playlists themselves are hidden on the iPod.")
+                Text("Playlists in Music whose name starts with this become series under Mixes (any capitals). For example, with “\(prefix.isEmpty ? "mix_" : prefix)” the playlist “\(prefix.isEmpty ? "mix_" : prefix)Summer” becomes the series “Summer”. After converting, the playlists themselves are hidden on the iPod.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                @Bindable var state = state
+                Toggle("Make Mixes automatically when the iPod connects", isOn: $state.autoMixies)
+                Text("After a sync in Finder your mixes are songs again. With this on, Clickwheel turns them back into Mixes as soon as you connect the iPod (Undo stays available).")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
-                Text("Mixies")
+                Text("Mixes")
             }
         }
         .formStyle(.grouped)

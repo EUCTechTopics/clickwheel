@@ -424,16 +424,27 @@ final class AppState {
     }
     var pendingMix: PendingMix?
 
-    /// Playlists named mix_… on the iPod and how many of their songs aren't Mixies episodes yet.
+    /// Playlists named mix_… on the iPod and how many of their songs aren't Mixes episodes yet.
     struct MixScan: Decodable {
         struct Playlist: Decodable { let series: String; let tracks: Int; let todo: Int }
+        /// A series in the iPod's Podcasts (Mixes) menu and its episodes, for the preview.
+        struct Series: Decodable, Hashable { let name: String; let episodes: [String] }
+        let series: [Series]?
         let playlists: [Playlist]
         let podcasts_playlist: Bool
         let undo: Bool?
-        var todo: Int { playlists.reduce(0) { $0 + $1.todo } }
+        /// Mixes converted by an earlier version that still miss something (date, flag, number).
+        let fix: Int?
+        var todo: Int { playlists.reduce(0) { $0 + $1.todo } + (fix ?? 0) }
     }
     var mixScan: MixScan?
-    /// Playlists whose name starts with this (any case) become Mixies series (Settings; default "mix_").
+    /// Settings: make Mixes by itself when an iPod with unconverted mix playlists is connected.
+    var autoMixies: Bool = UserDefaults.standard.bool(forKey: "autoMixies") {
+        didSet { UserDefaults.standard.set(autoMixies, forKey: "autoMixies") }
+    }
+    /// The database version (musicFrom key) an automatic Make Mixes was last tried on: once per version.
+    private var autoMixiesTried: String?
+    /// Playlists whose name starts with this (any case) become Mixes series (Settings; default "mix_").
     var mixPrefix: String = UserDefaults.standard.string(forKey: "mixPrefix") ?? "mix_" {
         didSet {
             UserDefaults.standard.set(mixPrefix, forKey: "mixPrefix")
@@ -441,9 +452,10 @@ final class AppState {
         }
     }
 
-    /// Mixies (mixes.py) is tested on the iPod Video's music database only, so far.
-    var mixesAvailable: Bool { model?.isVideo == true }
-    /// Copies of the iPod's music database from before each Mixies change (for Undo).
+    /// Mixes (mixes.py): the iPod 4G and iPod Video, whose music database Finder writes in the layout
+    /// mixes.py knows (checked again before every change).
+    var mixesAvailable: Bool { model?.isVideo == true || model == .g4 }
+    /// Copies of the iPod's music database from before each Mixes change (for Undo).
     private var mixBackups: URL {
         (library ?? URL(fileURLWithPath: NSHomeDirectory())).appendingPathComponent("itunesdb-backups")
     }
@@ -453,43 +465,51 @@ final class AppState {
         let r = await Runner.run(Self.python, ["-I", "-B", "scripts/mixes.py", "scan", mp, "--prefix", mixPrefix,
                                                 "--backup", mixBackups.path, "--json"], cwd: repo)
         mixScan = try? JSONDecoder().decode(MixScan.self, from: Data(r.stdout.utf8))
-        if let s = mixScan, s.todo > 0 { info("mix playlists: \(s.todo) song(s) not yet under Mixies") }
+        if let s = mixScan, s.todo > 0 {
+            info("mix playlists: \(s.todo) song(s) not yet under Mixes")
+            if autoMixies, !working, !addingMix, let key = musicFrom, key != autoMixiesTried {
+                autoMixiesTried = key
+                info("making Mixes automatically (Settings)")
+                Task { await convertMixes(quietly: true) }
+            }
+        }
     }
 
-    /// Puts back the iPod's music database from before the last Mixies change (only while the iPod still
+    /// Puts back the iPod's music database from before the last Mixes change (only while the iPod still
     /// holds what Clickwheel wrote; a Finder sync in between makes it refuse).
     func undoMixes() async {
         guard let mp = device?.mountPoint, !working, !addingMix else { return }
         addingMix = true
-        busy = "Undoing the last Mixies change"
+        busy = "Undoing the last Mixes change"
         defer { addingMix = false; busy = nil }
         let r = await script("mixes.py", ["undo", mp, "--backup", mixBackups.path])
         musicFrom = ""
         await loadMusic()
         if r.ok && r.stdout.contains("OK: put back") {
             ok("put back the iPod's previous music database")
-            alert = AlertInfo(title: "Undone", message: "Your iPod's music database is back to how it was before the last Mixies change.")
+            alert = AlertInfo(title: "Undone", message: "Your iPod's music database is back to how it was before the last Mixes change.")
         } else {
             alert = AlertInfo(title: "Nothing to undo", message: r.combined.split(separator: "\n").last.map(String.init) ?? "")
         }
     }
 
     /// Turns the songs in every mix_… playlist into podcast episodes (after a Finder sync, again).
-    func convertMixes() async {
+    func convertMixes(quietly: Bool = false) async {
         guard let mp = device?.mountPoint, !working, !addingMix else { return }
         addingMix = true
-        busy = "Making Mixies"
+        busy = "Making Mixes"
         defer { addingMix = false; busy = nil }
         let r = await script("mixes.py", ["convert", mp, "--prefix", mixPrefix, "--backup", mixBackups.path])
         if r.ok && r.stdout.contains("OK: converted") {
             ok("mix playlists converted")
             musicFrom = ""
             await loadMusic()
+            if quietly { return }
             alert = AlertInfo(title: "Your mixes are ready",
-                              message: "Eject the iPod: the songs from your \(mixPrefix) playlists are under \(deviceState?.patches["mixes"] == "applied" ? "Mixies" : "Podcasts"). After the next sync in Finder, connect it to Clickwheel and press Make Mixies again.")
+                              message: "Eject the iPod: the songs from your \(mixPrefix) playlists are under \(deviceState?.patches["mixes"] == "applied" ? "Mixes" : "Podcasts"). After the next sync in Finder, connect it to Clickwheel and press Make Mixes again.")
         } else {
             err("converting the mix playlists failed")
-            alert = AlertInfo(title: "Couldn't make the Mixies",
+            alert = AlertInfo(title: "Couldn't make the Mixes",
                               message: r.combined.split(separator: "\n").suffix(2).joined(separator: "\n"))
         }
     }
@@ -502,7 +522,10 @@ final class AppState {
         return x.name
     }
     /// The name a free rename will have after Apply.
-    func chosenName(_ p: PatchID) -> String { customNames[p] ?? nameOnIPod(p) ?? "Mixies" }
+    func chosenName(_ p: PatchID) -> String {
+        // "Mixies" was the default during testing: it becomes the default "Mixes" at the next Apply
+        customNames[p] ?? nameOnIPod(p).flatMap { $0 == "Mixies" ? nil : $0 } ?? "Mixes"
+    }
     static func validName(_ s: String) -> Bool {
         s.range(of: #"^[A-Za-z0-9 &'!+.\-]{1,8}$"#, options: .regularExpression) != nil
     }
@@ -510,7 +533,7 @@ final class AppState {
 
     func dropMix(_ url: URL) {
         guard mixesAvailable else {
-            alert = AlertInfo(title: "Mixies needs an iPod Video", message: "Adding mixes works on the iPod Video (5th and 5.5th generation) for now.")
+            alert = AlertInfo(title: "Mixes isn't available for this iPod", message: "Adding mixes works on the iPod 4th generation and the iPod Video (5th and 5.5th generation) for now.")
             return
         }
         guard url.pathExtension.lowercased() == "mp3" else {

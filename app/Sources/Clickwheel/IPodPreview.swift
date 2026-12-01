@@ -12,6 +12,9 @@ struct IPodPreview: View {
     var music: [LibraryReport.Genre]?
     /// The iPod's songs (nil with the examples): the Songs menu and the songs of an album.
     var songs: [LibraryReport.Song]?
+    /// The iPod Video's Podcasts menu (Mixes): its name and series, when Clickwheel could read them.
+    var mixiesName = "Podcasts"
+    var mixies: [AppState.MixScan.Series]?
 
     /// Where the user is: the menus from the main menu down (MENU pops, the centre button pushes).
     @State private var stack: [Node] = [.root, .music]
@@ -44,6 +47,8 @@ struct IPodPreview: View {
         case people(composers: Bool)                          // Music ▸ Artists / Composers
         case albums(label: Int?, composers: Bool, person: Int) // a person's albums; person 0 = All
         case songs(SongFilter)                                // songs (of a genre, person and/or album)
+        case mixies                                           // Music ▸ Podcasts (Mixes): the series
+        case mixSeries(Int)                                   // a series' episodes
     }
 
     /// Which songs a song list shows; nil = any.
@@ -150,7 +155,8 @@ struct IPodPreview: View {
         }
     }
     private var musicItems: [String] {
-        ["Playlists", "Artists", "Albums", "Songs", genre, composer, "Audiobooks"] + (model?.isVideo == true ? ["Search"] : [])
+        ["Playlists", "Artists", "Albums", "Songs", genre, composer, "Audiobooks"]
+            + (model?.isVideo == true ? [mixiesName, "Search"] : model == .g4 ? [mixiesName] : [])
     }
     /// Podcasts is left out, so Genres/Labels and Composers/Producers fit on the first screen.
     private static let genreRow = 4
@@ -184,6 +190,11 @@ struct IPodPreview: View {
                           items: ["All"] + al, sel: al.isEmpty ? 0 : 1)
         case .songs(let f):
             return Screen(title: f.album ?? f.person ?? f.genre ?? "Songs", items: songs(f).map(\.title), sel: 0)
+        case .mixies:
+            return Screen(title: mixiesName, items: (mixies ?? []).map(\.name), sel: 0)
+        case .mixSeries(let i):
+            let s = mixies ?? []
+            return s.indices.contains(i) ? Screen(title: s[i].name, items: s[i].episodes, sel: 0) : Screen(title: mixiesName, items: [], sel: 0)
         }
     }
 
@@ -200,8 +211,10 @@ struct IPodPreview: View {
             case 3: return songs?.isEmpty == false ? .songs(SongFilter()) : nil
             case Self.genreRow: return .labels
             case Self.genreRow + 1: return .people(composers: true)
+            case Self.genreRow + 3 where model?.isVideo == true || model == .g4: return .mixies
             default: return nil
             }
+        case .mixies: return (mixies ?? []).indices.contains(i) ? .mixSeries(i) : nil
         case .labels: return .labelPeople(label: i)
         case .labelPeople(let l):
             return people(label: l, composers: drillsToComposers).isEmpty ? nil : .albums(label: l, composers: drillsToComposers, person: i)
@@ -234,6 +247,8 @@ struct IPodPreview: View {
         case .extras: return "Extras"
         case .settings: return "Settings"
         case .playlists: return "Playlists"
+        case .mixies: return mixiesName
+        case .mixSeries(let i): return (mixies ?? []).indices.contains(i) ? mixies![i].name : mixiesName
         case .labels: return genre
         case .labelPeople: return drillsToComposers ? composer : "Artists"
         case .people(let c): return c ? composer : "Artists"
@@ -522,7 +537,9 @@ struct PreviewColumn: View {
             IPodPreview(model: state.model, patches: state.selected, patched: !state.selected.isEmpty,
                         mode: modes.contains(state.previewMode) ? state.previewMode : .menus,
                         picture: state.previewMode.patch.flatMap { state.previewPictures[$0] },
-                        music: state.music, songs: state.songs)
+                        music: state.music, songs: state.songs,
+                        mixiesName: state.selected.contains(.mixes) ? state.chosenName(.mixes) : "Podcasts",
+                        mixies: state.mixScan?.series)
                 // Drop an MP3 here to put it on the iPod as a mix (under Podcasts).
                 .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(Color.green, lineWidth: dropTarget ? 3 : 0))
@@ -540,17 +557,17 @@ struct PreviewColumn: View {
             if let scan = state.mixScan, scan.todo > 0 || scan.undo == true {
                 VStack(spacing: 6) {
                     if scan.todo > 0 {
-                        Text("\(scan.todo) song\(scan.todo == 1 ? "" : "s") in your \(state.mixPrefix) playlists \(scan.todo == 1 ? "isn't" : "aren't") under Mixies yet")
+                        Text("\(scan.todo) song\(scan.todo == 1 ? "" : "s") in your \(state.mixPrefix) playlists \(scan.todo == 1 ? "isn't" : "aren't") under Mixes yet")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Button("Make Mixies") { Task { await state.convertMixes() } }
+                        Button("Make Mixes") { Task { await state.convertMixes() } }
                             .disabled(state.working || state.addingMix)
                     }
                     if scan.undo == true {
-                        Button("Undo Last Mixies Change") { Task { await state.undoMixes() } }
+                        Button("Undo Last Mixes Change") { Task { await state.undoMixes() } }
                             .buttonStyle(.link)
                             .font(.callout)
                             .disabled(state.working || state.addingMix)
-                            .help("Puts back the iPod's music database from before Clickwheel's last Mixies change.")
+                            .help("Puts back the iPod's music database from before Clickwheel's last Mixes change.")
                     }
                 }
             }

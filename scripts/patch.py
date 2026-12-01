@@ -25,7 +25,7 @@ Patches:
   --labels     rename the English "Genres" menu labels to "Labels" (5 strings)
   --composers  after picking a genre/label, show Composers instead of Artists (1 byte)
   --producers  rename the English "Composers" menu labels to "Producers" (5 strings)
-  --mixes [NAME]  iPod Video: rename the English "Podcasts" menus to NAME (default "Mixies"; at most 8
+  --mixes [NAME]  iPod 4G and iPod Video: rename the English "Podcasts" menus to NAME (default "Mixes"; at most 8
                characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
@@ -70,6 +70,14 @@ MODELS = {
                 'edits': [(o, b'Composers', b'Producers') for o in (0x1B7C44, 0x1B822C, 0x1B95E6, 0x1B977C, 0x1B9B70)],
                 'context': [],
             },
+            'mixes': {
+                # The English "Podcasts" strings: settings list, menu lists and the Music menu (the same
+                # four places as on the iPod Video). NUL-terminated in padded slots of 9 or 11 bytes.
+                'desc': 'English "Podcasts" -> your own name (4 menu strings)',
+                'rename': {'old': b'Podcasts', 'default': 'Mixes'},
+                'edits': [(o, b'Podcasts', b'Mixes\x00\x00\x00') for o in (0x1B7D10, 0x1B95FE, 0x1B9790, 0x1B9B5C)],
+                'context': [],
+            },
             'volume': {
                 # Volume-cap check at osos 0x799E8 (1 caller, which sets the max volume: capped 216, else 256):
                 #   ldr r0,=0x1039DA34; ldr r0,[r0,#0x138]; and r0,r0,#1; mov pc,lr
@@ -106,10 +114,10 @@ MODELS = {
             'mixes': {
                 # The English "Podcasts" strings (not "Video Podcasts"): main menu, Music menu, settings
                 # lists. Each is NUL-terminated in a padded slot, so a shorter name ends with NULs.
-                # A free name ('rename'): the user picks it (default "Mixies"), at most 8 characters.
+                # A free name ('rename'): the user picks it (default "Mixes"), at most 8 characters.
                 'desc': 'English "Podcasts" -> your own name (4 menu strings)',
-                'rename': {'old': b'Podcasts', 'default': 'Mixies'},
-                'edits': [(o, b'Podcasts', b'Mixies\x00\x00') for o in (0x4B58B8, 0x4B5B04, 0x4B7FDA, 0x4B8828)],
+                'rename': {'old': b'Podcasts', 'default': 'Mixes'},
+                'edits': [(o, b'Podcasts', b'Mixes\x00\x00\x00') for o in (0x4B58B8, 0x4B5B04, 0x4B7FDA, 0x4B8828)],
                 'context': [],
             },
             'logo': {
@@ -641,8 +649,8 @@ def main():
     ap.add_argument('--labels', action='store_true', help='English "Genres" -> "Labels"')
     ap.add_argument('--composers', action='store_true', help='Genre/Label list opens Composers instead of Artists')
     ap.add_argument('--producers', action='store_true', help='English "Composers" -> "Producers"')
-    ap.add_argument('--mixes', nargs='?', const='Mixies', metavar='NAME',
-                    help='iPod Video: English "Podcasts" -> NAME (default "Mixies", at most 8 characters)')
+    ap.add_argument('--mixes', nargs='?', const='Mixes', metavar='NAME',
+                    help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--dnd', metavar='FILE.bmp',
                     help='iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP); "keep" keeps the one on the iPod')
