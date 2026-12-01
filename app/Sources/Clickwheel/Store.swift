@@ -455,7 +455,7 @@ final class AppState {
 
     /// Mixes (mixes.py): the iPod 4G and iPod Video, whose music database Finder writes in the layout
     /// mixes.py knows (checked again before every change).
-    var mixesAvailable: Bool { model?.isVideo == true || model == .g4 }
+    var mixesAvailable: Bool { model != nil && model != .nano }
     /// Mixes (for DJ sets and recorded mixes) is shown only when this is on (Settings): off by default, so
     /// the app stays simple. It turns on by itself when the iPod already has Mixes (renamed menu, or mixes
     /// Clickwheel made), so Prepare for Sync is always there when it's needed.

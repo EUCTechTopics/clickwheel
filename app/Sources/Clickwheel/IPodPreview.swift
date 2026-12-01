@@ -156,7 +156,7 @@ struct IPodPreview: View {
     }
     /// The Podcasts menu (Mixes, or the name on the iPod) where the iPod has it, right after Songs, on the
     /// iPods Mixes works on. (The other models leave it out, so Genres and Composers fit on one screen.)
-    private var showsMixies: Bool { model?.isVideo == true || model == .g4 }
+    private var showsMixies: Bool { model != nil && model != .nano }
     private var mixiesRow: Int? { showsMixies ? 4 : nil }
     private var musicItems: [String] {
         ["Playlists", "Artists", "Albums", "Songs"] + (showsMixies ? [mixiesName] : [])

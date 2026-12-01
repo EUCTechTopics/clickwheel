@@ -30,7 +30,7 @@ everything off and press Apply to put Apple's original software back.
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
-| **Mixes** (for DJ sets) | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *Off until you turn it on in Clickwheel ▸ Settings. iPod 4th generation and iPod Video.* |
+| **Mixes** (for DJ sets) | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *Off until you turn it on in Clickwheel ▸ Settings. iPod 4th generation, photo / color and Video.* |
 
 The renames change the English menus only. Your music, playlists and settings aren't touched.
 Mixes is the one change that touches the iPod's list of music: it turns the songs of your mix
@@ -41,7 +41,7 @@ playlists into episodes. The music files stay as they are, and Prepare for Sync 
 | iPod | Software | What you can change |
 |---|---|---|
 | iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes |
-| iPod photo / iPod color | 1.2.1 | Everything except Mixes |
+| iPod photo / iPod color | 1.2.1 | Everything |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
 

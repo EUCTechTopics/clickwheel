@@ -728,7 +728,12 @@ struct MixSettings: View {
                     } message: {
                         Text("Your mixes go back into their playlists as songs, and after Apply the menu is called Podcasts again.")
                     }
-                Text("Long recordings, like DJ sets or radio shows, get their own menu on the iPod instead of getting lost among your songs. Each playlist named mix_… becomes a series, with its mixes numbered in playlist order and resumed where you left off, as podcasts are. On the iPod Video and 4th generation.")
+                if state.mixesEnabled, let m = state.model, !state.mixesAvailable {
+                    Label("Your \(m.displayName) doesn't support Mixes: the iPod 4th generation, photo / color and Video do.", systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Long recordings, like DJ sets or radio shows, get their own menu on the iPod instead of getting lost among your songs. Each playlist named mix_… becomes a series, with its mixes numbered in playlist order and resumed where you left off, as podcasts are. On the iPod 4th generation, photo / color and Video.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

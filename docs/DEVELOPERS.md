@@ -33,7 +33,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
 | `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back | 20,000 bytes |
-| `--mixes [NAME]` | iPod 4G and iPod Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
+| `--mixes [NAME]` | iPod 4G, photo and Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
 
 The image checksum is recalculated in every case.
@@ -273,7 +273,7 @@ which Finder writes for the iPod 4G and iPod Video alike):
 | `mhit +0xA5..0xA7` | skip when shuffling, remember position, podcast |
 | `mhit +0x197` | 1, as on Finder's podcasts (it doesn't hide them: the 4G and Video list podcasts under Songs too) |
 | `mhit +0x124` | source library: derived from the music library's id (`mhbd +0x24`), as Finder's podcasts carry their own |
-| master playlist `mhod 52` / `53` | the sorted lists (by title, album, …) and letter jump tables Songs and Albums are shown from, sorted by Finder at sync time: the mixes are moved to where their new title (`#n - …`, with the numbers at the end, as Finder sorts) and album (the series) belong, and the jump tables rebuilt. The 4G has the lists, without jump tables |
+| master playlist `mhod 52` / `53` | the sorted lists (by title, album, …) and letter jump tables Songs and Albums are shown from, sorted by Finder at sync time: the mixes are moved to where their new title (`#n - …`, with the numbers at the end, as Finder sorts) and album (the series) belong, and the jump tables rebuilt. The 4G and photo have the lists, without jump tables |
 | `mhit +0x8C` | release date, seconds since 1904 in UTC: a date mm/dd/yyyy in the comment (`mhod 8`), else the date added (`+0x68`); plus the episode number in seconds, so the highest number is the newest of a day |
 | title (`mhod 1`) | `#<n> - <title>`, n = the mix's place in its playlist (songs already in an earlier mix playlist don't count); a number Clickwheel added before is replaced |
 | `mhsd 3` | the grouped *Podcasts* playlist (`mhyp +0x2A` = 1): a header item per series (`mhip +0x10` = 0x100) and the episodes (`mhip +0x20` = the header's id) |

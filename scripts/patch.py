@@ -189,6 +189,14 @@ MODELS = {
                 'edits': [(o, b'Composers', b'Producers') for o in (0x271774, 0x271D6C, 0x2735D2, 0x2737B8, 0x273DD4)],
                 'context': [],
             },
+            'mixes': {
+                # The English "Podcasts" strings: settings list, the Music menu and two menu lists (the
+                # same four places as on the 4G). NUL-terminated in padded slots of 9 or 11 bytes.
+                'desc': 'English "Podcasts" -> your own name (4 menu strings)',
+                'rename': {'old': b'Podcasts', 'default': 'Mixes'},
+                'edits': [(o, b'Podcasts', b'Mixes\x00\x00\x00') for o in (0x271848, 0x273606, 0x2737CC, 0x273DB0)],
+                'context': [],
+            },
             'volume': {
                 # Volume-cap check at osos 0x83278 (1 caller, which sets the max volume: capped 216, else 256):
                 #   ldr r0,=0x1053C3B4; ldr r0,[r0,#0x138]; and r0,r0,#1; mov pc,lr

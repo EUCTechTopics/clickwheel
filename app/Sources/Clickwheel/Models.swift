@@ -84,7 +84,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
-        case .mixes: return model?.isVideo == true || model == .g4
+        case .mixes: return model != nil && model != .nano
         default: return true
         }
     }
