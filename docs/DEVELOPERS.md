@@ -259,8 +259,9 @@ data volume), with `scripts/mixes.py`: it turns the songs of playlists named `<p
 
 ```sh
 python3 scripts/mixes.py scan /Volumes/iPod --prefix mix_ --json     # read-only: what convert would do
-python3 scripts/mixes.py convert /Volumes/iPod --prefix mix_ --backup DIR
-python3 scripts/mixes.py restore /Volumes/iPod --backup DIR         # Finder's version back (before a sync; undo)
+python3 scripts/mixes.py convert /Volumes/iPod --prefix mix_
+python3 scripts/mixes.py restore /Volumes/iPod                      # Finder's version back (before a sync; undo)
+python3 scripts/mixes.py rebuild /Volumes/iPod --prefix mix_        # the mix playlists back, without that copy
 python3 scripts/mixes.py list /Volumes/iPod                         # read-only: series and episodes
 ```
 
@@ -290,16 +291,48 @@ Safety: changes only a database that reads back byte for byte and has exactly th
 over it. `restore` follows that chain back from the iPod's database to the copy Finder wrote and puts
 it back, only while the iPod still holds exactly what Clickwheel wrote (after a sync it refuses).
 
+The copies are kept **on the iPod**, in the hidden folder `.clickwheel/itunesdb-backups` on its data
+volume (about 1 MB each), so any Mac can put Finder's version back, and nothing depends on this Mac's
+Application Support folder. If a copy can't be saved, nothing is changed. `restore` removes the copies it
+used, and every change removes the copies no restore can use any more (a sync in Finder wrote its own
+database since), so the folder holds only the chain the iPod's database leads back through. `--backup DIR`
+keeps them elsewhere (the tests do); `--also DIR` reads copies from another folder too: the app passes
+`~/Library/Application Support/Clickwheel/<iPod>/itunesdb-backups`, where versions up to 0.10.1 kept
+them, so iPods changed by those can still be put back.
+
 **Syncing:** Finder replaces a converted mix (it deletes it and copies the song again, as a new file)
 because it no longer matches the song in the Music library. So before a sync the app's **Prepare for
 Sync** puts Finder's own database back (`restore`); Finder then only syncs what's new, and the next
 `convert` (or automatic Make Mixes, which waits while the iPod holds the prepared database) makes the
 Mixes again. Finder's automatic sync on connect has to be off.
 
+**Without a copy:** for an iPod changed by an earlier version whose copy on the Mac is gone, `restore`
+has nothing to put back. The app then shows **Restore Playlists** instead of Prepare for Sync (the scan's
+`episodes` is more than 0 and `undo` is false), which runs `rebuild`: it reverses `convert` from the iPod's
+database alone. Every mix (found by its source, as above) becomes a song again: media type 1, the flags
+and `+0x92` / `+0x197` / `+0x8C` cleared, the source the music library's, the number out of the title and
+the series out of the album. Each series becomes a playlist `<prefix><series>` in both sections, in the
+order of the numbers, written as Finder writes a playlist: the header from `MIX_PLAYLIST_HDR` (`+0x18` /
+`+0x58` dates, `+0x1C` / `+0x44` the id twice, `+0x3C` the music library), the title and the master
+playlist's view settings (`mhod 100`, `102`), and an item per song (`mhip +0x2C` the song's persistent id,
+`+0x3C` a random id, `mhod 100` holding the item's id). The mixes leave the Podcasts playlists (and the
+Podcasts playlist itself when Clickwheel made it and it is empty), and the master playlist's title and
+album lists are sorted again: a song without an album is sorted by title under letter 0 in the jump table,
+as Finder does. A playlist that came back with a sync gets the missing songs. Checked on a copy of Finder's
+own database (`convert`, then `rebuild`): the tracks, the playlists (the same songs in the same order, the
+same header apart from ids and dates) and the sorted lists come out as Finder wrote them, except the
+release date.
+
+**The release date can't come back**, and Finder compares it: what `convert` overwrote (`+0x8C`, and the
+album a mix had) is gone, and the files' own tags don't hold it (Music keeps it in its library). On a real
+iPod, Finder kept the 6 mixes that never had a release date and deleted and copied again the 32 that did
+(`rebuild` had cleared it). So Restore Playlists asks first and says that Finder will copy again the mixes
+with a release date. Only a copy of Finder's own database (`restore`) is exact.
+
 In the app, Mixes is hidden until it's turned on in Settings (`mixesEnabled`): the switch, the
 preview's series and the buttons. As long as nobody has chosen in Settings, it turns on by itself when
 the iPod's Podcasts menu is renamed or the iPod holds mixes Clickwheel made. Turned off, it stays off. Turning it off
-with an iPod connected (after a confirmation) puts the mixes back in their playlists (`restore`) and
+with an iPod connected (after a confirmation) puts the mixes back in their playlists (`restore`, or `rebuild` without the copy) and
 turns the rename switch off, so Apply names the menu Podcasts again; the switch stays listed until then.
 
 ## How it works
@@ -341,7 +374,7 @@ A Finder **firmware update or restore** removes the patches. Apply them again in
 │   ├── ipod_model.sh         # read-only: which model is this partition?
 │   ├── usb_product.py        # read-only: the iPod's USB product ID (nano vs iPod Video)
 │   ├── library.py            # read-only: the iPod's music per label, for the app's preview
-│   └── mixes.py              # Mixes: mix playlists → podcast episodes in the music database; undo
+│   └── mixes.py              # Mixes: mix playlists → podcast episodes in the music database; undo, rebuild
 ├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real copies
 ├── site/                     # the website (GitHub Pages); site/images/ is shared with the README
 ├── docs/                     # this guide, REVERSE_ENGINEERING, ROADMAP, RELEASING

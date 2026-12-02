@@ -4,19 +4,25 @@
 Usage:
   mixes.py list IPOD_ROOT                              read-only: the podcast series and episodes
   mixes.py scan IPOD_ROOT [--prefix mix_] [--json]    read-only: playlists named mix_… and what convert would do
-  mixes.py convert IPOD_ROOT [--prefix mix_] [--backup DIR]
+  mixes.py convert IPOD_ROOT [--prefix mix_]
                                                       turn the songs in every mix_… playlist into podcast
                                                       episodes of a series named after the playlist (mix_Abriss
                                                       -> "Abriss"); songs already converted are left alone
-  mixes.py restore IPOD_ROOT --backup DIR              put back the database Finder last wrote (before syncing
+  mixes.py restore IPOD_ROOT [--also DIR]              put back the database Finder last wrote (before syncing
                                                       in Finder, and to undo): only while the iPod holds
                                                       what Clickwheel wrote
+  mixes.py rebuild IPOD_ROOT [--prefix mix_]           the same without that copy: the episodes become songs
+                                                      again, in playlists <prefix><series> (mix_Abriss);
+                                                      release dates can't come back, so Finder copies the
+                                                      mixes that have one again when it syncs
   mixes.py roundtrip ITUNESDB                          read-only check: parse + write gives the same bytes
 
 IPOD_ROOT is the iPod's mount point (/Volumes/iPod) or a test folder with the same layout
 (iPod_Control/iTunes/iTunesDB). `convert` changes only the database, never the music files: before
 writing it checks the database is the layout Finder writes for an iPod 4G or iPod Video (0x75) and reads
-back byte for byte; a copy of the old one goes to --backup first, so `restore` can put Finder's version back.
+back byte for byte; a copy of the old one goes to the iPod first (a hidden folder .clickwheel on its data
+volume, so any Mac can put Finder's version back with `restore`; --backup DIR keeps them elsewhere, --also DIR
+looks there too: where earlier versions kept them).
 
 iTunesDB is a tree of chunks: a 4-byte tag, u32 header length at +4, and at +8 either the total length
 (mhbd, mhsd, mhit, mhyp, mhip, mhia, mhii, mhod) or the number of children (the lists mhlt, mhlp,
@@ -31,10 +37,11 @@ Video, iTunesDB version 0x75):
 The master playlist's sort indices (mhod 52) get the new track appended; podcasts don't appear in
 the music menus, so their exact place doesn't matter (to be done properly later).
 """
-import os, random, re, shutil, struct, sys, time
+import copy, os, random, re, shutil, struct, sys, time
 
 LISTS = {b'mhlt', b'mhlp', b'mhla', b'mhli'}
 MAC_EPOCH = 2082844800  # seconds between 1904-01-01 and 1970-01-01
+BACKUP_FOLDER = os.path.join('.clickwheel', 'itunesdb-backups')   # on the iPod's data volume
 
 # Templates for creating the Podcasts playlist when the iPod has none (no podcast was ever synced):
 # the header Finder wrote for it on an iPod Video (iTunesDB 0x75), its view settings (mhod 100), and a
@@ -59,6 +66,11 @@ PODCAST_VIEW_MHOD = bytes.fromhex(
     '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
     '000000000000000000000000000000008c00000000000000000000000000000000000000000000000000000000000000'
     '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000')
+# The playlists `rebuild` puts back, as Finder wrote them for the mix playlists (iTunesDB 0x75; both
+# sections hold the same playlist). Ids and dates are replaced when used; +0x28 and +0x2C are settings.
+MIX_PLAYLIST_HDR = (b'mhyp' + struct.pack('<I', 184)).ljust(0x28, b'\0') + struct.pack('<II', 1, 1).ljust(184 - 0x28, b'\0')
+MIX_ITEM_HDR = (b'mhip' + struct.pack('<I', 76)).ljust(76, b'\0')
+POSITION_MHOD_HDR = bytes.fromhex('6d686f64180000002c000000640000000000000000000000')
 GROUP_ITEM_HDR = bytes.fromhex(
     '6d6869704c0000008e0000000100000000010000fa14000000000000000000000000000044b997a716cc4244'
     '0000000000000000000000000000000032118b4a032a8cf00000000000000000')
@@ -358,7 +370,12 @@ def resort_mixes(root, positions):
                 if field is None:
                     continue
                 old = list(struct.unpack_from(f'<{cnt}I', x.raw, 48))
-                key = lambda i: sort_key(strings(tracks[i]).get(field)) if i < len(tracks) else (4, 0, '')
+                def key(i):
+                    if i >= len(tracks):
+                        return (4, 0, '')
+                    k = sort_key(strings(tracks[i]).get(field))
+                    # without an album, Finder sorts by title (as it does without a title: the end)
+                    return k + (sort_key(strings(tracks[i]).get(1)),) if k[0] == 3 and field == 3 else k
                 mine = set(positions)
                 j = jumps.get(st)
                 entries, n_old = _jump_entries(j) if j is not None else ([], 0)
@@ -374,6 +391,9 @@ def resort_mixes(root, positions):
                         if key(v) <= k:
                             at = n + 1
                     new.insert(at, p)
+                    if k[0] == 3:
+                        letter[p] = 0                  # no title / album: Finder's own group, letter 0
+                        continue
                     # its letter: that of a neighbour in the same group (letters / numbers), the next one first
                     around = [new[n] for n in (at + 1, at - 1) if 0 <= n < len(new) and new[n] in letter]
                     same = [v for v in around if key(v)[0] == k[0]]
@@ -454,7 +474,14 @@ def list_mixes(root):
 
 def sha256(path):
     import hashlib
-    return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def backup_dir(ipod, backup=None):
+    """Where the copies of the database are kept: on the iPod itself, in a hidden folder, so Prepare for Sync
+    works from any Mac (and survives a cleaned-up Application Support folder), unless a folder is given."""
+    return backup or os.path.join(ipod, BACKUP_FOLDER)
 
 
 def write_db(dbpath, root, backup, added_files=()):
@@ -466,13 +493,16 @@ def write_db(dbpath, root, backup, added_files=()):
     load_bytes(new)
     copy = None
     if backup:
-        os.makedirs(backup, exist_ok=True)
         copy = os.path.join(backup, time.strftime('iTunesDB-%Y%m%d-%H%M%S'))
         n = 1
         while os.path.exists(copy):
             n += 1
             copy = os.path.join(backup, time.strftime('iTunesDB-%Y%m%d-%H%M%S') + f'-{n}')
-        shutil.copy2(dbpath, copy)
+        try:
+            os.makedirs(backup, exist_ok=True)
+            shutil.copy2(dbpath, copy)
+        except OSError as e:
+            raise SystemExit(f'ERROR: could not keep a copy of the database in {backup} ({e.strerror}); not changing it')
     tmp = dbpath + '.clickwheel'
     with open(tmp, 'wb') as f:
         f.write(new)
@@ -487,22 +517,27 @@ def write_db(dbpath, root, backup, added_files=()):
             json.dump({'sha256': hashlib.sha256(new).hexdigest(), 'files': list(added_files)}, f)
 
 
-def finder_version(ipod, backup):
+def finder_version(ipod, backup=None, also=()):
     """The copy of the database Finder last wrote, from before all of Clickwheel's changes since: follow
     the backups back from the iPod's database now (each <copy>.after records what Clickwheel wrote over
     that copy) until a copy Clickwheel didn't write. None if the iPod's database isn't Clickwheel's (e.g.
-    Finder synced since), or there are no backups."""
+    Finder synced since), or there are no backups. The copies are on the iPod (backup_dir); `also` are
+    folders to look in too (read only: where earlier versions kept them, on the Mac)."""
     import json
     dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
-    if not backup or not os.path.isdir(backup) or not os.path.exists(dbpath):
+    if not os.path.exists(dbpath):
         return None
     wrote = {}                                         # sha256 Clickwheel wrote -> the copy from before
-    for name in os.listdir(backup):
-        if name.endswith('.after') and os.path.exists(os.path.join(backup, name[:-6])):
-            try:
-                wrote[json.load(open(os.path.join(backup, name)))['sha256']] = os.path.join(backup, name[:-6])
-            except (OSError, ValueError, KeyError):
-                continue
+    for folder in (backup_dir(ipod, backup), *also):
+        if not folder or not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            if name.endswith('.after') and os.path.exists(os.path.join(folder, name[:-6])):
+                try:
+                    with open(os.path.join(folder, name)) as f:
+                        wrote.setdefault(json.load(f)['sha256'], os.path.join(folder, name[:-6]))
+                except (OSError, ValueError, KeyError):
+                    continue
     cur, found, chain = sha256(dbpath), None, []
     while cur in wrote and wrote[cur] not in chain:
         found = wrote[cur]
@@ -511,10 +546,22 @@ def finder_version(ipod, backup):
     return (found, chain) if found else None
 
 
-def restore_finder(ipod, backup):
+def prune_backups(ipod, keep=()):
+    """Remove the copies in the iPod's own folder that no restore can use any more (a sync in Finder wrote
+    its own database since), apart from the chain the iPod's database now leads back through."""
+    folder = backup_dir(ipod)
+    if not os.path.isdir(folder):
+        return
+    keep = set(keep) | set((finder_version(ipod) or (None, []))[1])
+    for name in os.listdir(folder):
+        if name.startswith('iTunesDB-') and os.path.join(folder, name.removesuffix('.after')) not in keep:
+            os.remove(os.path.join(folder, name))
+
+
+def restore_finder(ipod, backup=None, also=()):
     """Put back the database Finder last wrote, so a sync in Finder sees its own database (it would copy
     every converted mix again otherwise). Also the way to undo the Mixes."""
-    found = finder_version(ipod, backup)
+    found = finder_version(ipod, backup, also)
     if not found:
         raise SystemExit('ERROR: nothing to put back: the iPod\'s database is not one Clickwheel wrote (for example after a sync in Finder)')
     copy, chain = found
@@ -531,6 +578,9 @@ def restore_finder(ipod, backup):
     for c in chain:
         if os.path.exists(c + '.after'):
             os.remove(c + '.after')
+        if os.path.dirname(c) == backup_dir(ipod):      # the iPod's database is this copy now
+            os.remove(c)
+    prune_backups(ipod)
     print(f'OK: put back the database Finder wrote ({os.path.basename(copy)}, {len(chain)} change(s) undone)')
 
 
@@ -582,10 +632,12 @@ def scan(root, prefix, ipod=None):
     names = series_of(root)                            # mixes converted earlier (their playlist is hidden):
     fix = sum(1 for t in own_episodes(root) if t.u32(16) not in seen   # numbered by their title
               and fix_episode(t, names.get(t.u32(16), ''), title_number(t), apply=False, source=mixes_source(root)))
-    return {'playlists': result, 'podcasts_playlist': bool(pod3 and pod2), 'series': series, 'fix': fix}
+    return {'playlists': result, 'podcasts_playlist': bool(pod3 and pod2), 'series': series, 'fix': fix,
+            'episodes': len(own_episodes(root))}
 
 
 def convert(ipod, prefix='mix_', backup=None):
+    own, backup = backup is None, backup_dir(ipod, backup)
     dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
     raw, root = load_for_write(dbpath)
     tracks = {t.u32(16): t for t in section(root, 1).kids(b'mhit')}
@@ -674,9 +726,116 @@ def convert(ipod, prefix='mix_', backup=None):
             keep.append(p)
         lst.children = keep
     if done or hidden:
+        if own:
+            prune_backups(ipod)
         write_db(dbpath, root, backup)
     print(f'OK: converted {done} track(s) into Mixes episodes, hid {hidden} mix playlist(s)'
           + (' (created the Podcasts playlist)' if created and done else ''))
+
+
+def unmark_episode(t, library, series):
+    """Make an episode a song again, as fix_episode made it one: the reverse of mark_episode and
+    set_podcast_date, the number out of the title, the series out of the album. What convert replaced is
+    gone: the album the song had (the series is removed, so it has none; most mixes have none), and its
+    release date (a sync in Finder writes both again)."""
+    t.set32(0xD0, 1)
+    t.header[0xa5], t.header[0xa6], t.header[0xa7] = 0, 0, 0
+    t.header[0x92] = t.header[0x197] = 0
+    t.set32(0x8c, 0)
+    t.header[0x124:0x12c] = library
+    if strings(t).get(1) is not None:
+        set_string(t, 1, NUMBER_PREFIX.sub('', strings(t)[1]))
+    t.children = [c for c in t.children if not (c.tag == b'mhod' and c.u32(12) == 3 and mhod_text(c) == series)]
+
+
+def drop_episodes(root, tids):
+    """Take these tracks out of the Podcasts playlists, and the series headers left without episodes. A
+    Podcasts playlist Clickwheel made (its source is the mixes') goes when it holds nothing else."""
+    ours = {bytes(root.header[0x24:0x2c]), mixes_source(root)}
+    for typ in (3, 2):
+        lst = section(root, typ)
+        for pl in lst.kids(b'mhyp'):
+            if struct.unpack_from('<H', pl.header, 42)[0] != 1:
+                continue
+            gone = [c for c in pl.kids(b'mhip') if not c.u32(16) & 0x100 and c.u32(24) in tids]
+            pl.children = [c for c in pl.children if not any(c is g for g in gone)]
+            left = {c.u32(32) for c in pl.kids(b'mhip') if not c.u32(16) & 0x100}
+            emptied = {g.u32(32) for g in gone} - left
+            pl.children = [c for c in pl.children if not (c.tag == b'mhip' and c.u32(16) & 0x100 and c.u32(20) in emptied)]
+            if not pl.kids(b'mhip') and bytes(pl.header[0x3c:0x44]) in ours:
+                lst.children.remove(pl)
+
+
+def mix_playlist(root, name, episodes, ids, now):
+    """The playlist Finder wrote for a mix playlist, holding these tracks in this order (ids: the item ids
+    to use, an iterator). The view settings (mhod 100, 102) are the master playlist's, as Finder writes."""
+    pl = Chunk(b'mhyp', MIX_PLAYLIST_HDR)
+    pid = random.getrandbits(64)
+    struct.pack_into('<Q', pl.header, 0x1c, pid)
+    struct.pack_into('<Q', pl.header, 0x44, pid)
+    pl.header[0x3c:0x44] = root.header[0x24:0x2c]       # the music library's id: these are songs again
+    pl.set32(0x18, now)
+    pl.set32(0x58, now)
+    master = next(p for p in section(root, 3).kids(b'mhyp') if p.header[20] == 1)
+    views = [Chunk(b'mhod', x.header, raw=x.raw) for x in master.kids(b'mhod') if x.u32(12) in (100, 102)]
+    if len(views) != 2:
+        raise SystemExit('ERROR: the master playlist lacks the view settings Finder writes; not changing the database')
+    pl.children = [string_mhod(1, name)] + views
+    for t in episodes:
+        ip = Chunk(b'mhip', MIX_ITEM_HDR)
+        n = next(ids)
+        ip.set32(0x14, n)
+        ip.set32(0x18, t.u32(16))
+        ip.set32(0x1c, now)
+        ip.header[0x2c:0x34] = t.header[0x70:0x78]      # the song's persistent id
+        struct.pack_into('<Q', ip.header, 0x3c, random.getrandbits(64))
+        ip.children = [Chunk(b'mhod', POSITION_MHOD_HDR, raw=struct.pack('<I', n) + bytes(16))]
+        pl.children.append(ip)
+    return pl
+
+
+def rebuild(ipod, prefix='mix_', backup=None):
+    """Put the mixes back in their playlists without a copy of Finder's database: every episode Clickwheel
+    made becomes a song again, in a playlist <prefix><series> in the order of its number (#n), and leaves
+    the Podcasts playlists. For an iPod whose copy of Finder's database is gone (restore needs it)."""
+    own, backup = backup is None, backup_dir(ipod, backup)
+    dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
+    raw, root = load_for_write(dbpath)
+    tracks = section(root, 1).kids(b'mhit')
+    order = {t.u32(16): i for i, t in enumerate(tracks)}
+    names = series_of(root)
+    groups = {}
+    for t in own_episodes(root):
+        groups.setdefault(names.get(t.u32(16)) or strings(t).get(3) or 'Mixes', []).append(t)
+    if not groups:
+        print('OK: no Mixes episodes on this iPod; nothing to rebuild')
+        return
+    for series, eps in groups.items():                  # the playlist order is the number in the title
+        eps.sort(key=lambda t: (title_number(t) is None, title_number(t) or 0, order[t.u32(16)]))
+        for t in eps:
+            unmark_episode(t, bytes(root.header[0x24:0x2c]), series)
+    songs = {t.u32(16) for eps in groups.values() for t in eps}
+    drop_episodes(root, songs)
+    now = int(time.time()) + MAC_EPOCH
+    all_mhip = [ip for typ in (2, 3) for p in section(root, typ).kids(b'mhyp') for ip in p.kids(b'mhip')]
+    ids = iter(range(max([ip.u32(20) for ip in all_mhip] + [0]) + 1, 1 << 31))
+    made = 0
+    for series in sorted(groups, key=str.casefold):
+        pl = mix_playlist(root, prefix + series, groups[series], ids, now)
+        for typ in (3, 2):                              # Finder writes the playlist into both sections
+            lst = section(root, typ)
+            have = next((p for p in lst.kids(b'mhyp') if p.header[20] != 1 and (strings(p).get(1) or '').lower() == (prefix + series).lower()), None)
+            if have is None:
+                lst.children.append(copy.deepcopy(pl))
+            else:                                       # a mix playlist that came back with a sync: add what's missing
+                present = {ip.u32(24) for ip in have.kids(b'mhip')}
+                have.children += [copy.deepcopy(ip) for ip in pl.kids(b'mhip') if ip.u32(24) not in present]
+        made += 1
+    resort_mixes(root, [order[i] for i in songs])       # titles and albums changed back: back in the sorted lists
+    if own:
+        prune_backups(ipod)
+    write_db(dbpath, root, backup)
+    print(f'OK: rebuilt {made} playlist(s) with {len(songs)} song(s)')
 
 
 def strings_album(a):
@@ -711,15 +870,18 @@ def main():
         raw, root = load(a[1])
         print('OK: identical' if serialize(root) == raw else 'DIFFERENT')
     elif len(a) >= 2 and a[0] == 'restore':
-        restore_finder(a[1], options(a[2:]).get('--backup'))
-    elif len(a) >= 2 and a[0] in ('scan', 'convert'):
+        opts = options(a[2:])
+        restore_finder(a[1], opts.get('--backup'), [opts['--also']] if '--also' in opts else [])
+    elif len(a) >= 2 and a[0] in ('scan', 'convert', 'rebuild'):
         opts = options(a[2:])
         prefix = opts.get('--prefix', 'mix_')
         if a[0] == 'convert':
             convert(a[1], prefix, opts.get('--backup'))
+        elif a[0] == 'rebuild':
+            rebuild(a[1], prefix, opts.get('--backup'))
         else:
             r = scan(load(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))[1], prefix, a[1])
-            r['undo'] = finder_version(a[1], opts.get('--backup')) is not None
+            r['undo'] = finder_version(a[1], opts.get('--backup'), [opts['--also']] if '--also' in opts else []) is not None
             r['sha256'] = sha256(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))
             if opts.get('--json'):
                 import json

@@ -430,6 +430,9 @@ final class AppState {
         let sha256: String?
         /// Mixes converted by an earlier version that still miss something (date, flag, number).
         let fix: Int?
+        /// Mixes Clickwheel made that are on the iPod now (episodes under Mixes).
+        let episodes: Int?
+        var mixCount: Int { episodes ?? 0 }
         var todo: Int { playlists.reduce(0) { $0 + $1.todo } + (fix ?? 0) }
     }
     var mixScan: MixScan?
@@ -471,7 +474,9 @@ final class AppState {
         info("Mixes turned on: \(why)")
         mixesEnabled = true
     }
-    /// Copies of the iPod's music database from before each Mixes change (for Undo).
+    /// Where earlier versions kept the copies of the iPod's music database from before each Mixes change.
+    /// They're on the iPod itself now (a hidden folder, so any Mac can put Finder's version back); this one
+    /// is only read, for iPods changed before.
     private var mixBackups: URL {
         (library ?? URL(fileURLWithPath: NSHomeDirectory())).appendingPathComponent("itunesdb-backups")
     }
@@ -479,9 +484,9 @@ final class AppState {
     private func scanMixes() async {
         guard let repo, let mp = device?.mountPoint, !mixPrefix.isEmpty, mixesAvailable else { mixScan = nil; return }
         let r = await Runner.run(Self.python, ["-I", "-B", "scripts/mixes.py", "scan", mp, "--prefix", mixPrefix,
-                                                "--backup", mixBackups.path, "--json"], cwd: repo)
+                                                "--also", mixBackups.path, "--json"], cwd: repo)
         mixScan = try? JSONDecoder().decode(MixScan.self, from: Data(r.stdout.utf8))
-        if mixScan?.undo == true || readyForSync { enableMixes("the iPod holds mixes Clickwheel made") }
+        if mixScan?.undo == true || (mixScan?.mixCount ?? 0) > 0 || readyForSync { enableMixes("the iPod holds mixes Clickwheel made") }
         guard mixesEnabled else { return }
         if let s = mixScan, s.todo > 0 {
             info("mix playlists: \(s.todo) song(s) not yet under Mixes")
@@ -501,7 +506,7 @@ final class AppState {
         addingMix = true
         busy = "Putting back Finder's version"
         defer { addingMix = false; busy = nil }
-        let r = await script("mixes.py", ["restore", mp, "--backup", mixBackups.path])
+        let r = await script("mixes.py", ["restore", mp, "--also", mixBackups.path])
         musicFrom = ""
         if r.ok && r.stdout.contains("OK: put back") {
             ok("put back the music database Finder wrote: ready to sync")
@@ -516,8 +521,30 @@ final class AppState {
         }
     }
 
+    /// Without a copy of Finder's database (an iPod changed by an earlier version, whose copy is gone): the mixes
+    /// become songs again in playlists named after their series (mixes.py rebuild). The release dates Music has
+    /// can't come back, so Finder copies the mixes that have one again.
+    func restorePlaylists() async {
+        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+        addingMix = true
+        busy = "Putting your mixes back in their playlists"
+        defer { addingMix = false; busy = nil }
+        let r = await script("mixes.py", ["rebuild", mp, "--prefix", mixPrefix])
+        musicFrom = ""
+        await loadMusic()
+        await scanMixes()
+        if r.ok && r.stdout.contains("OK: rebuilt") {
+            ok("put the mixes back in their playlists: ready to sync")
+            preparedForSync = mixScan?.sha256
+            alert = AlertInfo(title: "Ready to sync",
+                              message: "Your mixes are songs in their playlists again. Sync your iPod in Finder now. Afterwards, Make Mixes puts your mixes back (or Clickwheel does it by itself, if that's on in Settings).")
+        } else {
+            alert = AlertInfo(title: "Couldn't restore the playlists", message: r.combined.split(separator: "\n").suffix(2).joined(separator: "\n"))
+        }
+    }
+
     /// Whether turning Mixes off changes the connected iPod (its mixes, or the renamed menu).
-    var mixesOnIPod: Bool { mixScan?.undo == true || nameOnIPod(.mixes) != nil }
+    var mixesOnIPod: Bool { mixScan?.undo == true || (mixScan?.mixCount ?? 0) > 0 || nameOnIPod(.mixes) != nil }
 
     /// Settings ▸ Mixes off: the mixes go back into their playlists as songs (Finder's own database back),
     /// and the Podcasts menu switch goes off, so Apply names it Podcasts again.
@@ -525,16 +552,18 @@ final class AppState {
         mixesEnabled = false
         preparedForSync = nil
         var done: [String] = []
-        if mixScan?.undo == true, let mp = device?.mountPoint, !working, !addingMix {
+        let fromBackup = mixScan?.undo == true
+        if fromBackup || (mixScan?.mixCount ?? 0) > 0, let mp = device?.mountPoint, !working, !addingMix {
             addingMix = true
             busy = "Putting your mixes back in their playlists"
-            let r = await script("mixes.py", ["restore", mp, "--backup", mixBackups.path])
+            // Finder's own database when there's a copy of it; else the playlists are rebuilt from the mixes
+            let r = await script("mixes.py", fromBackup ? ["restore", mp, "--also", mixBackups.path] : ["rebuild", mp, "--prefix", mixPrefix])
             addingMix = false; busy = nil
             musicFrom = ""
             await loadMusic()
             await scanMixes()
-            if r.ok && r.stdout.contains("OK: put back") {
-                ok("Mixes off: put back the music database Finder wrote")
+            if r.ok && (r.stdout.contains("OK: put back") || r.stdout.contains("OK: rebuilt")) {
+                ok(fromBackup ? "Mixes off: put back the music database Finder wrote" : "Mixes off: rebuilt the mix playlists")
                 done.append("Your mixes are songs in their playlists again.")
             } else {
                 alert = AlertInfo(title: "Couldn't put the mixes back", message: r.combined.split(separator: "\n").last.map(String.init) ?? "")
@@ -554,7 +583,7 @@ final class AppState {
         addingMix = true
         busy = "Making Mixes"
         defer { addingMix = false; busy = nil }
-        let r = await script("mixes.py", ["convert", mp, "--prefix", mixPrefix, "--backup", mixBackups.path])
+        let r = await script("mixes.py", ["convert", mp, "--prefix", mixPrefix])
         if r.ok && r.stdout.contains("OK: converted") {
             ok("mix playlists converted")
             musicFrom = ""

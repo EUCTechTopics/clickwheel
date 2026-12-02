@@ -523,6 +523,7 @@ struct IPodPreview: View {
 /// (Drag around the wheel to scroll, click the centre button, press MENU to go back.)
 struct PreviewColumn: View {
     @Environment(AppState.self) private var state
+    @State private var askRestore = false
 
     var body: some View {
         @Bindable var state = state
@@ -549,9 +550,22 @@ struct PreviewColumn: View {
             if let caption {
                 Text(caption).font(.callout).foregroundStyle(.secondary)
             }
-            if state.mixesEnabled, let scan = state.mixScan, scan.todo > 0 || scan.undo == true {
+            if state.mixesEnabled, let scan = state.mixScan, scan.todo > 0 || scan.undo == true || scan.mixCount > 0 {
                 VStack(spacing: 6) {
-                    if scan.undo == true {
+                    if scan.undo != true, scan.mixCount > 0 {
+                        // no copy of Finder's database for this iPod: rebuild the playlists from the mixes
+                        Text("\(scan.mixCount) mix\(scan.mixCount == 1 ? "" : "es") on this iPod aren't in their playlists. Before you sync in Finder:")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("Restore Playlists") { askRestore = true }
+                            .disabled(state.working || state.addingMix)
+                            .help("Turns your mixes back into songs in playlists named after their series. This iPod has no copy of Finder's music list to put back, so Finder will copy again the mixes that have a release date in Music.")
+                            .confirmationDialog("Restore the playlists?", isPresented: $askRestore) {
+                                Button("Restore Playlists") { Task { await state.restorePlaylists() } }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("Clickwheel has no copy of Finder's music list for this iPod, so it rebuilds your playlists from the mixes on it. It can't know the release dates Music has for them: when you sync, Finder copies again the mixes that have one.")
+                            }
+                    } else if scan.undo == true {
                         // the iPod holds Clickwheel's Mixes: put Finder's version back before syncing
                         Text("Before you sync in Finder:")
                             .font(.callout).foregroundStyle(.secondary)

@@ -34,7 +34,8 @@ everything off and press Apply to put Apple's original software back.
 
 The renames change the English menus only. Your music, playlists and settings aren't touched.
 Mixes is the one change that touches the iPod's list of music: it turns the songs of your mix
-playlists into episodes. The music files stay as they are, and Prepare for Sync puts the list back.
+playlists into episodes. The music files stay as they are, and Prepare for Sync puts the list back (Clickwheel keeps
+the original on the iPod itself, in a hidden folder).
 
 ## Does my iPod work?
 

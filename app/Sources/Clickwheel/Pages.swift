@@ -754,7 +754,7 @@ struct MixSettings: View {
             Section {
                 Label("**Episode number:** the mix's place in its playlist. The third song shows as “#3 – Title”; with the same date, the highest number comes first.", systemImage: "number")
                 Label("**Date:** put it in the song's comments in Music (Get Info ▸ Details), as the iPod shows dates: mm/dd/yyyy, for example 10/29/2026. Without it, the date you added the song to Music.", systemImage: "calendar")
-                Label("**Syncing:** press **Prepare for Sync** in Clickwheel first, then sync in Finder, then Make Mixes (or the option above). Without Prepare, Finder copies every mix again.", systemImage: "arrow.triangle.2.circlepath")
+                Label("**Syncing:** press **Prepare for Sync** in Clickwheel first, then sync in Finder, then Make Mixes (or the option above). Without it, Finder copies every mix again. Clickwheel keeps the list Prepare puts back on the iPod itself (a hidden folder), so it works on any Mac.", systemImage: "arrow.triangle.2.circlepath")
                 Label("**Turn off** “Automatically sync when this iPod is connected” in Finder (select the iPod, General), so Finder waits until you've pressed Prepare for Sync.", systemImage: "exclamationmark.triangle")
             } header: {
                 Text("How it works")
