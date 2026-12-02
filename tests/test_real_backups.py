@@ -86,13 +86,22 @@ class RealBackups(unittest.TestCase):
             for n in patches:
                 self.assertEqual(states[n]['state'], 'original', f'stock still has {n}')
 
-            on = [f'--{n}' for n in patches if n != 'dnd']
+            on = [f'--{n}' for n in patches if n != 'dnd' and not patches[n].get('replaces')]
             every = go('all.bin', stock, '--exact', *on)
             states = build('--model', model, '-i', every, '--check')['patches']
             for n in patches:
-                if n != 'dnd':
+                if n != 'dnd' and not patches[n].get('replaces'):
                     self.assertEqual(states[n]['state'], 'applied', n)
             same(go('all-off.bin', every, '--exact'), stock, 'all tweaks on, then off')
+            for n in [n for n in patches if patches[n].get('replaces')]:     # e.g. albums instead of composers
+                instead = [f for f in on if f[2:] not in patches[n]['replaces']] + [f'--{n}']
+                swapped = go(f'{n}.bin', every, '--exact', *instead)
+                states = build('--model', model, '-i', swapped, '--check')
+                self.assertTrue(states['patchable'], n)
+                self.assertEqual(states['patches'][n]['state'], 'applied', n)
+                for r in patches[n]['replaces']:
+                    self.assertEqual(states['patches'][r]['state'], 'original', f'{r} with {n} on')
+                same(go(f'{n}-off.bin', swapped, '--exact'), stock, f'{n} on, then off')
 
             if 'logo' in patches:
                 x = patches['logo']['cipher']

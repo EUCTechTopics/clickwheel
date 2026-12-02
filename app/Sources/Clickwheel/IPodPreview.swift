@@ -34,6 +34,8 @@ struct IPodPreview: View {
     private var genre: String { patched && patches.contains(.labels) ? "Labels" : "Genres" }
     private var composer: String { patched && patches.contains(.producers) ? "Producers" : "Composers" }
     private var drillsToComposers: Bool { patched && patches.contains(.composers) }
+    /// Labels ▸ a label opens its albums straight away (the albums patch).
+    private var drillsToAlbums: Bool { patched && patches.contains(.albums) }
 
     struct Screen { let title: String; let items: [String]; let sel: Int }
     /// Rows the screen shows at once; longer lists scroll with the selection.
@@ -210,7 +212,8 @@ struct IPodPreview: View {
             return Screen(title: c ? composer : "Artists", items: ["All"] + ps.map(\.name), sel: 0)
         case .albums(let l, let c, let p):
             let ps = people(label: l, composers: c), al = albums(of: ps, p, label: l)
-            return Screen(title: p == 0 || ps.isEmpty ? (c ? composer : "Artists") : ps[min(p - 1, ps.count - 1)].name,
+            let labelTitle = drillsToAlbums && (l ?? 0) > 0 ? labels[min(l! - 1, labels.count - 1)].name : nil
+            return Screen(title: labelTitle ?? (p == 0 || ps.isEmpty ? (c ? composer : "Artists") : ps[min(p - 1, ps.count - 1)].name),
                           items: ["All"] + al, sel: al.isEmpty ? 0 : 1)
         case .songs(let f):
             return Screen(title: f.album ?? f.person ?? f.genre ?? "Songs", items: songs(f).map(\.title), sel: 0)
@@ -239,7 +242,7 @@ struct IPodPreview: View {
             default: return nil
             }
         case .mixies: return (mixies ?? []).indices.contains(i) ? .mixSeries(i) : nil
-        case .labels: return .labelPeople(label: i)
+        case .labels: return drillsToAlbums ? .albums(label: i, composers: false, person: 0) : .labelPeople(label: i)
         case .labelPeople(let l):
             return people(label: l, composers: drillsToComposers).isEmpty ? nil : .albums(label: l, composers: drillsToComposers, person: i)
         case .people(let c):
@@ -259,6 +262,7 @@ struct IPodPreview: View {
     /// The browse path the autoplay walks: main menu ▸ Music ▸ Genres/Labels ▸ a label ▸ a person.
     private var demo: [Node] {
         let l = defaultLabel + 1, ps = people(label: l, composers: drillsToComposers)
+        if drillsToAlbums { return [.root, .music, .labels, .albums(label: l, composers: false, person: 0)] }
         return [.root, .music, .labels, .labelPeople(label: l)]
             + (ps.isEmpty ? [] : [.albums(label: l, composers: drillsToComposers, person: defaultPerson(ps) + 1)])
     }

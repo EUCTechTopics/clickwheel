@@ -26,6 +26,7 @@ everything off and press Apply to put Apple's original software back.
 |---|---|
 | **Rename Genres to Labels** | The Genres menu is called **Labels**. For people who use the Genre field for the record label. |
 | **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
+| **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch above. *iPod Video.* |
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |

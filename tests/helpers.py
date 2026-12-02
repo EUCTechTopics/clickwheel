@@ -21,7 +21,10 @@ OSOS_START = {'55g': 0x5000}            # the others: 0x4600
 
 
 def byte_patches(model):
-    return [n for n in patch.MODELS[model]['patches'] if n not in PICTURE_PATCHES]
+    """The byte patches that can all be on together (a patch that 'replaces' another, e.g. albums for
+    composers, is tested on its own)."""
+    ps = patch.MODELS[model]['patches']
+    return [n for n in ps if n not in PICTURE_PATCHES and not ps[n].get('replaces')]
 
 
 @contextlib.contextmanager
@@ -48,13 +51,20 @@ def synth(model, applied=()):
     struct.pack_into('<IHH', buf, 0x104, 0x4000, 0, 3)
     buf[patch.ENTRY + 4:patch.ENTRY + 8] = b'soso'
     struct.pack_into('<II', buf, patch.ENTRY + 12, start - sec, m['osos_len'])
-    for n in byte_patches(model):
-        p = m['patches'][n]
+    # patches that replace another first (their bytes overlap it), then the rest, then replacers that are on
+    ps = m['patches']
+    replacers = [n for n in ps if n not in PICTURE_PATCHES and ps[n].get('replaces')]
+    for n in replacers + byte_patches(model):
+        p = ps[n]
         for a, pre, b, post in p['context']:
             buf[a:a + len(pre)] = pre
             buf[b:b + len(post)] = post
         for o, old, new in p['edits']:
-            buf[o:o + len(old)] = new if n in applied else old
+            buf[o:o + len(old)] = new if n in applied and n not in replacers else old
+    for n in replacers:
+        if n in applied:
+            for o, old, new in ps[n]['edits']:
+                buf[o:o + len(new)] = new
     fix_checksum(buf, model)
     return buf
 

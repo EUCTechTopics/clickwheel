@@ -106,6 +106,20 @@ MODELS = {
                 'edits': [(0x4BEEFA, b'\x69', b'\x4c')],
                 'context': [(0x4BEEF4, bytes.fromhex('3a000202' '3b10'), 0x4BEEFB, bytes.fromhex('39540000' '3a0001' '0243'))],
             },
+            'albums': {
+                # Picking a label opens its albums (no composer or artist list in between). Rewrites the
+                # label "item picked" handler (script func #248, osos 0x4BA8C4, same length) to: fetch the
+                # index (unchanged); library.0x108() (resets the selections, as Music > Albums does
+                # first); library.selectGenre(index); openAlbums(0x6380, 0x63B0) (#219, the album opener,
+                # with the title command the label path already used). Replaces --composers (same bytes).
+                'desc': 'Genre/Label list opens the label\'s albums (script func #248 rewritten, same length)',
+                'replaces': ['composers'],
+                'edits': [(0x4BEEDC, bytes.fromhex('3b13a4350112395600003a0001023b0fb4395863805863b03a0002023b1069395400003a0001024305'),
+                           bytes.fromhex('3b13a4350108393a0000023b13a4350112395600003a0001023b1054395863805863b03a0002024305'))],
+                # #248's header and start, and the start of #249 after it
+                'context': [(0x4BEEBA, bytes.fromhex('711001000100040042003b13933500c7393a0000570000515600003c00011307002a'),
+                             0x4BEF05, bytes.fromhex('000000721001000200050070'))],
+            },
             'producers': {
                 'desc': 'English "Composers" -> "Producers" (5 menu strings)',
                 'edits': [(o, b'Composers', b'Producers') for o in (0x4B5A0C, 0x4B6744, 0x4B7FA6, 0x4B814C, 0x4B884C)],
@@ -664,6 +678,23 @@ def state(buf, p):
             return 'outdated'
     return 'mismatch'
 
+def all_states(buf, patches):
+    """Every patch's state. A patch that 'replaces' another (the same bytes, another behaviour) is judged
+    without that one when it's on, and while it's on itself, the replaced one counts as off."""
+    s = {n: state(buf, p) for n, p in patches.items()}
+    for n, p in patches.items():
+        for r in p.get('replaces', []):
+            if r not in patches:
+                continue
+            if s[n] == 'mismatch' and s[r] == 'applied':
+                tmp = bytearray(buf)
+                for o, old, new in patches[r]['edits']:
+                    tmp[o:o + len(old)] = old
+                s[n] = state(bytes(tmp), p)
+            if s[n] == 'applied' and s[r] == 'mismatch':
+                s[r] = 'original'
+    return s
+
 def find(buf, start, length, text):
     """Read-only string search (ASCII, plus UTF-16LE/BE) inside osos, with context and NUL-padded slot size."""
     hits = 0
@@ -697,6 +728,7 @@ def main():
     ap.add_argument('-o', '--output')
     ap.add_argument('--labels', action='store_true', help='English "Genres" -> "Labels"')
     ap.add_argument('--composers', action='store_true', help='Genre/Label list opens Composers instead of Artists')
+    ap.add_argument('--albums', action='store_true', help='iPod Video: Genre/Label list opens the label\'s albums')
     ap.add_argument('--producers', action='store_true', help='English "Composers" -> "Producers"')
     ap.add_argument('--mixes', nargs='?', const='Mixes', metavar='NAME',
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
@@ -756,7 +788,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'producers', 'mixes', 'catalog', 'logo', 'dnd', 'volume'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'catalog', 'logo', 'dnd', 'volume'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
@@ -774,7 +806,7 @@ def main():
     flag = m.get('aupd_flashed')
     if flag:
         say(f'aupd  : {"in the boot ROM (flag 1)" if orig[flag] == 1 else "waiting to be flashed at the next start (flag 0)"}')
-    states = {n: state(orig, p) for n, p in patches.items()}
+    states = all_states(orig, patches)
     for n, s in states.items():
         say(f'patch {n:10s}: {s}')
     report = {'ok': True, 'model': model, 'name': m['name'], 'input': a.input, 'sha256': sha_in,
@@ -804,6 +836,10 @@ def main():
     for n in wanted + removed:
         if states[n] == 'mismatch':
             fail(f'patch "{n}": the firmware does not contain the expected bytes')
+    for n in wanted:
+        for r in patches[n].get('replaces', []):
+            if r in wanted:
+                fail(f'--{n} and --{r} change the same bytes: choose one')
     for n in wanted + removed:
         p = patches[n]
         if 'rename' not in p:
@@ -920,16 +956,16 @@ def main():
         if not any(a <= o and o + size <= b for a, b in regions):
             fail(f'0x{o:x} is outside the images patch "{n}" may change')
 
+    for n in removed:                       # first what goes, then what's wanted (a patch that replaces
+        for o, old, new in patches[n]['edits']:      # another writes over the same bytes)
+            inside(n, o, len(old))
+            buf[o:o + len(old)] = old
+            allowed |= set(range(o, o + len(old)))
     for n in wanted:
         for o, old, new in patches[n]['edits']:
             inside(n, o, len(new))
             buf[o:o + len(new)] = new
             allowed |= set(range(o, o + len(new)))
-    for n in removed:
-        for o, old, new in patches[n]['edits']:
-            inside(n, o, len(old))
-            buf[o:o + len(old)] = old
-            allowed |= set(range(o, o + len(old)))
     # A changed aupd only takes effect after the iPod flashes it into its boot ROM: reset its flag.
     flag = m.get('aupd_flashed')
     aupd_img = imgs.get('aupd')
@@ -955,7 +991,7 @@ def main():
         fail('verification failed: unexpected bytes changed')
     if osos_info(bytes(buf), m)[2] != new_chk:
         fail('verification failed: checksum')
-    result = {n: state(bytes(buf), p) for n, p in patches.items()}
+    result = all_states(bytes(buf), patches)
     expect = {n: ('custom' if n == 'logo' and a.logo_image else 'applied') if n in wanted
               else 'original' if n in removed else states[n] for n in patches}
     if result != expect:

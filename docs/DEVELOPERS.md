@@ -29,6 +29,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 |---|---|---|
 | `--labels` | *Genres* → *Labels* (English menus) | 5 strings |
 | `--composers` | Picking a label shows Composers instead of Artists | 1 byte |
+| `--albums` | iPod Video: picking a label lists its albums straight away (instead of `--composers`, which changes the same bytes) | 41 bytes |
 | `--producers` | *Composers* → *Producers* (English menus) | 5 strings |
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
@@ -179,6 +180,20 @@ partition. The `osos` image (the main OS) starts at `0x4600`.
 | Offset | Old | New | Meaning |
 |---|---|---|---|
 | `0x1BF558` | `3B` | `23` | The genre handler calls *open Composers* (`0x823`) instead of *open Artists* (`0x83B`) |
+
+### `--albums`: a label opens its albums (iPod Video)
+
+The label's "item picked" handler (script function #248, see REVERSE_ENGINEERING.md) is rewritten
+in place, at the same length (66 bytes): it fetches the picked index as before, calls
+`library.0x108()` (which resets the browse selections; the Music menu's Albums entry calls it first
+too, so an earlier artist or composer choice can't filter the list), selects the label again
+(`library.0x112(index)`), and opens the album list (`#219`, with the title command the label path
+already used). The album list then shows the label's albums, in catalog order with `--catalog`.
+
+It changes the same bytes as `--composers`, so the two exclude each other: `patch.py` has
+`'replaces': ['composers']` for it, which makes `composers` read *original* while `albums` is on (and
+`albums` be judged without `composers`), refuses both at once, and writes what's removed before
+what's wanted. The app turns one switch off when the other goes on.
 
 ### `--producers`: rename *Composers* → *Producers*
 

@@ -194,6 +194,13 @@ in `0x94440`. Re-sorting Finder's list 4 alone changed every album menu, which p
 that nothing refers to; RAM variables start at `0x10800000`, so code placed there stays intact
 (device-tested with experiments before `--catalog`).
 
+**Label → albums** (`--albums`): #248 rewritten in place (same 66 bytes, same `if` distance):
+`library.0x108()` (reset the selections; #221, the Music menu's Albums, calls it before the album
+opener #219), `library.0x112(index)`, `#219(0x6380, 0x63B0)`. Functions in the script blob have an
+8-byte header before their length (name, argument count, variable count, stack depth); the function
+table points at the length. The blob isn't referenced directly by the code, so functions are
+rewritten in place rather than moved.
+
 ## iPod nano (1st gen) port
 
 The user's nano (USB product `0x120A`, 4 GB) has a 64 MiB partition with 512-byte sectors, laid out

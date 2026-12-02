@@ -31,5 +31,24 @@ class Outdated(unittest.TestCase):
                 self.assertEqual(read(off), bytes(synth(model)), 'removing an outdated patch gives the original back')
 
 
+class Replaces(unittest.TestCase):
+    def test_albums_replaces_composers(self):
+        with without_picture_patches(), tempfile.TemporaryDirectory() as d:
+            for model in ('5g', '55g'):
+                comp = write(os.path.join(d, f'{model}-c.bin'), bytes(synth(model, applied=['composers'])))
+                code, rep = run('--model', model, '-i', comp, '--check', '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual((rep['patches']['composers']['state'], rep['patches']['albums']['state']), ('applied', 'original'))
+                alb = os.path.join(d, f'{model}-a.bin')
+                code, rep = run('--model', model, '-i', comp, '-o', alb, '--exact', '--albums', '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual((rep['result_states']['composers'], rep['result_states']['albums']), ('original', 'applied'))
+                back = os.path.join(d, f'{model}-back.bin')
+                code, rep = run('--model', model, '-i', alb, '-o', back, '--exact', '--composers', '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual(read(back), read(comp), 'albums, then composers again: the same firmware')
+                code, rep = run('--model', model, '-i', comp, '--plan', '--exact', '--albums', '--composers', '--json')
+                self.assertNotEqual(code, 0, 'both at once must be refused')
+
 if __name__ == '__main__':
     unittest.main()

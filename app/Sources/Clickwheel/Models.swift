@@ -77,7 +77,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, producers, mixes, catalog, logo, dnd, volume
+    case labels, composers, albums, producers, mixes, catalog, logo, dnd, volume
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
@@ -86,9 +86,12 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
         case .catalog: return model?.isVideo == true
+        case .albums: return model?.isVideo == true
         default: return true
         }
     }
+    /// Changes the same bytes as another switch, with another behaviour: turning one on turns the other off.
+    var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
     /// A rename with a name the user picks (Option-click asks for it; the default is "Mixes").
     var freeName: Bool { self == .mixes }
     /// Turning it on asks for a picture file (a BMP of `pictureSize`).
@@ -107,6 +110,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "Genres → Labels"
         case .composers: return "Label → Composers"
+        case .albums: return "Label → Albums"
         case .producers: return "Composers → Producers"
         case .mixes: return "Podcasts → Mixes"
         case .catalog: return "Label albums by catalog number"
@@ -120,6 +124,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "tag"
         case .composers: return "arrow.triangle.branch"
+        case .albums: return "square.stack"
         case .producers: return "slider.horizontal.3"
         case .mixes: return "waveform"
         case .catalog: return "number"
@@ -133,6 +138,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "Rename Genres to Labels"
         case .composers: return "Open a label to see its composers"
+        case .albums: return "Open a label to see its albums"
         case .producers: return "Rename Composers to Producers"
         case .mixes: return "Rename Podcasts to Mixes"
         case .catalog: return "List a label's albums by catalog number"
@@ -145,6 +151,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "For collections sorted by record label. The Genres menu is called Labels."
         case .composers: return "Picking a label (or genre) lists its composers, then albums, then songs. Normally it lists artists."
+        case .albums: return "Picking a label (or genre) lists all its albums straight away. Normally it lists artists first."
         case .producers: return "For people who keep the producer in the Composer field. The Composers menu is called Producers."
         case .mixes: return "The Podcasts menu is called Mixes. Playlists in Music named mix_… become series there: press Make Mixes after syncing."
         case .catalog: return "Under Labels, albums are listed by the catalog number in their name, like Unity [AL040]: the first release first. Albums and Artists stay A–Z."
@@ -157,6 +164,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "Labels"
         case .composers: return "Composers per label"
+        case .albums: return "Albums per label"
         case .producers: return "Producers"
         case .mixes: return "Mixes"
         case .catalog: return "Catalog order"
@@ -169,6 +177,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .labels: return "Renames the English Genres menu to Labels (5 strings, same length)."
         case .composers: return "Picking a label opens its Composers instead of its Artists (1 bytecode operand)."
+        case .albums: return "Picking a label opens its albums: the label's script handler (66 bytes) resets the selections, selects the label and opens the album list. Replaces “Label → Composers”."
         case .producers: return "Renames the English Composers menu to Producers (5 strings, same length)."
         case .mixes: return "Renames the English Podcasts menus to Mixes (4 strings, ended early with NULs; Video Podcasts stays)."
         case .catalog: return "The album list builder uses a sorted list by catalog number (sort number 24, which Clickwheel adds to the music database) when a label is selected: one instruction now calls 8 new ones in the firmware's empty tail."

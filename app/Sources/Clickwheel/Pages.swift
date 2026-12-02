@@ -327,6 +327,7 @@ struct ChangeRow: View {
                     }
                     withAnimation(.snappy(duration: 0.2)) {
                         if v { state.selected.insert(patch) } else { state.selected.remove(patch) }
+                        if v, let other = patch.excludes { state.selected.remove(other) }   // e.g. albums vs composers
                         state.customPictures[patch] = nil
                         state.ownPicture.remove(patch)
                         state.mirrored.remove(patch)
