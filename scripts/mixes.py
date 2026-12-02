@@ -883,6 +883,9 @@ def main():
             r = scan(load(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))[1], prefix, a[1])
             r['undo'] = finder_version(a[1], opts.get('--backup'), [opts['--also']] if '--also' in opts else []) is not None
             r['sha256'] = sha256(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (the app runs python -I)
+            import catalog_list                     # the catalog order (patch.py --catalog), for the app
+            r['catalog'] = catalog_list.current(load(os.path.join(a[1], 'iPod_Control', 'iTunes', 'iTunesDB'))[1])
             if opts.get('--json'):
                 import json
                 print(json.dumps(r))

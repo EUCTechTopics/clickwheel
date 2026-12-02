@@ -109,10 +109,16 @@ final class AppState {
             demoLibrary = URL(fileURLWithPath: demo)
             // CLICKWHEEL_DEMO_SCREEN=Startup|Connected opens that preview screen (for screenshots)
             if let m = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_SCREEN"].flatMap(PreviewMode.init(rawValue:)) { previewMode = m }
+            // CLICKWHEEL_DEMO_MODEL=5g simulates an iPod Video instead (its ipod.bin must be a 5G copy)
+            if ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_MODEL"] == "5g" {
+                device = Device(disk: "disk4", partition: "disk4s2", partitionSize: 67_108_864, volumeName: "Demo's iPod", mountPoint: "/Volumes/iPod",
+                                sysInfo: [:], capacity: 128_035_676_160)
+            } else {
             device = Device(disk: "disk4", partition: "disk4s2", partitionSize: 33_554_432, volumeName: "Demo's iPod", mountPoint: "/Volumes/iPod",
                             sysInfo: ["BoardHwName": "iPod P98", "ModelNumStr": "MA079", "pszSerialNumber": "DEMO0000",
                                       "buildID": "0x04218000 (4.2.1)", "visibleBuildID": "0x01218000 (1.2.1)"],
                             capacity: 60_011_642_880)
+            }
             scannedOnce = true
             Task { await refreshFiles() }
             return
@@ -290,7 +296,7 @@ final class AppState {
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
                 if otherIPod { authCache = nil }
-                if otherIPod && (lastSerial != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; ownPicture = []; mirrored = []
+                if otherIPod && (lastSerial != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
                     music = nil; songs = nil; musicFrom = nil }
                 lastSerial = dev.serial; lastModel = dev.model
                 await loadMusic()
@@ -432,6 +438,8 @@ final class AppState {
         let fix: Int?
         /// Mixes Clickwheel made that are on the iPod now (episodes under Mixes).
         let episodes: Int?
+        /// The music database has the (current) catalog list for the catalog patch (catalog_list.py).
+        let catalog: Bool?
         var mixCount: Int { episodes ?? 0 }
         var todo: Int { playlists.reduce(0) { $0 + $1.todo } + (fix ?? 0) }
     }
@@ -486,7 +494,15 @@ final class AppState {
         let r = await Runner.run(Self.python, ["-I", "-B", "scripts/mixes.py", "scan", mp, "--prefix", mixPrefix,
                                                 "--also", mixBackups.path, "--json"], cwd: repo)
         mixScan = try? JSONDecoder().decode(MixScan.self, from: Data(r.stdout.utf8))
-        if mixScan?.undo == true || (mixScan?.mixCount ?? 0) > 0 || readyForSync { enableMixes("the iPod holds mixes Clickwheel made") }
+        if (mixScan?.mixCount ?? 0) > 0 { enableMixes("the iPod holds mixes Clickwheel made") }
+        // the catalog order: right after the Apply that turned it on, or after a sync with the automatic option
+        if catalogNeeded, catalogAfterApply || autoMixies, !working, !addingMix,
+           let key = musicFrom, key != autoCatalogTried {
+            autoCatalogTried = key
+            catalogAfterApply = false
+            info("adding the catalog order")
+            Task { await addCatalog(quietly: true) }
+        }
         guard mixesEnabled else { return }
         if let s = mixScan, s.todo > 0 {
             info("mix playlists: \(s.todo) song(s) not yet under Mixes")
@@ -514,7 +530,9 @@ final class AppState {
             await scanMixes()
             preparedForSync = mixScan?.sha256
             alert = AlertInfo(title: "Ready to sync",
-                              message: "Sync your iPod in Finder now. Afterwards, Make Mixes puts your mixes back (or Clickwheel does it by itself, if that's on in Settings).")
+                              message: mixesEnabled
+                                ? "Sync your iPod in Finder now. Afterwards, Make Mixes puts your mixes back (or Clickwheel does it by itself, if that's on in Settings)."
+                                : "Sync your iPod in Finder now. Afterwards, connect it to Clickwheel again to add the catalog order back.")
         } else {
             await loadMusic()
             alert = AlertInfo(title: "Nothing to put back", message: r.combined.split(separator: "\n").last.map(String.init) ?? "")
@@ -577,6 +595,38 @@ final class AppState {
         if !done.isEmpty { alert = AlertInfo(title: "Mixes turned off", message: done.joined(separator: " ")) }
     }
 
+    // MARK: catalog order: a label's albums by catalog number (patch.py --catalog, scripts/catalog_list.py)
+
+    /// The catalog patch is on the iPod; it uses a sorted list Clickwheel adds to the music database.
+    var catalogOnIPod: Bool { ["applied", "outdated"].contains(check?.patches?[PatchID.catalog.rawValue]?.state) }
+    /// The patch is on the iPod but the database lacks the (current) list, e.g. after a sync in Finder.
+    var catalogNeeded: Bool { catalogOnIPod && mixScan?.catalog == false && !readyForSync }
+    /// Set by an Apply with the catalog switch on: the list is added as soon as the iPod is mounted again.
+    var catalogAfterApply = false
+    private var autoCatalogTried: String?
+
+    /// Adds the catalog list to the music database (kept like a Mixes change: Prepare for Sync removes it).
+    func addCatalog(quietly: Bool = false) async {
+        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+        addingMix = true
+        busy = "Sorting the labels' albums by catalog number"
+        let r = await script("catalog_list.py", [mp])
+        addingMix = false; busy = nil
+        if r.ok && r.stdout.contains("OK:") {
+            ok("catalog order added to the music database")
+            musicFrom = ""
+            await loadMusic()
+            if !quietly {
+                alert = AlertInfo(title: "Catalog order added",
+                                  message: "Eject the iPod: under Labels, albums are now listed by catalog number. After the next sync in Finder, connect it to Clickwheel again to add it back.")
+            }
+        } else {
+            err("adding the catalog order failed")
+            alert = AlertInfo(title: "Couldn't add the catalog order",
+                              message: r.combined.split(separator: "\n").suffix(2).joined(separator: "\n"))
+        }
+    }
+
     /// Turns the songs in every mix_… playlist into podcast episodes (after a Finder sync, again).
     func convertMixes(quietly: Bool = false) async {
         guard let mp = device?.mountPoint, !working, !addingMix else { return }
@@ -588,6 +638,7 @@ final class AppState {
             ok("mix playlists converted")
             musicFrom = ""
             await loadMusic()
+            if catalogOnIPod { Task { await self.addCatalog(quietly: true) } }   // the album list changed
             if quietly { return }
             alert = AlertInfo(title: "Your mixes are ready",
                               message: "Eject the iPod: the songs from your \(mixPrefix) playlists are under \(deviceState?.patches["mixes"] == "applied" ? "Mixes" : "Podcasts"). After the next sync in Finder, connect it to Clickwheel and press Make Mixes again.")
@@ -641,6 +692,7 @@ final class AppState {
             if c.patchable == true { ok("OK: patchable (osos checksum \(hex32(c.osos!.checksum)) valid)") }
             else { err("Not patchable: this firmware is not the supported build. Nothing will be built.") }
         }
+        selectedExperiments = Set(experimentNames.filter { check?.patches?[$0]?.state == "applied" })
         if let ds = deviceState {
             selected = Set(ds.applied.compactMap(PatchID.init(rawValue:)))
             // your own picture (e.g. a boot logo) is on: the switch shows on, with that picture kept; a
@@ -694,9 +746,24 @@ final class AppState {
         return out
     }
 
-    /// patch.py flags for the selection. `--exact`: switches that are off put Apple's original bytes back.
+    // MARK: experiments (development only)
+
+    /// Experiments (scripts/experiments.py) are shown only with this on: `defaults write
+    /// com.mathijsderuiter.clickwheel experiments -bool YES`. Without it, Apply removes any experiment.
+    var experimentsEnabled: Bool { UserDefaults.standard.bool(forKey: "experiments") }
+    /// The experiments patch.py offers for this iPod's firmware.
+    var experimentNames: [String] {
+        (check?.patches ?? [:]).filter { $0.value.experimental == true }.keys.sorted()
+    }
+    func experimentDesc(_ n: String) -> String { check?.patches?[n]?.desc ?? n }
+    /// The experiments to have on the iPod after Apply (the ones on it, after reading it).
+    var selectedExperiments: Set<String> = []
+
+    /// patch.py flags for the selection. `--exact`: switches that are off put Apple's original bytes back
+    /// (also experiments that aren't selected).
     var selectionFlags: [String] {
-        ["--exact"] + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
+        ["--exact"] + (experimentsEnabled ? selectedExperiments.sorted().flatMap { ["--experiment", $0] } : [])
+        + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
             if p.freeName { return [p.flag, chosenName(p)] }
             guard p.takesPicture || ownPicture.contains(p) else { return [p.flag] }
             // a newly chosen file, or keep the custom picture that's already on the iPod
@@ -734,6 +801,7 @@ final class AppState {
     }
     private func end() {
         stages = []; stage = nil; progress = nil; busy = nil
+        if catalogAfterApply { Task { await self.scanMixes() } }
         if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
     }
 
@@ -882,6 +950,8 @@ final class AppState {
         // Re-reading the iPod resets the switches to what's on it; keep the user's choice, including
         // flip vs own picture (e.g. own picture/mirror on the iPod → flip selected must still write).
         let wantedOwn = ownPicture
+        let wantedExperiments = selectedExperiments
+        if wanted.contains(.catalog) { catalogAfterApply = true; autoCatalogTried = nil }
         begin([.prepare, .install, .verify])
         defer { end() }
         guard let auth = await authorize() else { return }
@@ -898,6 +968,7 @@ final class AppState {
         guard await readIntoLibrary(auth) else { await remount(); return }
         selected = wanted
         ownPicture = wantedOwn
+        selectedExperiments = wantedExperiments.intersection(experimentNames)
         guard check?.patchable == true else {
             await remount()
             alert = AlertInfo(title: "Clickwheel can't change this iPod",
@@ -1004,7 +1075,8 @@ final class AppState {
         var source: Source
         var date: Date
 
-        var applied: [String] { PatchID.allCases.map(\.rawValue).filter { patches[$0] == "applied" } }
+        /// On the iPod (an earlier version of a patch counts: its switch shows on, and Apply updates it).
+        var applied: [String] { PatchID.allCases.map(\.rawValue).filter { ["applied", "outdated"].contains(patches[$0]) } }
         var isStock: Bool { PatchID.allCases.allSatisfy { (patches[$0.rawValue] ?? "original") == "original" } }
         var sourceText: String { source == .write ? "verified by read-back after writing" : "read from the iPod" }
     }
@@ -1032,6 +1104,8 @@ final class AppState {
 
     var selectionIsInstalled: Bool {
         guard let d = deviceState, !d.patches.isEmpty else { return false }
+        // an experiment on the iPod that isn't wanted (or the other way round) still has to be written
+        if experimentNames.contains(where: { (check?.patches?[$0]?.state == "applied") != selectedExperiments.contains($0) }) { return false }
         if patchIDs.contains(where: { selected.contains($0) && newPicture($0) }) { return false }
         // a free rename with another name than the one on the iPod still has to be written
         if patchIDs.contains(where: { $0.freeName && selected.contains($0) && nameOnIPod($0) != chosenName($0) }) { return false }

@@ -67,6 +67,11 @@ struct IPodPreview: View {
         if f.album != nil {                                   // an album plays in disc and track order
             return list.sorted { ($0.disc ?? 0, $0.track ?? 0, Self.sortKey($0.title)) < ($1.disc ?? 0, $1.track ?? 0, Self.sortKey($1.title)) }
         }
+        if patches.contains(.catalog), f.genre != nil {       // a label's songs: by the albums' catalog numbers
+            let order = Self.byCatalog(Array(Set(list.map { $0.album ?? "" })))
+            let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+            return list.sorted { (rank[$0.album ?? ""] ?? 0, $0.disc ?? 0, $0.track ?? 0) < (rank[$1.album ?? ""] ?? 0, $1.disc ?? 0, $1.track ?? 0) }
+        }
         return list.sorted { Self.sortKey($0.title).localizedStandardCompare(Self.sortKey($1.title)) == .orderedAscending }
     }
     /// The filter for row `i` of an albums list (0 = All: every song of those people).
@@ -74,7 +79,7 @@ struct IPodPreview: View {
         let ls = labels, ps = people(label: l, composers: c)
         let genre = l == nil || l == 0 ? nil : ls[min(l! - 1, ls.count - 1)].name
         let person = p == 0 || ps.isEmpty ? nil : ps[min(p - 1, ps.count - 1)].name
-        let al = albums(of: ps, p)
+        let al = albums(of: ps, p, label: l)
         return SongFilter(genre: genre, person: person, composers: c, album: i == 0 || al.isEmpty ? nil : al[min(i - 1, al.count - 1)])
     }
 
@@ -141,10 +146,25 @@ struct IPodPreview: View {
     private func defaultPerson(_ ps: [LibraryReport.Person]) -> Int {
         ps.indices.max { ps[$0].albums.count < ps[$1].albums.count } ?? 0
     }
-    private func albums(of ps: [LibraryReport.Person], _ person: Int) -> [String] {
+    private func albums(of ps: [LibraryReport.Person], _ person: Int, label: Int? = nil) -> [String] {
         if ps.isEmpty { return [] }
-        if person == 0 { return Self.sorted(Array(Set(ps.flatMap(\.albums)))) }
-        return ps[min(person - 1, ps.count - 1)].albums
+        let al = person == 0 ? Self.sorted(Array(Set(ps.flatMap(\.albums)))) : ps[min(person - 1, ps.count - 1)].albums
+        // the catalog patch: with a label selected (not All), by the catalog number in the name, as on the iPod
+        return patches.contains(.catalog) && (label ?? 0) != 0 ? Self.byCatalog(al) : al
+    }
+    /// "Unity [AL040]" -> ("AL", 40): albums with a number first in that order, the rest A–Z after them.
+    private static func byCatalog(_ a: [String]) -> [String] {
+        func number(_ s: String) -> (String, Int)? {
+            guard let m = s.firstMatch(of: #/\[\s*([A-Za-z]+)\s*-?\s*(\d+)\s*\]/#), let n = Int(m.2) else { return nil }
+            return (String(m.1).uppercased(), n)
+        }
+        let plain = sorted(a.filter { number($0) == nil })
+        var numbered: [(name: String, prefix: String, n: Int)] = []
+        for s in a {
+            if let k = number(s) { numbered.append((s, k.0, k.1)) }
+        }
+        numbered.sort { x, y in x.prefix != y.prefix ? x.prefix < y.prefix : x.n < y.n }
+        return numbered.map { $0.name } + plain
     }
 
     private var rootItems: [String] {
@@ -189,7 +209,7 @@ struct IPodPreview: View {
             let ps = people(label: nil, composers: c)
             return Screen(title: c ? composer : "Artists", items: ["All"] + ps.map(\.name), sel: 0)
         case .albums(let l, let c, let p):
-            let ps = people(label: l, composers: c), al = albums(of: ps, p)
+            let ps = people(label: l, composers: c), al = albums(of: ps, p, label: l)
             return Screen(title: p == 0 || ps.isEmpty ? (c ? composer : "Artists") : ps[min(p - 1, ps.count - 1)].name,
                           items: ["All"] + al, sel: al.isEmpty ? 0 : 1)
         case .songs(let f):
@@ -550,9 +570,12 @@ struct PreviewColumn: View {
             if let caption {
                 Text(caption).font(.callout).foregroundStyle(.secondary)
             }
-            if state.mixesEnabled, let scan = state.mixScan, scan.todo > 0 || scan.undo == true || scan.mixCount > 0 {
+            // Mixes and the catalog order both change the music database: Prepare for Sync puts Finder's back
+            let mixes = state.mixesEnabled, catalog = state.catalogOnIPod
+            if let scan = state.mixScan,
+               (mixes && (scan.todo > 0 || scan.undo == true || scan.mixCount > 0)) || (catalog && (scan.undo == true || state.catalogNeeded)) {
                 VStack(spacing: 6) {
-                    if scan.undo != true, scan.mixCount > 0 {
+                    if mixes, scan.undo != true, scan.mixCount > 0 {
                         // no copy of Finder's database for this iPod: rebuild the playlists from the mixes
                         Text("\(scan.mixCount) mix\(scan.mixCount == 1 ? "" : "es") on this iPod aren't in their playlists. Before you sync in Finder:")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -571,16 +594,26 @@ struct PreviewColumn: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Button("Prepare for Sync") { Task { await state.prepareForSync() } }
                             .disabled(state.working || state.addingMix)
-                            .help("Puts back the music database Finder wrote, so Finder only syncs what's new (it would copy every mix again otherwise). Also undoes the Mixes.")
+                            .help(mixes
+                                  ? "Puts back the music database Finder wrote, so Finder only syncs what's new (it would copy every mix again otherwise). Also undoes the Mixes."
+                                  : "Puts back the music database Finder wrote, without the catalog order, so the sync starts from Finder's own version.")
                     } else if state.readyForSync {
-                        Text("Ready to sync in Finder. Afterwards, Make Mixes puts your mixes back.")
+                        Text(mixes ? "Ready to sync in Finder. Afterwards, Make Mixes puts your mixes back."
+                                   : "Ready to sync in Finder. Afterwards, connect the iPod again to add the catalog order.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    if scan.todo > 0 {
+                    if mixes, scan.todo > 0 {
                         Text("\(scan.todo) song\(scan.todo == 1 ? "" : "s") in your \(state.mixPrefix) playlists \(scan.todo == 1 ? "isn't" : "aren't") under Mixes yet")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Make Mixes") { Task { await state.convertMixes() } }
                             .disabled(state.working || state.addingMix)
+                    }
+                    if state.catalogNeeded, !(mixes && scan.todo > 0) {   // (Make Mixes adds it too)
+                        Text("Under Labels, the albums aren't in catalog order yet")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("Add Catalog Order") { Task { await state.addCatalog() } }
+                            .disabled(state.working || state.addingMix)
+                            .help("Adds the list by catalog number that the iPod uses for a label's albums (Finder removes it when it syncs).")
                     }
                 }
             }

@@ -120,6 +120,38 @@ MODELS = {
                 'edits': [(o, b'Podcasts', b'Mixes\x00\x00\x00') for o in (0x4B58B8, 0x4B5B04, 0x4B7FDA, 0x4B8828)],
                 'context': [],
             },
+            'catalog': {
+                # A label's albums, and its songs under All, in catalog order. Two places pick the album
+                # order (slot 6 = Finder's sort number 4); both get a piece of code in the image's tail
+                # padding (osos 0x7358D0.., zeros after the 55AA55AA end marker; the firmware's variables
+                # start at 0x10800000) that uses slot 0x24 instead when a label (genre) is selected (the
+                # selected name's length at db+0x28) and the playlist has a sorted list there (sort number
+                # 24, which Finder never writes; Clickwheel adds it, see scripts/catalog_list.py):
+                # - the menu list builder (osos 0xD080C): 'mov r1,#6' at 0xD088C (album lists);
+                # - the category -> slot switch (osos 0xA00D0; song lists such as Labels > label > All >
+                #   All, and what plays from them): its first instruction, for category 3 (album). It keeps
+                #   every register but r0 (a caller relies on r3) and calls 0x9BB98 for the playlist.
+                # Albums and Artists > artist stay A-Z, and without the list nothing changes. Found
+                # 2026-12-02 (docs/REVERSE_ENGINEERING.md); device-tested.
+                'desc': 'Albums and songs under a label sorted by the catalog number in the album name (with the list Clickwheel adds)',
+                'edits': [(0xD4E8C, bytes.fromhex('0610a0e3'), bytes.fromhex('0f9419eb')),     # mov r1,#6 -> bl 0x7358D0
+                          (0x739ED0, bytes(32), bytes.fromhex('b812d5e1000051e354129d158c139115000051132410a0130610a0031eff2fe1')),
+                          (0xA46D0, bytes.fromhex('340c90e5'), bytes.fromhex('06561aea')),     # ldr r0,[r0,#0xc34] -> b 0x7358F0
+                          (0x739EF0, bytes(76), bytes.fromhex(
+                              '0f502de9341c90e5030051e30b00001ab812d0e1000051e30800000aa198e5eb000050e30500000a8c0390e5000050e3'
+                              '0200000a0f50bde82400a0e31eff2fe10f50bde8340c90e5e5a9e5ea'))],
+                # the first version (album lists only): on an iPod it reads 'outdated', and Apply updates it
+                'earlier': [[(0xD4E8C, bytes.fromhex('0610a0e3'), bytes.fromhex('0f9419eb')),
+                             (0x739ED0, bytes(32), bytes.fromhex('b812d5e1000051e354129d158c139115000051132410a0130610a0031eff2fe1'))]],
+                # the end marker before the padding, the album case of 0xD080C around its edit, the rest of
+                # the 0xA00D0 switch, and the start of 0x9BB98 (current playlist)
+                'context': [(0x739EC0, bytes.fromhex('55aa55aa'),
+                             0xD4E64, bytes.fromhex('60029de5040050e31c00000a090000ca020150e3020050131f00001a600c95e5000050e3d201001a')),
+                            (0xD4E90, bytes.fromhex('48379fe53c108de52e0000ea'),
+                             0xD5074, bytes.fromhex('54029de53c109de50060a0e3010180e0940490e5000050e3')),
+                            (0xA46D4, bytes.fromhex('090050e300f18f90190000ea080000ea170000ea080000ea090000ea0a0000ea0b0000ea0c0000ea0d0000ea100000ea0d0000ea0900a0e31eff2fe11800a0e31eff2fe10600a0e31eff2fe10500a0e31eff2fe10100a0e31eff2fe12400a0e31eff2fe12800a0e31eff2fe12a00a0e31eff2fe10700a0e31eff2fe1'),
+                             0xA0198, bytes.fromhex('0020a0e104e02de5310000eb081092e5000051e30200001ae40c90e5000050e304f09d140100a0e104f09de4'))],
+            },
             'logo': {
                 # The 62x78 RGB565 boot logo (iPodWizard index 417) in the aupd image, which is RC4-encrypted
                 # with a key hidden in its security block (aupd_rc4_key). The pixels follow a 28-byte 'LoGo'
@@ -243,6 +275,8 @@ def _shifted(base, name, part_size, osos_len, files, osos_delta, aupd_delta):
         if 'edits' in p:
             p['edits'] = [(o + osos_delta, old, new) for o, old, new in p['edits']]
         p['context'] = [(a + osos_delta, pre, b + osos_delta, post) for a, pre, b, post in p.get('context', [])]
+        if 'earlier' in p:
+            p['earlier'] = [[(o + osos_delta, old, new) for o, old, new in e] for e in p['earlier']]
         if 'picture' in p:
             p['picture']['header'] += osos_delta
         if 'cipher' in p:
@@ -621,7 +655,14 @@ def state(buf, p):
             return 'mismatch'
     olds = all(buf[o:o + len(old)] == old for o, old, new in p['edits'])
     news = all(buf[o:o + len(new)] == new for o, old, new in p['edits'])
-    return 'original' if olds else 'applied' if news else 'mismatch'
+    if olds or news:
+        return 'original' if olds else 'applied'
+    for earlier in p.get('earlier', []):      # an earlier version of the patch: Apply brings it up to date
+        on = {(o, new) for o, old, new in earlier}
+        if all(buf[o:o + len(new)] == new if (o, new) in on else buf[o:o + len(old)] == old
+               for o, old, new in p['edits']):
+            return 'outdated'
+    return 'mismatch'
 
 def find(buf, start, length, text):
     """Read-only string search (ASCII, plus UTF-16LE/BE) inside osos, with context and NUL-padded slot size."""
@@ -660,6 +701,8 @@ def main():
     ap.add_argument('--mixes', nargs='?', const='Mixes', metavar='NAME',
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
+    ap.add_argument('--catalog', action='store_true',
+                    help='iPod Video: albums under a label sorted by catalog number (needs the list from mixes.py catalog)')
     ap.add_argument('--dnd', metavar='FILE.bmp',
                     help='iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP); "keep" keeps the one on the iPod')
     ap.add_argument('--originals', metavar='DIR',
@@ -678,6 +721,8 @@ def main():
     ap.add_argument('--preview', metavar='DIR',
                     help='also save the pictures of the result (boot logo, DnD) as BMPs in DIR (for the app)')
     ap.add_argument('--find', metavar='TEXT', help='read-only: list every occurrence of TEXT in the osos image')
+    ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
+                    help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
     a = ap.parse_args()
     JSON = a.json
     picked = [k for k, on in (('5g', a.g5), ('55g', a.g55), ('nano', a.nano), ('photo', a.photo)) if on] + ([a.model] if a.model else [])
@@ -694,11 +739,24 @@ def main():
     orig = open(a.input, 'rb').read()
     start, length, chk = osos_info(orig, m)
     patches = {n: dict(p, edits=[]) if 'picture' in p or 'cipher' in p else p for n, p in patches.items()}
+    # Experiments (development only) are patches too, so builds check and verify them the same way; one that
+    # doesn't match this firmware is left out, so it can never make an iPod "not patchable".
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (the app runs python -I)
+    from experiments import EXPERIMENTS
+    experimental = {}
+    for n, p in EXPERIMENTS.get(model, {}).items():
+        p = dict(p, experimental=True)
+        if state(orig, p) != 'mismatch':
+            experimental[n] = p
+    for n in a.experiment:
+        if n not in experimental:
+            fail(f'experiment "{n}" is not available for this firmware')
+    patches = {**patches, **experimental}
     if a.logo_image and not ('logo' in patches and 'cipher' in patches['logo']):
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'producers', 'mixes', 'logo', 'dnd', 'volume'):
+    for n in ('labels', 'composers', 'producers', 'mixes', 'catalog', 'logo', 'dnd', 'volume'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
@@ -724,6 +782,7 @@ def main():
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').decode('ascii', 'replace')} if 'rename' in p else {}),
+                              **({'experimental': True} if p.get('experimental') else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}
     bad = [n for n, s in states.items() if s == 'mismatch']
@@ -737,7 +796,8 @@ def main():
         print('\nOK: patchable.')
         return
 
-    wanted = [n for n in patches if getattr(a, n) or (n == 'logo' and a.logo_image)]
+    wanted = [n for n in patches if (n in a.experiment if patches[n].get('experimental') else getattr(a, n))
+              or (n == 'logo' and a.logo_image)]
     removed = [n for n in patches if a.exact and n not in wanted and states[n] != 'original']
     if not wanted and not a.exact and not a.reflash:
         fail('choose at least one patch: --labels, --composers, --producers (or --exact, --check / --find)')

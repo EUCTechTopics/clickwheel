@@ -224,6 +224,48 @@ struct ChangeList: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
         .disabled(state.working || state.hasPending)
+        if state.experimentsEnabled && !state.experimentNames.isEmpty {
+            ExperimentList()
+                .padding(.top, 16)
+                .disabled(state.working || state.hasPending)
+        }
+    }
+}
+
+/// Development only (Experiments on in the defaults): experimental firmware changes from
+/// scripts/experiments.py. Apply writes them like any change; switched off, Apply puts Apple's bytes back.
+struct ExperimentList: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Experiments: for development, not for everyday use", systemImage: "flask")
+                .font(.callout.weight(.semibold)).foregroundStyle(.orange)
+            VStack(spacing: 0) {
+                ForEach(Array(state.experimentNames.enumerated()), id: \.element) { i, n in
+                    if i > 0 { Divider().padding(.leading, 14) }
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(n).font(.system(.callout, design: .monospaced))
+                            Text(state.experimentDesc(n)).font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("", isOn: Binding(
+                            get: { state.selectedExperiments.contains(n) },
+                            set: { v in
+                                if v { state.selectedExperiments.insert(n) } else { state.selectedExperiments.remove(n) }
+                                state.flashed = nil
+                                state.schedulePlan()
+                            }))
+                            .toggleStyle(.switch).labelsHidden()
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                }
+            }
+            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.5))
+        }
     }
 }
 

@@ -34,6 +34,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
 | `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back | 20,000 bytes |
 | `--mixes [NAME]` | iPod 4G, photo and Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
+| `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
 
 The image checksum is recalculated in every case.
@@ -191,6 +192,45 @@ partition. The `osos` image (the main OS) starts at `0x4600`.
 | `0x1B977C` | Main-menu item list |
 | `0x1B9B70` | Shuffle / settings list |
 
+### `--catalog`: a label's albums by catalog number (iPod Video)
+
+The firmware builds every browse list (albums, artists, …, with the current label/artist/composer
+selection as a filter) in one function, osos `0xD080C`, from a playlist's sorted list for the field:
+for albums `mov r1, #6` at `0xD088C` picks slot 6, the list Finder writes as sort number 4 (album,
+disc, track). The patch replaces that instruction with a call to 8 new instructions in the image's
+empty tail (osos `0x7358D0`, zeros after the `55AA55AA` end marker; the firmware's variables start at
+`0x10800000`, so this space is never written at runtime):
+
+```
+ldrh  r1, [r5, #0x28]     ; the selected label's (genre's) name length: a label is selected?
+cmp   r1, #0
+ldrne r1, [sp, #0x254]    ; the playlist
+ldrne r1, [r1, #0x38C]    ; its sorted list in slot 0x24 (+0x2FC + 0x24 * 4)
+cmpne r1, #0
+movne r1, #0x24           ; a label and the catalog list: slot 0x24
+moveq r1, #6              ; otherwise the album list, as before
+bx    lr
+```
+
+Song lists such as *Labels ▸ label ▸ All ▸ All* (and what plays from them) take their order from
+another place, the category switch `0xA00D0` (browse category → slot; 3 = album → slot 6). Its first
+instruction becomes a jump to a second piece (osos `0x7358F0`, 76 bytes) that, for category 3 with a
+label selected and the list present, returns slot 0x24, and otherwise does what the switch did. It
+saves every register but `r0` (a caller keeps a value in `r3` across the call) and gets the playlist
+from `0x9BB98`. Both pieces were run in an emulator (Unicorn) on the built firmware for every case.
+
+The first version of the patch had only the album lists; `patch.py` knows it (`'earlier'` in
+`MODELS`), so an iPod with it reads `outdated` instead of not patchable, and Apply updates it.
+
+Slot 0x24 is where the loader puts sort number 24 (osos `0x10A15C`), which Finder never writes.
+`scripts/catalog_list.py` adds it to both master playlists (`mhod 52`, same header as Finder's):
+every track in order of the catalog number in its album name (`[AL040]` → AL, 40), albums without
+one after them by name, and Finder's order (disc, track) within an album. It's written like a Mixes
+change (read-back check, a copy of Finder's database on the iPod), so Prepare for Sync removes it with
+the rest; after a sync the app adds it again (`mixes.py scan` reports `catalog`). Without the list,
+or with no label selected (Albums, Artists ▸ …, Labels ▸ All), nothing changes. How this was found:
+`docs/REVERSE_ENGINEERING.md`, "Browse lists and sort order (iPod Video)".
+
 ### `--volume`: no built-in volume limit
 
 `0x7DFF0`: `01 00` → `00 01`. The volume-cap check (osos `0x799E8`) reads a flag that makes the
@@ -334,6 +374,30 @@ preview's series and the buttons. As long as nobody has chosen in Settings, it t
 the iPod's Podcasts menu is renamed or the iPod holds mixes Clickwheel made. Turned off, it stays off. Turning it off
 with an iPod connected (after a confirmation) puts the mixes back in their playlists (`restore`, or `rebuild` without the copy) and
 turns the rename switch off, so Apply names the menu Podcasts again; the switch stays listed until then.
+
+## Experiments (development only)
+
+Firmware changes that still need testing on a device (for example new code for a catalog-number album
+order on the iPod Video) are **experiments**, in `scripts/experiments.py`. They have the same form as
+the patches in `MODELS` (offsets, the exact original bytes, context), and `patch.py` checks, builds and
+verifies them the same way, with two differences:
+
+- an experiment that doesn't match the firmware is left out: it is never offered and never makes an iPod
+  "not patchable";
+- `--exact` builds put any experiment that isn't asked for back to Apple's bytes, so **every normal
+  Apply removes experiments**.
+
+```sh
+python3 scripts/patch.py --5g -i FILE.bin --check                       # lists experiments and their state
+python3 scripts/patch.py --5g -i FILE.bin --exact --labels --experiment exp-lab -o OUT.bin
+```
+
+In the app they appear only after `defaults write com.mathijsderuiter.clickwheel experiments -bool YES`
+(restart Clickwheel): an orange *Experiments* section under the switches, written with Apply like any
+change. Turn an experiment off and Apply to remove it; with the setting off, Apply removes them all.
+`tests/test_experiments.py` checks that experiments are well formed and never overlap a patch.
+
+`exp-lab` (iPod Video) is a harmless test of the route: the English *Extras* menu is called *Lab*.
 
 ## How it works
 

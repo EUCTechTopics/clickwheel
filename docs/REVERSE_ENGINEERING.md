@@ -149,6 +149,51 @@ appears in the 8 bytes after the table.
 operand of #248's last `NAME` from `0x1069` to `0x104C`: one byte at `osos+0x4BA8FA`
 (partition `0x4BEEFA`), `69` → `4C`.
 
+## Browse lists and sort order (iPod Video)
+
+Found for the catalog patch (`--catalog`), 2026-12. Offsets are `osos` offsets; the code runs at
+`0x10000000`, while tables of code pointers use addresses from 0 (the image is also mapped there).
+
+**Sorted lists.** The playlist reader (`0xD6DE8`) reads each `mhod 52` with `0xF426C`: the sort
+number goes through `0x10A15C` to a *slot* (types 0–37 are known; Finder writes 3, 4, 5, 7, 18, 29,
+30, 31, 35, 36; e.g. 4 → slot 6, 24 → slot 0x24), the list must have one entry per track, and it's
+kept at playlist `+0x2FC + slot × 4`. Per slot a playlist also has `+0x174` and `+0x3C0` (derived
+lists, built on demand, also by the firmware's own sorter `0x1120BC`/`0x10FEB0` when Finder's list is
+missing), and `+0x494` (the `mhod 53` jump table). `0x9FE40(slot)` gives the field mask a slot sorts by
+(slot 6 = album `0x2`, 5 = title `0x1`, 7 = artist `0x4`, 9 = genre `0x40`); those masks drive
+re-sorting after a track changes (`0xFC794`).
+
+**Browse lists.** `0xD080C(db, …, field)` builds the item list for a menu: it picks the slot for the
+field (album `2`/`0x80000000` → `mov r1, #6` at `0xD088C`; artist → 7, genre → 9, composer → `0x18`,
+title → 5), walks the playlist in that order (`0x9C8E4`), keeps the tracks that match the current
+selection (`0x1142A8`) and caches the result per field (albums at db `+0xC60`, cleared by `0xA3450`
+when a selection changes). The selection is kept as names in the database object: label/genre at
+`+0x28` (u16 length, then the name; set by `0xB2810`, length 0 = All), artist `+0x228`, composer
+`+0x428`, then `+0x628`, `+0x828`, `+0xA28`.
+
+**Song lists** (e.g. a label's *All* albums: its songs) take their slot from the category switch
+`0xA00D0` (db `+0xC34`, set by setRoot / `0xB4038`): category 3 → slot 6, and so does what plays from
+them (the play queue, `0x1960B0`). Its callers expect `r1`–`r3` unchanged (one keeps `r3`).
+
+**Script → native code.** Method descriptors at `0x4FD8B0` (695 × `{u16 property, u8 argc, u8 flags,
+u32 signature}`), class records at `0x4FEE68` (34 bytes; the music library is class 33: properties
+`0x107`–`0x196`, descriptor base 155 at `+0x1C`, `+0x1E` = 7). The call bridge `0x1208A0` takes static
+functions from `0x4FD7D8` and methods from a table in RAM (`0x10821690`, 8-byte `{function, this
+adjustment}` pairs, index = `+0x1C` − `+0x1E` + method number = 148 + property − `0x107` for the
+library) that `0x25AEA0` fills at startup (not 1:1 from `0x4FC9E0`: emulate it). Library methods:
+`0x110`/`0x111`/`0x112` select composer/album/genre (`0x1EA5EC`, `0x1E8E04`, `0x1E8E80` → `0xB2810`),
+`0x124` setRoot (`0x1E7628`: browse category 0–6 via `0xB4038`, reversed flag via `0xB4030`), `0x128`
+item count (`0x1E7728` → `0x9DE88` → `0xD080C` with field 2). The category is read only by
+`0xA00D0`, which the play queue uses, not the menus.
+
+**Tests on the device that ruled things out** (patched code that changes nothing visible is not on
+the menus' path): the five callers of `0x156BF0`, the category switch `0xA00D0`, the direct slot-6 read
+in `0x94440`. Re-sorting Finder's list 4 alone changed every album menu, which pointed at the slot.
+
+**Code space.** The image's tail after the `55AA55AA` end marker (`0x7358C4`–`0x735A00`) is padding
+that nothing refers to; RAM variables start at `0x10800000`, so code placed there stays intact
+(device-tested with experiments before `--catalog`).
+
 ## iPod nano (1st gen) port
 
 The user's nano (USB product `0x120A`, 4 GB) has a 64 MiB partition with 512-byte sectors, laid out
