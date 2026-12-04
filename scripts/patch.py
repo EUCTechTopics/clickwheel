@@ -54,6 +54,14 @@ MODELS = {
         'input': 'ipod_fw_backup.bin',
         'output': 'ipod_fw_patched.bin',
         'patches': {
+            'title': {
+                # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
+                # at most 7 characters (the slot is 8 bytes; one NUL stays as the end).
+                'desc': 'English main menu title "iPod" -> your own (1 string, up to 7 characters)',
+                'rename': {'old': b'iPod\x00\x00\x00\x00', 'max': 7},
+                'edits': [(0x1B9CC0, b'iPod\x00\x00\x00\x00', b'Music\x00\x00\x00')],
+                'context': [(0x1B9CB0, b'About\x00\x00\x00Legal\x00\x00\x00', 0x1B9CC8, b'Cancel\x00\x00')],
+            },
             'labels': {
                 'desc': 'English "Genres" -> "Labels" (5 menu strings)',
                 'edits': [(o, b'Genres', b'Labels') for o in (0x1B7C3C, 0x1B8248, 0x1B95F2, 0x1B9788, 0x1B9B4C)],
@@ -63,6 +71,15 @@ MODELS = {
                 'desc': 'Genre/Label list opens Composers instead of Artists (script func #268: name 0x83B -> 0x823)',
                 'edits': [(0x1BF558, b'\x3b', b'\x23')],
                 # bytes around the edit that must match exactly
+                'context': [(0x1BF552, bytes.fromhex('3a000202' '3b08'), 0x1BF559, bytes.fromhex('39540000' '3a0001' '0243'))],
+            },
+            'albums': {
+                # Picking a label opens its albums: #268's last NAME (0x83B, open Artists) -> 0x82A (#243, open
+                # Albums), as the composer "item picked" handler #239 does after selecting a composer. The 4G
+                # filters a list by the last selection, so the label's albums are listed. Replaces --composers.
+                'desc': 'Genre/Label list opens the label\'s albums (script func #268: name 0x83B -> 0x82A)',
+                'replaces': ['composers'],
+                'edits': [(0x1BF558, b'\x3b', b'\x2a')],
                 'context': [(0x1BF552, bytes.fromhex('3a000202' '3b08'), 0x1BF559, bytes.fromhex('39540000' '3a0001' '0243'))],
             },
             'producers': {
@@ -96,6 +113,14 @@ MODELS = {
         'aupd_flashed': 0x4258,         # aupd is the third directory entry (see the photo's note)
         'output': 'ipod5g_fw_patched.bin',
         'patches': {
+            'title': {
+                # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
+                # at most 7 characters (the slot is 8 bytes; one NUL stays as the end).
+                'desc': 'English main menu title "iPod" -> your own (1 string, up to 7 characters)',
+                'rename': {'old': b'iPod\x00\x00\x00\x00', 'max': 7},
+                'edits': [(0x4B89E4, b'iPod\x00\x00\x00\x00', b'Music\x00\x00\x00')],
+                'context': [(0x4B89D4, b'About\x00\x00\x00Legal\x00\x00\x00', 0x4B89EC, b'**PRE-RE')],
+            },
             'labels': {
                 'desc': 'English "Genres" -> "Labels" (5 menu strings)',
                 'edits': [(o, b'Genres', b'Labels') for o in (0x4B5A04, 0x4B6760, 0x4B7FB6, 0x4B8158, 0x4B8818)],
@@ -218,6 +243,14 @@ MODELS = {
         'aupd_flashed': 0x4230,
         'output': 'ipodphoto_fw_patched.bin',
         'patches': {
+            'title': {
+                # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
+                # at most 7 characters (the slot is 8 bytes; one NUL stays as the end).
+                'desc': 'English main menu title "iPod" -> your own (1 string, up to 7 characters)',
+                'rename': {'old': b'iPod\x00\x00\x00\x00', 'max': 7},
+                'edits': [(0x273F04, b'iPod\x00\x00\x00\x00', b'Music\x00\x00\x00')],
+                'context': [(0x273EF4, b'About\x00\x00\x00Legal\x00\x00\x00', 0x273F0C, b'Cancel\x00\x00')],
+            },
             'labels': {
                 'desc': 'English "Genres" -> "Labels" (5 menu strings)',
                 'edits': [(o, b'Genres', b'Labels') for o in (0x27176C, 0x271D88, 0x2735E2, 0x2737C4, 0x273DA0)],
@@ -227,6 +260,16 @@ MODELS = {
                 'desc': 'Genre/Label list opens Composers instead of Artists (script func #281: name 0x9EC -> 0x9D1)',
                 'edits': [(0x27A088, b'\xec', b'\xd1')],
                 # the whole genre "item picked" handler: selectGenre (prop 0xF0), UI command 0x331B, open list
+                'context': [(0x27A06A, bytes.fromhex('3b0bb13500f0395600003a000102' '3b090d3958330058331b3a000202' '3b09'),
+                             0x27A089, bytes.fromhex('39540000' '3a0001' '0243'))],
+            },
+            'albums': {
+                # Picking a label opens its albums: #281's last NAME (0x9EC, open Artists) -> 0x9D9 (#254, open
+                # Albums), as the composer handler does after selecting a composer (the photo filters by the
+                # last selection, like the 4G). Replaces --composers.
+                'desc': 'Genre/Label list opens the label\'s albums (script func #281: name 0x9EC -> 0x9D9)',
+                'replaces': ['composers'],
+                'edits': [(0x27A088, b'\xec', b'\xd9')],
                 'context': [(0x27A06A, bytes.fromhex('3b0bb13500f0395600003a000102' '3b090d3958330058331b3a000202' '3b09'),
                              0x27A089, bytes.fromhex('39540000' '3a0001' '0243'))],
             },
@@ -329,6 +372,14 @@ MODELS['nano'] = {
     'output': 'ipodnano_fw_patched.bin',
     'aupd_flashed': 0x4258,
     'patches': {
+        'title': {
+            # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
+            # at most 7 characters (the slot is 8 bytes; one NUL stays as the end).
+            'desc': 'English main menu title "iPod" -> your own (1 string, up to 7 characters)',
+            'rename': {'old': b'iPod\x00\x00\x00\x00', 'max': 7},
+            'edits': [(0x324C00, b'iPod\x00\x00\x00\x00', b'Music\x00\x00\x00')],
+            'context': [(0x324BF0, b'About\x00\x00\x00Legal\x00\x00\x00', 0x324C08, b'**PRE-RE')],
+        },
         'labels': {
             'desc': 'English "Genres" -> "Labels" (5 menu strings)',
             'edits': [(o, b'Genres', b'Labels') for o in (0x3209D4, 0x3219A8, 0x324406, 0x3245C8, 0x324A34)],
@@ -359,9 +410,50 @@ MODELS['nano'] = {
 for k in ('wizard_flip', 'legacy_stock_sha256'):        # those exist only for the 5G user's own dumps
     MODELS['nano']['patches']['logo']['cipher'].pop(k, None)
 
+# iPod 1st generation (scroll wheel, FireWire), firmware 1.5: the same partition format with an older image
+# directory (version 2): each image starts right at its directory offset (osos at 0x4400, not 0x4600), and the
+# osos checksum is the byte sum from there. Its menus are English, French and Dutch; the patches change the English
+# ones. Read and written on a Mac with FireWire
+# (not Clickwheel's own; see docs/DEVELOPERS.md). Its 5 "Composers" strings: the menu, "All Composers" and
+# three menu lists, all followed by NULs, so they're swapped at the same length.
+MODELS['1g'] = {
+    'name': 'iPod 1st generation (firmware 1.5, osos 0x315AA8 bytes)',
+    'part_size': 33554432,
+    'osos_len': 0x315AA8,
+    'dir_version': 2,
+    'input': 'ipod1g_fw_backup.bin',
+    'output': 'ipod1g_fw_patched.bin',
+    'patches': {
+        'audiobooks': {
+            # The English "Audiobooks" menu and lists (4 strings; one list indents its items with a UTF-8
+            # no-break space before the name, which stays) -> your own name, default Mixies.
+            'desc': 'English "Audiobooks" -> your own name (4 menu strings, up to 10 characters)',
+            'rename': {'old': b'Audiobooks'},
+            'edits': [(o, b'Audiobooks', b'Mixies\x00\x00\x00\x00') for o in (0x2C6ED8, 0x2C81C2, 0x2C8364, 0x2C84BC)],
+            'context': [],
+        },
+        'labels': {
+            # the English ones only (the firmware also has French and Dutch menus, with "Genres" in French)
+            'desc': 'English "Genres" -> "Labels" (5 menu strings)',
+            'edits': [(o, b'Genres', b'Labels') for o in (0x2C6E68, 0x2C7108, 0x2C81DE, 0x2C837C, 0x2C8488)],
+            'context': [],
+        },
+        'producers': {
+            'desc': 'English "Composers" -> "Producers" (5 menu strings)',
+            'edits': [(o, b'Composers', b'Producers') for o in (0x2C6E70, 0x2C70EC, 0x2C81D2, 0x2C8370, 0x2C84A0)],
+            'context': [],
+        },
+    },
+}
+
 def sector(buf):
     """Sector size of a firmware partition: 2048 bytes for the 5.5G's 160 MiB partition, else 512."""
     return next((m.get('sector', 0x200) for m in MODELS.values() if m['part_size'] == len(buf) and 'sector' in m), 0x200)
+
+def image_gap(buf):
+    """From an image's directory offset to its data: one sector on most iPods; nothing on the 1st/2nd
+    generation (image directory version 2), whose images start right at their directory offset."""
+    return 0 if struct.unpack_from('<H', buf, 0x10A)[0] == 2 else sector(buf)
 
 JSON = False
 
@@ -586,6 +678,25 @@ def fail(msg):
         sys.exit(1)
     sys.exit(f'ERROR: {msg}\nNothing was written.')
 
+def detect(buf):
+    """The models whose firmware this partition dump is: size, image directory, osos length and checksum
+    all have to match (nothing fails; an empty list means none)."""
+    out = []
+    for k, m in MODELS.items():
+        try:
+            if len(buf) != m['part_size'] or buf[0x100:0x104] != b']ih[':
+                continue
+            dir_off, _, ver = struct.unpack_from('<IHH', buf, 0x104)
+            if (dir_off, ver) != (0x4000, m.get('dir_version', 3)) or buf[ENTRY + 4:ENTRY + 8] != b'soso':
+                continue
+            devoff, length = struct.unpack_from('<II', buf, ENTRY + 12)
+            start = devoff + image_gap(buf)
+            if length == m['osos_len'] and struct.unpack_from('<I', buf, CHK_OFF)[0] == sum(buf[start:start + length]) & 0xFFFFFFFF:
+                out.append(k)
+        except struct.error:
+            continue
+    return out
+
 def say(*a):
     if not JSON:
         print(*a)
@@ -598,10 +709,10 @@ def osos_info(buf, m):
     if buf[0x100:0x104] != b']ih[':
         fail('no "]ih[" firmware header at 0x100; this is not an iPod firmware partition')
     dir_off, _, ver = struct.unpack_from('<IHH', buf, 0x104)
-    if (dir_off, ver) != (0x4000, 3) or buf[ENTRY + 4:ENTRY + 8] != b'soso':
+    if (dir_off, ver) != (0x4000, m.get('dir_version', 3)) or buf[ENTRY + 4:ENTRY + 8] != b'soso':
         fail(f'unexpected image directory (dir_off=0x{dir_off:x}, version={ver})')
     devoff, length = struct.unpack_from('<II', buf, ENTRY + 12)
-    start = devoff + sector(buf)
+    start = devoff + image_gap(buf)
     if length != m['osos_len']:
         other = [k for k, v in MODELS.items() if v['osos_len'] == length]
         hint = f' (it matches --model {other[0]})' if other else ''
@@ -621,7 +732,7 @@ def images(buf):
         if not typ.strip(b'\0') or not all(32 < c < 127 for c in typ):
             break
         devoff, length = struct.unpack_from('<II', buf, e + 12)
-        out.append({'type': typ.decode(), 'offset': devoff + sector(buf), 'length': length})
+        out.append({'type': typ.decode(), 'offset': devoff + image_gap(buf), 'length': length})
     return out
 
 RENAME_OK = re.compile(rb'[A-Za-z0-9 &\'!+.\-]{1,8}')
@@ -644,8 +755,9 @@ def rename_bytes(name, p):
     """A new name for a 'rename' patch as slot bytes, or an error message."""
     old = p['rename']['old']
     raw = name.encode('ascii', 'replace')
-    if not RENAME_OK.fullmatch(raw) or len(raw) > len(old):
-        return None, f'"{name}": use 1 to {len(old)} letters, digits, spaces or & \' ! + . -'
+    most = p['rename'].get('max', len(old))
+    if not RENAME_OK.fullmatch(raw) or len(raw) > most:
+        return None, f'"{name}": use 1 to {most} letters, digits, spaces or & \' ! + . -'
     return raw.ljust(len(old), b'\0'), None
 
 
@@ -730,9 +842,13 @@ def main():
     ap.add_argument('--composers', action='store_true', help='Genre/Label list opens Composers instead of Artists')
     ap.add_argument('--albums', action='store_true', help='iPod Video: Genre/Label list opens the label\'s albums')
     ap.add_argument('--producers', action='store_true', help='English "Composers" -> "Producers"')
+    ap.add_argument('--audiobooks', nargs='?', const='Mixies', metavar='NAME',
+                    help='iPod 1st generation: the English "Audiobooks" menus become NAME (default Mixies, at most 10 characters)')
     ap.add_argument('--mixes', nargs='?', const='Mixes', metavar='NAME',
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
+    ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
+                    help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
     ap.add_argument('--catalog', action='store_true',
                     help='iPod Video: albums under a label sorted by catalog number (needs the list from mixes.py catalog)')
     ap.add_argument('--dnd', metavar='FILE.bmp',
@@ -753,10 +869,20 @@ def main():
     ap.add_argument('--preview', metavar='DIR',
                     help='also save the pictures of the result (boot logo, DnD) as BMPs in DIR (for the app)')
     ap.add_argument('--find', metavar='TEXT', help='read-only: list every occurrence of TEXT in the osos image')
+    ap.add_argument('--detect', action='store_true', help='read-only: which model is the input? (with --json for the app)')
     ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
                     help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
     a = ap.parse_args()
     JSON = a.json
+    if a.detect:
+        if not a.input or not os.path.exists(a.input):
+            fail('--detect needs -i FILE')
+        found = detect(open(a.input, 'rb').read())
+        if JSON:
+            print(json.dumps({'ok': True, 'models': found, 'names': [MODELS[k]['name'] for k in found]}))
+        else:
+            print('\n'.join(f'{k}: {MODELS[k]["name"]}' for k in found) or 'not a firmware partition Clickwheel knows')
+        return
     picked = [k for k, on in (('5g', a.g5), ('55g', a.g55), ('nano', a.nano), ('photo', a.photo)) if on] + ([a.model] if a.model else [])
     if len(set(picked)) > 1:
         fail(f'conflicting models: {", ".join(sorted(set(picked)))}')
@@ -788,7 +914,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'catalog', 'logo', 'dnd', 'volume'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
@@ -813,7 +939,7 @@ def main():
               'osos': {'offset': start, 'length': length, 'checksum': chk, 'stock': osos_stock},
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'patches': {n: {'state': states[n], 'desc': p['desc'],
-                              **({'name': (rename_name(orig, p) or b'').decode('ascii', 'replace')} if 'rename' in p else {}),
+                              **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}

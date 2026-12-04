@@ -26,7 +26,11 @@ struct MainView: View {
         .animation(.snappy, value: state.phase)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if state.device != nil {
+                if state.firmwareFile != nil {
+                    Button("Close File", systemImage: "xmark.circle") { state.closeFirmwareFile() }
+                        .disabled(state.working)
+                        .help("Close the firmware file and look for connected iPods again")
+                } else if state.device != nil {
                     Button("Eject", systemImage: "eject") { Task { await state.eject() } }
                         .disabled(state.working)
                         .help("Eject the iPod")
@@ -91,7 +95,7 @@ struct ConnectScreen: View {
              text: "Plug your click-wheel iPod into this Mac with its cable. Clickwheel finds it by itself.") {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Works with").font(.headline)
-                ForEach(IPodModel.allCases) { m in
+                ForEach(IPodModel.connectable) { m in
                     Label(m.displayName, systemImage: "checkmark").foregroundStyle(.secondary)
                 }
                 Text("The iPod must be set up for a Mac (not Windows).").font(.callout).foregroundStyle(.tertiary).padding(.top, 4)
@@ -110,7 +114,9 @@ struct UnsupportedScreen: View {
              title: several ? "Several iPods are connected" : "Clickwheel can't change this iPod",
              text: LocalizedStringKey(reason)) {
             HStack(spacing: 12) {
-                if state.oneIPod {
+                if state.firmwareFile != nil {
+                    Button("Close File", systemImage: "xmark.circle") { state.closeFirmwareFile() }
+                } else if state.oneIPod {
                     Button("Eject iPod", systemImage: "eject") { Task { await state.eject() } }
                 }
                 if !several {
@@ -296,7 +302,8 @@ struct ChangeRow: View {
                         Button("Choose Another…") { choose() }.controlSize(.small)
                     }
                 } else if patch.freeName {
-                    Text(!on ? "Option-click the switch to choose your own name (up to 8 characters)."
+                    Text(!on ? (patch.defaultName == nil ? "Turning it on asks for the name (up to \(patch.nameMax) characters)."
+                                                          : "Option-click the switch to choose your own name (up to \(patch.nameMax) characters).")
                          : state.nameOnIPod(patch).map { $0 != state.chosenName(patch) } == true
                          ? "Now “\(state.nameOnIPod(patch)!)” on the iPod: Apply renames it to “\(state.chosenName(patch))”. Option-click the switch to choose another name."
                          : "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name.")
@@ -313,7 +320,7 @@ struct ChangeRow: View {
                     let option = NSEvent.modifierFlags.contains(.option)
                     let command = NSEvent.modifierFlags.contains(.command)
                     withAnimation(.snappy(duration: 0.2)) { state.previewMode = patch.previewMode }
-                    if option && patch.freeName {
+                    if patch.freeName && (option || (v && patch.defaultName == nil)) {   // a name without default: ask
                         askName()      // on (or a new name) when a valid name is given; cancelling changes nothing
                         return
                     }
@@ -347,19 +354,20 @@ struct ChangeRow: View {
     /// Asks for the name of a free rename (e.g. Podcasts → your own), up to 8 characters.
     private func askName() {
         let alert = NSAlert()
-        alert.messageText = "Name for the Podcasts menu"
-        alert.informativeText = "Up to 8 characters: letters, digits, spaces and & ' ! + . -"
+        alert.messageText = "Name for \(patch.nameWhat)"
+        alert.informativeText = "Up to \(patch.nameMax) characters: letters, digits, spaces and & ' ! + . -"
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-        field.stringValue = state.chosenName(patch)
+        let current = state.chosenName(patch)
+        field.stringValue = current == patch.originalName ? "" : current
         alert.accessoryView = field
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard AppState.validName(name), name != "Podcasts" else {
+        guard AppState.validName(name, max: patch.nameMax), name != patch.originalName else {
             state.alert = AppState.AlertInfo(title: "That name doesn't fit",
-                                             message: "Use 1 to 8 letters, digits, spaces or & ' ! + . -")
+                                             message: "Use 1 to \(patch.nameMax) letters, digits, spaces or & ' ! + . -")
             return
         }
         withAnimation(.snappy(duration: 0.2)) {
@@ -466,10 +474,23 @@ struct ActionBar: View {
             + "Keep the iPod connected until Clickwheel is done. Your music isn't touched."
     }
 
-    // Idle: just the Apply button.
+    // Idle: just the Apply button (a firmware file: Save for Another Mac).
     private var idle: some View {
         HStack(spacing: 16) {
             Spacer()
+            if state.firmwareFile != nil {
+                Text("A firmware file: the iPod is changed on the Mac it connects to.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button {
+                    Task { await state.saveForAnotherMac() }
+                } label: {
+                    Text("Save for Another Mac…").frame(minWidth: 90)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!state.canApply || state.busy != nil)
+            } else {
             Button {
                 if guideSeen { confirm = true } else { guide = true }
             } label: {
@@ -479,6 +500,7 @@ struct ActionBar: View {
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(!state.canApply)
+            }
         }
     }
 

@@ -78,15 +78,20 @@ class Synthetic(unittest.TestCase):
         for model in MODELS:
             with self.subTest(model=model):
                 buf = synth(model)
-                a, pre, b, post = patch.MODELS[model]['patches']['composers']['context'][0]
-                buf[b] ^= 0xFF                       # one context byte differs: another firmware build
+                ps = patch.MODELS[model]['patches']
+                n = 'composers' if 'composers' in ps else 'producers'
+                if ps[n]['context']:
+                    a, pre, b, post = ps[n]['context'][0]
+                    buf[b] ^= 0xFF                   # one context byte differs: another firmware build
+                else:
+                    buf[ps[n]['edits'][0][0]] ^= 0xFF  # (no context: one of its original bytes differs)
                 fix_checksum(buf, model)
                 src = write(self.path(f'{model}.bin'), buf)
                 code, rep = run('--model', model, '-i', src, '--check', '--json')
-                self.assertEqual(rep['patches']['composers']['state'], 'mismatch')
+                self.assertEqual(rep['patches'][n]['state'], 'mismatch')
                 self.assertFalse(rep['patchable'])
                 out = self.path(f'{model}-out.bin')
-                code, rep = run('--model', model, '-i', src, '-o', out, '--composers', '--json')
+                code, rep = run('--model', model, '-i', src, '-o', out, f'--{n}', '--json')
                 self.assertFalse(rep['ok'])
                 self.assertFalse(os.path.exists(out))
 

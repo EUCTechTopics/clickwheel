@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import AppKit
 import SwiftUI
+import CryptoKit
 
 /// What the main window shows. Derived from the app state, never set directly.
 enum Phase: Equatable {
@@ -123,6 +124,10 @@ final class AppState {
             Task { await refreshFiles() }
             return
         }
+        if let f = ProcessInfo.processInfo.environment["CLICKWHEEL_OPEN_FILE"] {
+            // Developer aid (UI review): open this firmware file at launch, as File ▸ Open Firmware File… does.
+            Task { await openFirmwareFile(URL(fileURLWithPath: f)) }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.scan(quiet: true) }
         }
@@ -156,7 +161,9 @@ final class AppState {
     /// The changes offered for the connected iPod.
     /// (The Mixes rename stays listed while it's on the iPod, so turning Mixes off can undo it with Apply.)
     var patchIDs: [PatchID] {
-        PatchID.allCases.filter { $0.available(on: model) && ($0 != .mixes || mixesEnabled || nameOnIPod(.mixes) != nil) }
+        // (and only what patch.py has for this firmware: e.g. the 1st generation has just Labels and Producers)
+        PatchID.allCases.filter { $0.available(on: model) && ($0 != .mixes || mixesEnabled || nameOnIPod(.mixes) != nil)
+            && (check?.patches == nil || check?.patches?[$0.rawValue] != nil) }
     }
 
     // MARK: log
@@ -226,7 +233,7 @@ final class AppState {
     private var usbProducts: [String: Int] = [:]
 
     func scan(quiet: Bool) async {
-        guard !scanning else { return }
+        guard !scanning, firmwareFile == nil else { return }     // (paused while a firmware file is open)
         scanning = true
         defer { scanning = false }
         let r = await Runner.run("/usr/sbin/diskutil", ["list", "-plist", "external"])
@@ -355,9 +362,91 @@ final class AppState {
 
     private var demoLibrary: URL?
 
+    // MARK: firmware files: an iPod that isn't connected to this Mac (changed on another one)
+    //
+    // File ▸ Open Firmware File… opens a firmware partition read on another Mac (an older macOS, FireWire).
+    // It's copied as ipod.bin into its own folder (Files/<model>-<sha>), shown like a connected iPod of that
+    // model, and Save for Another Mac… builds the new firmware and a folder with write.sh / restore.sh
+    // (scripts/package.py) to put it on the iPod there. Looking for connected iPods pauses meanwhile.
+
+    /// The firmware file that's open (nil: Clickwheel works with connected iPods).
+    var firmwareFile: URL?
+    private var fileLibrary: URL?
+    private struct Detected: Decodable { let ok: Bool; let models: [String]?; let error: String? }
+
+    func openFirmwareFile(_ url: URL) async {
+        guard !working, let repo else { return }
+        let r = await Runner.run(Self.python, ["-I", "-B", "scripts/patch.py", "--detect", "-i", url.path, "--json"], cwd: repo)
+        guard let d = try? JSONDecoder().decode(Detected.self, from: Data(r.stdout.utf8)), d.ok,
+              let key = d.models?.first, let m = IPodModel(rawValue: key), let data = try? Data(contentsOf: url) else {
+            alert = AlertInfo(title: "Clickwheel doesn't know this file",
+                              message: "It isn't the firmware of an iPod model Clickwheel knows, or it's damaged. Help ▸ Back Up an iPod on Another Mac… shows how to read one.")
+            return
+        }
+        let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Clickwheel/Files/\(m.rawValue)-\(sha.prefix(12))")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let bin = folder.appendingPathComponent("ipod.bin")
+            remove(bin)
+            try data.write(to: bin)
+            try "file\n".write(to: bin.appendingPathExtension("how"), atomically: true, encoding: .utf8)
+        } catch {
+            alert = AlertInfo(title: "Couldn't open the file", message: error.localizedDescription)
+            return
+        }
+        firmwareFile = url
+        fileLibrary = folder
+        check = nil; plan = nil; built = nil; flashed = nil
+        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
+        device = Device(disk: "file", partition: "file", partitionSize: m.partitionSize,
+                        volumeName: url.deletingPathExtension().lastPathComponent, mountPoint: nil, sysInfo: [:], forcedModel: m)
+        scannedOnce = true
+        info("opened the firmware file \(url.lastPathComponent): \(m.displayName)")
+        await refreshFiles()
+    }
+
+    func closeFirmwareFile() {
+        guard firmwareFile != nil, !working else { return }
+        firmwareFile = nil
+        fileLibrary = nil
+        device = nil
+        check = nil; plan = nil; built = nil
+        Task { await scan(quiet: false) }
+    }
+
+    /// Builds the new firmware from the open file and writes a folder to put it on the iPod on another Mac.
+    func saveForAnotherMac() async {
+        guard let file = firmwareFile, let model, let c = current, let repo, !working else { return }
+        busy = "Preparing the new software"
+        let target = await build()
+        busy = nil
+        guard let target else { return }
+        defer { remove(target) }
+        let panel = NSSavePanel()
+        panel.title = "Save for Another Mac"
+        panel.message = "A folder with the new firmware, your backup, and the scripts to put it on the iPod."
+        panel.nameFieldStringValue = "\(file.deletingPathExtension().lastPathComponent) for \(model.displayName)"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let out = panel.url else { return }
+        let r = await script("package.py", ["--model", model.rawValue, "--backup", c.path, "--new", target.path, "-o", out.path, "--json"])
+        struct Packaged: Decodable { let ok: Bool; let applied: String?; let error: String? }
+        guard let p = try? JSONDecoder().decode(Packaged.self, from: Data(r.stdout.utf8)), p.ok else {
+            let e = (try? JSONDecoder().decode(Packaged.self, from: Data(r.stdout.utf8)))?.error
+            alert = AlertInfo(title: "Couldn't make the folder", message: e ?? r.combined.split(separator: "\n").last.map(String.init) ?? "")
+            return
+        }
+        ok("made \(out.lastPathComponent): \(p.applied ?? "")")
+        NSWorkspace.shared.activateFileViewerSelecting([out])
+        alert = AlertInfo(title: "Ready for the other Mac",
+                          message: "Copy the folder “\(out.lastPathComponent)” to the Mac the iPod connects to, and follow README.txt in it: find the firmware partition with diskutil list, then run  sudo ./write.sh disk3s2  (your partition). restore.sh puts your backup back.")
+    }
+
     /// This iPod's folder in ~/Library/Application Support/Clickwheel (never the repository).
     var library: URL? {
         if let demoLibrary { return demoLibrary }
+        if let fileLibrary { return fileLibrary }
         guard let d = device, let m = d.model else { return nil }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Clickwheel").appendingPathComponent(d.serial ?? "iPod-\(m.rawValue)")
@@ -659,10 +748,11 @@ final class AppState {
     /// The name a free rename will have after Apply.
     func chosenName(_ p: PatchID) -> String {
         // the name you picked (Option-click), else the one already on the iPod, else the default
-        customNames[p] ?? nameOnIPod(p) ?? "Mixes"
+        customNames[p] ?? nameOnIPod(p) ?? p.defaultName ?? p.originalName
     }
-    static func validName(_ s: String) -> Bool {
-        s.range(of: #"^[A-Za-z0-9 &'!+.\-]{1,8}$"#, options: .regularExpression) != nil
+    /// A name patch.py accepts: 1 to `max` letters, digits, spaces or & ' ! + . -
+    static func validName(_ s: String, max: Int = 8) -> Bool {
+        s.range(of: #"^[A-Za-z0-9 &'!+.\-]{1,"# + "\(max)" + #"}$"#, options: .regularExpression) != nil
     }
     /// Make Mixes or Undo is running.
     var addingMix = false
@@ -1116,7 +1206,7 @@ final class AppState {
 
     var phase: Phase {
         guard scannedOnce else { return .searching }
-        let works = "Clickwheel works with the " + IPodModel.allCases.map(\.displayName).joined(separator: ", ") + "."
+        let works = "Clickwheel works with the " + IPodModel.connectable.map(\.displayName).joined(separator: ", ") + "."
         if macIPodCount + otherIPods.count > 1 {
             return .unsupported("Clickwheel changes one iPod at a time, so it doesn't choose one for you. Eject the others in Finder and leave only the iPod you want to change connected.")
         }

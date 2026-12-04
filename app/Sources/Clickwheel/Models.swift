@@ -2,6 +2,8 @@ import Foundation
 
 /// A supported iPod model. Mirrors MODELS in scripts/patch.py and the scripts in scripts/.
 enum IPodModel: String, CaseIterable, Identifiable, Codable {
+    /// iPod 1st generation (scroll wheel, FireWire only): only as a firmware file, changed on another Mac.
+    case g1 = "1g"
     case g4 = "4g"
     case photo = "photo"
     case g5 = "5g"
@@ -11,11 +13,14 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
     case nano = "nano"
 
     var id: String { rawValue }
+    /// The models Clickwheel finds when they're connected (the 1st generation only as a firmware file).
+    static var connectable: [IPodModel] { allCases.filter { $0 != .g1 } }
     /// Either iPod Video (5G or 5.5G): same firmware, screen and tweaks.
     var isVideo: Bool { self == .g5 || self == .g55 }
 
     var displayName: String {
         switch self {
+        case .g1: return "iPod (1st generation)"
         case .g4: return "iPod 4th generation"
         case .photo: return "iPod photo / color"
         case .g5: return "iPod Video (5th gen)"
@@ -26,6 +31,7 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
 
     var board: String {
         switch self {
+        case .g1: return "iPod"
         case .g4: return "iPod Q21"
         case .photo: return "iPod P98"
         case .g5, .g55: return "iPod Video"
@@ -35,6 +41,7 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
 
     var firmware: String {
         switch self {
+        case .g1: return "1.5"
         case .g4: return "3.1.1"
         case .photo: return "1.2.1 (4.2.1)"
         case .g5, .g55: return "osos 0x735A00"
@@ -45,6 +52,7 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
     var partitionSize: Int { self == .g55 ? 167_772_160 : self == .g5 || self == .nano ? 67_108_864 : 33_554_432 }
     var backupFile: String {
         switch self {
+        case .g1: return "ipod1g_fw_backup.bin"
         case .g4: return "ipod_fw_backup.bin"
         case .photo: return "ipodphoto_fw_backup.bin"
         case .g5: return "ipod5g_fw_backup.bin"
@@ -54,6 +62,7 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
     }
     var patchedFile: String {
         switch self {
+        case .g1: return "ipod1g_fw_patched.bin"
         case .g4: return "ipod_fw_patched.bin"
         case .photo: return "ipodphoto_fw_patched.bin"
         case .g5: return "ipod5g_fw_patched.bin"
@@ -61,7 +70,7 @@ enum IPodModel: String, CaseIterable, Identifiable, Codable {
         case .nano: return "ipodnano_fw_patched.bin"
         }
     }
-    var colorScreen: Bool { self != .g4 }
+    var colorScreen: Bool { self != .g4 && self != .g1 }
     /// Screen height in pixels (to show pictures at their real size on the preview).
     var screenHeight: CGFloat { isVideo ? 240 : self == .photo ? 176 : self == .nano ? 132 : 128 }
     /// Tested on a real device by the project.
@@ -77,7 +86,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, albums, producers, mixes, catalog, logo, dnd, volume
+    case labels, composers, albums, producers, mixes, audiobooks, catalog, title, logo, dnd, volume
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
@@ -86,14 +95,20 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
         case .catalog: return model?.isVideo == true
-        case .albums: return model?.isVideo == true
+        case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
         }
     }
     /// Changes the same bytes as another switch, with another behaviour: turning one on turns the other off.
     var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
     /// A rename with a name the user picks (Option-click asks for it; the default is "Mixes").
-    var freeName: Bool { self == .mixes }
+    var freeName: Bool { self == .mixes || self == .title || self == .audiobooks }
+    /// A free name's original text, its longest name, and the name it gets without one picked (nil: ask).
+    var originalName: String { self == .title ? "iPod" : self == .audiobooks ? "Audiobooks" : "Podcasts" }
+    var nameMax: Int { self == .title ? 7 : self == .audiobooks ? 10 : 8 }
+    var defaultName: String? { self == .mixes ? "Mixes" : self == .audiobooks ? "Mixies" : nil }
+    /// What the free name renames, for the name dialog.
+    var nameWhat: String { self == .title ? "the main menu title" : self == .audiobooks ? "the Audiobooks menu" : "the Podcasts menu" }
     /// Turning it on asks for a picture file (a BMP of `pictureSize`).
     var takesPicture: Bool { self == .dnd }
     /// The preview screen that shows this change.
@@ -114,6 +129,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .producers: return "Composers → Producers"
         case .mixes: return "Podcasts → Mixes"
         case .catalog: return "Label albums by catalog number"
+        case .audiobooks: return "Audiobooks → Mixies"
+        case .title: return "Main menu title"
         case .logo: return "Apple logo upside down"
         case .dnd: return "Own “Do not disconnect” picture"
         case .volume: return "No volume limit"
@@ -128,6 +145,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .producers: return "slider.horizontal.3"
         case .mixes: return "waveform"
         case .catalog: return "number"
+        case .audiobooks: return "book"
+        case .title: return "character.cursor.ibeam"
         case .logo: return "apple.logo"
         case .dnd: return "photo"
         case .volume: return "speaker.wave.3"
@@ -142,6 +161,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .producers: return "Rename Composers to Producers"
         case .mixes: return "Rename Podcasts to Mixes"
         case .catalog: return "List a label's albums by catalog number"
+        case .audiobooks: return "Rename Audiobooks to Mixies"
+        case .title: return "Rename the main menu title"
         case .logo: return "Flip the Apple logo upside down"
         case .dnd: return "Use your own “Do not disconnect” picture"
         case .volume: return "Remove the volume limit"
@@ -155,6 +176,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .producers: return "For people who keep the producer in the Composer field. The Composers menu is called Producers."
         case .mixes: return "The Podcasts menu is called Mixes. Playlists in Music named mix_… become series there: press Make Mixes after syncing."
         case .catalog: return "Under Labels, albums are listed by the catalog number in their name, like Unity [AL040]: the first release first. Albums and Artists stay A–Z."
+        case .title: return "The main menu's title says your own text instead of iPod. Turn it on to choose it (up to 7 characters)."
+        case .audiobooks: return "The Audiobooks menu is called Mixies (or a name you choose)."
         case .logo: return "The Apple logo shown while the iPod starts up is upside down."
         case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
@@ -168,6 +191,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .producers: return "Producers"
         case .mixes: return "Mixes"
         case .catalog: return "Catalog order"
+        case .audiobooks: return "Mixies"
+        case .title: return "Own title"
         case .logo: return "Upside-down logo"
         case .dnd: return "Own Do not disconnect picture"
         case .volume: return "No volume limit"
@@ -180,6 +205,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Picking a label opens its albums: the label's script handler (66 bytes) resets the selections, selects the label and opens the album list. Replaces “Label → Composers”."
         case .producers: return "Renames the English Composers menu to Producers (5 strings, same length)."
         case .mixes: return "Renames the English Podcasts menus to Mixes (4 strings, ended early with NULs; Video Podcasts stays)."
+        case .audiobooks: return "Renames the English Audiobooks menus (4 strings, ended early with NULs; up to 10 characters)."
+        case .title: return "Renames the English main menu title (1 string in the list Main Menu, About, Legal, iPod; up to 7 characters)."
         case .catalog: return "The album list builder uses a sorted list by catalog number (sort number 24, which Clickwheel adds to the music database) when a label is selected: one instruction now calls 8 new ones in the firmware's empty tail."
         case .logo: return "Flips the boot logo, or puts your own BMP there, in the encrypted aupd image (same size); the iPod copies it into its boot ROM at the next start."
         case .dnd: return "Replaces the 100×100 picture (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
@@ -199,6 +226,8 @@ struct Device: Equatable {
     var capacity: Int? = nil    // whole disk, bytes
     /// USB product ID (4617 iPod Video, 4618 iPod nano 1G), to tell same-size partitions apart.
     var usbProduct: Int? = nil
+    /// A firmware file opened in Clickwheel (no iPod): its model, from patch.py --detect.
+    var forcedModel: IPodModel? = nil
 
     var board: String? { sysInfo["BoardHwName"] }
     var modelNumber: String? { sysInfo["ModelNumStr"] }
@@ -216,6 +245,7 @@ struct Device: Equatable {
 
     /// Same rules as scripts/ipod_model.sh.
     var model: IPodModel? {
+        if let forcedModel { return forcedModel }
         switch board {
         case "iPod Q21": return .g4
         case "iPod P98": return .photo
@@ -232,7 +262,7 @@ struct Device: Equatable {
         switch model {
         case .g4: return b.contains("(3.1.1)")
         case .photo: return b.contains("(4.2.1)")
-        case .g5, .g55, .nano: return nil
+        case .g1, .g5, .g55, .nano: return nil
         }
     }
 }

@@ -26,8 +26,9 @@ everything off and press Apply to put Apple's original software back.
 |---|---|
 | **Rename Genres to Labels** | The Genres menu is called **Labels**. For people who use the Genre field for the record label. |
 | **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
-| **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch above. *iPod Video.* |
+| **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch above. *iPod 4th generation, photo / color and Video.* |
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
+| **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
@@ -49,6 +50,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 | iPod photo / iPod color | 1.2.1 | Everything except the catalog order |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
+| iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, through a firmware file (see below) |
 
 The iPod needs:
 
@@ -102,6 +104,20 @@ copies every mix again). Sync, then press Make Mixes, or turn on "Make Mixes aut
 Clickwheel ▸ Settings. Turn off "Automatically sync when this iPod is connected" in Finder, so it
 waits for you. To stop using Mixes, turn it off in Settings with the iPod connected: the mixes go back into their
 playlists, and Apply names the menu Podcasts again.
+
+## An iPod that doesn't connect to this Mac
+
+Some iPods only connect to another Mac: the 1st generation needs FireWire, for example, and Clickwheel
+needs macOS 14. Then you change it in three steps:
+
+1. **Read its firmware on that Mac**: Help ▸ Back Up an iPod on Another Mac… shows the commands (they
+   only read).
+2. **Open the file here** with File ▸ Open Firmware File…. Clickwheel recognises the model, shows the
+   changes for it and the preview, and **Save for Another Mac…** makes a folder with the new firmware,
+   your backup and two scripts.
+3. **On that Mac**, `sudo ./write.sh disk3s2` (your firmware partition) puts it on the iPod: it only
+   writes when the iPod has exactly the firmware you read, writes only what differs, and reads
+   everything back. `restore.sh` puts your backup back.
 
 ## Is it safe?
 

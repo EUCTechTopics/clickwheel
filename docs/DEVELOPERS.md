@@ -29,13 +29,14 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 |---|---|---|
 | `--labels` | *Genres* → *Labels* (English menus) | 5 strings |
 | `--composers` | Picking a label shows Composers instead of Artists | 1 byte |
-| `--albums` | iPod Video: picking a label lists its albums straight away (instead of `--composers`, which changes the same bytes) | 41 bytes |
+| `--albums` | iPod 4G, photo and Video: picking a label lists its albums straight away (instead of `--composers`, which changes the same bytes) | 4G/photo 1 byte, Video 41 bytes |
 | `--producers` | *Composers* → *Producers* (English menus) | 5 strings |
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
 | `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back | 20,000 bytes |
 | `--mixes [NAME]` | iPod 4G, photo and Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
+| `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
 
 The image checksum is recalculated in every case.
@@ -181,7 +182,18 @@ partition. The `osos` image (the main OS) starts at `0x4600`.
 |---|---|---|---|
 | `0x1BF558` | `3B` | `23` | The genre handler calls *open Composers* (`0x823`) instead of *open Artists* (`0x83B`) |
 
-### `--albums`: a label opens its albums (iPod Video)
+### `--albums`: a label opens its albums
+
+**iPod 4G and photo:** one byte, where `--composers` changes it: the label handler's last `NAME`
+becomes the album opener (4G `#268` → `0x82A`, photo `#281` → `0x9D9`), called as their own composer
+handlers call it after selecting a composer. These two filter a list by the *last* selection, so
+the label's albums are listed (their Music ▸ Albums calls the opener without any reset).
+
+**iPod nano:** not offered. Like the Video it filters by every selection and resets them first
+(`library.0xFA()` in its Music ▸ Albums, `#217`); reset, select the label, the title command and the
+opener take 73 bytes, and its label handler (`#244`) has 66.
+
+**iPod Video:**
 
 The label's "item picked" handler (script function #248, see REVERSE_ENGINEERING.md) is rewritten
 in place, at the same length (66 bytes): it fetches the picked index as before, calls
@@ -413,6 +425,35 @@ change. Turn an experiment off and Apply to remove it; with the setting off, App
 `tests/test_experiments.py` checks that experiments are well formed and never overlap a patch.
 
 `exp-lab` (iPod Video) is a harmless test of the route: the English *Extras* menu is called *Lab*.
+
+## Firmware files and other Macs
+
+For an iPod that doesn't connect to this Mac (an older macOS, FireWire), the app works on a **firmware
+file** instead: File ▸ Open Firmware File… runs `patch.py --detect` (size, image directory version,
+osos length and checksum must match exactly one model), copies the file as `ipod.bin` into
+`Application Support/Clickwheel/Files/<model>-<sha>/`, and shows it like a connected iPod of that model
+(looking for connected iPods pauses). The switches are the patches `patch.py` reports for that firmware.
+**Save for Another Mac…** builds the new firmware and runs `scripts/package.py`, which writes a folder:
+
+| File | |
+|---|---|
+| `firmware-backup.bin`, `firmware-new.bin` | the two partition images |
+| `write.sh`, `restore.sh` | bash + `dd`/`shasum`/`diskutil` only (macOS 10.x works): refuse unless the partition is `Apple_MDFW` of the model's size and its sha256 is exactly the image they start from; write only the differing sectors (the model's sector size); read everything back; a second run does nothing |
+| `README.txt` | the steps |
+
+Help ▸ Back Up an iPod on Another Mac… shows the read-only commands for that Mac (`dd` with
+`"$HOME/…"`, since `of=~/…` isn't expanded). `CLICKWHEEL_OPEN_FILE=<file>` opens a file at launch (for
+UI review).
+
+**iPod 1st generation** (`--model 1g`, firmware 1.5): the same partition format with image directory
+version 2, where each image starts right at its directory offset (osos at `0x4400`, not `0x4600`;
+`image_gap()` in `patch.py`), and the osos checksum is the byte sum from there. Its menus are English,
+French and Dutch; `--labels` and `--producers` change the 5 English strings each (device-tested through
+a package, written on macOS 10.15 over FireWire). `--audiobooks [NAME]` renames the 4 English
+"Audiobooks" strings (default Mixies, up to 10 characters; device-tested). Which tracks the
+menu lists doesn't change: the 1G's track reader only reads the first `0x9C` bytes of `mhit` (no media
+kind), and its codec comes from the file extension (`.aa` = Audible has its own type, `.m4b` is plain
+AAC), so the menu most likely lists Audible files only.
 
 ## How it works
 

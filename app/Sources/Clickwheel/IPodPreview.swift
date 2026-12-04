@@ -14,6 +14,9 @@ struct IPodPreview: View {
     var songs: [LibraryReport.Song]?
     /// The iPod Video's Podcasts menu (Mixes): its name and series, when Clickwheel could read them.
     var mixiesName = "Podcasts"
+    /// The main menu's title ("iPod", or your own with the title patch).
+    var rootTitle = "iPod"
+    var audiobooksName = "Audiobooks"
     var mixies: [AppState.MixScan.Series]?
 
     /// Where the user is: the menus from the main menu down (MENU pops, the centre button pushes).
@@ -178,11 +181,11 @@ struct IPodPreview: View {
     }
     /// The Podcasts menu (Mixes, or the name on the iPod) where the iPod has it, right after Songs, on the
     /// iPods Mixes works on. (The other models leave it out, so Genres and Composers fit on one screen.)
-    private var showsMixies: Bool { model != nil && model != .nano }
+    private var showsMixies: Bool { model != nil && model != .nano && model != .g1 }
     private var mixiesRow: Int? { showsMixies ? 4 : nil }
     private var musicItems: [String] {
         ["Playlists", "Artists", "Albums", "Songs"] + (showsMixies ? [mixiesName] : [])
-            + [genre, composer, "Audiobooks"] + (model?.isVideo == true ? ["Search"] : [])
+            + [genre, composer, audiobooksName] + (model?.isVideo == true ? ["Search"] : [])
     }
     /// Genres (Labels): where the autoplay starts in the Music menu.
     private var genreRow: Int { showsMixies ? 5 : 4 }
@@ -190,7 +193,7 @@ struct IPodPreview: View {
     /// What a menu shows; `sel` is where the highlight starts (along the browse path the autoplay shows).
     private func screen(_ n: Node) -> Screen {
         switch n {
-        case .root: return Screen(title: "iPod", items: rootItems, sel: 0)
+        case .root: return Screen(title: rootTitle, items: rootItems, sel: 0)
         case .music: return Screen(title: "Music", items: musicItems, sel: genreRow)
         case .extras:
             return Screen(title: "Extras", items: ["Clock", "Contacts", "Calendar", "Notes", "Games"] + (model?.isVideo == true ? ["Stopwatch", "Screen Lock"] : []), sel: 0)
@@ -270,7 +273,7 @@ struct IPodPreview: View {
     /// Name of a menu in the breadcrumb.
     private func crumb(_ n: Node) -> String {
         switch n {
-        case .root: return "iPod"
+        case .root: return rootTitle
         case .music: return "Music"
         case .extras: return "Extras"
         case .settings: return "Settings"
@@ -567,6 +570,8 @@ struct PreviewColumn: View {
                         picture: state.previewMode.patch.flatMap { state.previewPictures[$0] },
                         music: state.music, songs: state.songs,
                         mixiesName: state.selected.contains(.mixes) ? state.chosenName(.mixes) : "Podcasts",
+                        rootTitle: state.selected.contains(.title) ? state.chosenName(.title) : "iPod",
+                        audiobooksName: state.selected.contains(.audiobooks) ? state.chosenName(.audiobooks) : "Audiobooks",
                         mixies: state.mixesEnabled ? state.mixScan?.series : nil)
                 .help(state.previewMode == .menus
                       ? "Try it: drag around the wheel, click the centre button, press MENU to go back."

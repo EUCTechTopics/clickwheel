@@ -17,7 +17,7 @@ import write_sectors    # noqa: E402
 
 # Patches that need Apple's pictures (checked by sha256) can't be synthesised: tested on real dumps.
 PICTURE_PATCHES = ('logo', 'dnd')
-OSOS_START = {'55g': 0x5000}            # the others: 0x4600
+OSOS_START = {'55g': 0x5000, '1g': 0x4400}   # the others: 0x4600 (the 1G: right at its directory offset)
 
 
 def byte_patches(model):
@@ -48,9 +48,10 @@ def synth(model, applied=()):
     start = OSOS_START.get(model, 0x4600)
     buf = bytearray(m['part_size'])
     buf[0x100:0x104] = b']ih['
-    struct.pack_into('<IHH', buf, 0x104, 0x4000, 0, 3)
+    ver = m.get('dir_version', 3)
+    struct.pack_into('<IHH', buf, 0x104, 0x4000, 0, ver)
     buf[patch.ENTRY + 4:patch.ENTRY + 8] = b'soso'
-    struct.pack_into('<II', buf, patch.ENTRY + 12, start - sec, m['osos_len'])
+    struct.pack_into('<II', buf, patch.ENTRY + 12, start - (0 if ver == 2 else sec), m['osos_len'])
     # patches that replace another first (their bytes overlap it), then the rest, then replacers that are on
     ps = m['patches']
     replacers = [n for n in ps if n not in PICTURE_PATCHES and ps[n].get('replaces')]

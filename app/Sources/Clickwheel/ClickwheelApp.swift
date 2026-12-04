@@ -15,6 +15,12 @@ struct ClickwheelApp: App {
         .windowToolbarStyle(.unified)
         .defaultSize(width: 940, height: 680)
         .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Firmware File…") { openFirmwareFile(state) }
+                    .keyboardShortcut("o")
+                Button("Close Firmware File") { state.closeFirmwareFile() }
+                    .disabled(state.firmwareFile == nil)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Look for iPods Again") { Task { await state.scan(quiet: false) } }
                     .keyboardShortcut("r")
@@ -24,6 +30,7 @@ struct ClickwheelApp: App {
             }
             CommandGroup(replacing: .help) {
                 OpenDetailsButton(title: "If Something Goes Wrong…", shortcut: false)
+                OpenWindowButton(title: "Back Up an iPod on Another Mac…", id: "backup-help")
                 Button("Copy Diagnostics") { state.copyDiagnostics() }
                 Link("Report a Problem…", destination: AppState.issuesURL)
                 Divider()
@@ -35,11 +42,71 @@ struct ClickwheelApp: App {
         Settings {
             MixSettings().environment(state)
         }
+        Window("Back Up an iPod on Another Mac", id: "backup-help") {
+            BackupHelpView()
+        }
+        .windowResizability(.contentSize)
         Window("Clickwheel Details", id: "details") {
             DetailsView()
                 .environment(state)
         }
         .defaultSize(width: 720, height: 680)
+    }
+}
+
+/// File ▸ Open Firmware File…: a firmware partition read on another Mac.
+@MainActor private func openFirmwareFile(_ state: AppState) {
+    let panel = NSOpenPanel()
+    panel.title = "Open Firmware File"
+    panel.message = "The firmware partition of an iPod, read on the Mac it connects to (Help ▸ Back Up an iPod on Another Mac…)."
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    Task { await state.openFirmwareFile(url) }
+}
+
+private struct OpenWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var title: String
+    var id: String
+    var body: some View { Button(title) { openWindow(id: id) } }
+}
+
+/// Help ▸ Back Up an iPod on Another Mac…: the read-only commands for the Mac the iPod connects to.
+private struct BackupHelpView: View {
+    private let find = "diskutil list"
+    private let read = #"sudo dd if=/dev/rdisk3s2 of="$HOME/Desktop/ipod-firmware.bin" bs=1m"#
+    private let check1 = "sudo dd if=/dev/rdisk3s2 bs=1m | shasum -a 256"
+    private let check2 = #"shasum -a 256 "$HOME/Desktop/ipod-firmware.bin""#
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("For an iPod that doesn't connect to this Mac (an older Mac, FireWire): read its firmware there, change it here, put it back there.")
+                .fixedSize(horizontal: false, vertical: true)
+            step(1, "Connect the iPod to that Mac and find its firmware partition (type Apple_MDFW, usually the second one, e.g. disk3s2):", find)
+            step(2, "Read it to a file (only reads; use your partition in place of disk3s2):", read)
+            step(3, "Read it again and compare: both codes must be the same.", check1 + "\n" + check2)
+            Text("4. Copy ipod-firmware.bin to this Mac and open it with File ▸ Open Firmware File…. Choose your changes and click Save for Another Mac…: you get a folder with write.sh and restore.sh to run on that Mac.")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(22)
+        .frame(width: 560)
+    }
+
+    private func step(_ n: Int, _ text: String, _ command: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(n). \(text)").fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top) {
+                Text(command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
+                .controlSize(.small)
+            }
+        }
     }
 }
 

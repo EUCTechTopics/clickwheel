@@ -102,6 +102,10 @@
       <p>On the iPod Video, yes: put the catalog number in the album name in square brackets, like <strong>Unity [AL040]</strong>, and turn on "List a label's albums by catalog number". Under Labels, albums are then listed by that number; Albums and Artists stay A–Z. Finder removes the order when it syncs: press Prepare for Sync before syncing, and Clickwheel adds the order back when you connect the iPod afterwards (or press Add Catalog Order).</p>
     </details>
     <details>
+      <summary>My iPod connects only to another (older) Mac.</summary>
+      <p>Read its firmware on that Mac with the commands under Help ▸ Back Up an iPod on Another Mac… (they only read), open the file here with File ▸ Open Firmware File…, choose your changes and click Save for Another Mac…. You get a folder with the new firmware, your backup and two scripts: on the other Mac, <code>sudo ./write.sh</code> puts the new firmware on the iPod, <code>restore.sh</code> puts your backup back. This is also how the 1st-generation iPod (FireWire) is changed.</p>
+    </details>
+    <details>
       <summary>Does Clickwheel contain Apple's software?</summary>
       <p>No. It works on the copy that's already on your iPod and changes a few bytes of it, in places it checks first.</p>
     </details>
