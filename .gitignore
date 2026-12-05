@@ -3,6 +3,9 @@ firmware/*
 !firmware/.gitkeep
 *.bin
 *.bin.sha256
+# ...except Clickwheel's own compiled code for the Now Playing menu (no Apple bytes; built from
+# scripts/nowplaying/actions.c by tools/build_nowplaying.py)
+!scripts/nowplaying/actions.bin
 
 # local Claude Code settings
 .claude/settings.local.json
