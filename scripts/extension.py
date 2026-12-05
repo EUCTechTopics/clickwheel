@@ -1,0 +1,349 @@
+"""The extension: room for new code and data after Apple's osos on the iPod Video (5G and 5.5G).
+
+Some features (the Now Playing menu) need more room than osos has spare (0x140 bytes). The
+extension makes osos a fixed 256 KiB larger and moves everything after it (rsrc, aupd, the
+hibernation image hibe, and on the 5G about 17 MB of unlisted older data) down by the same amount,
+the layout iPod Enhanced (github.com/sd-zhang/ipod-enhanced, MIT) uses. Its size is fixed, so the
+images move only when the extension is switched on or off; other changes keep writing a few sectors.
+
+Partition layout (offsets in osos, which starts one sector after its directory offset):
+    0 .. Apple's length           Apple's osos, with a few words changed in place (WORDS below)
+    0x736000                      header ('CWEX', version, features, the words changed in place)
+    0x736400 ..                   payload (resource copies, later code), then the 55AA55AA marker
+    .. 0x776000                   zeros (loaded as free memory, like Apple's own padding)
+Then the moved block: from rsrc's directory offset through hibe, plus any data directly after hibe
+up to the first run of zeros as long as the shift (the 5G has ~17 MB of older data there; another
+5.5G had old FAT leftovers further on). The block moves into that run of zeros; anything after it
+is never touched. The header records the block's length.
+
+Everything else in Clickwheel works on strip(partition): the partition exactly as it is without
+the extension. strip() is exact: extend() moves the block only into bytes that are zero.
+Nothing here touches a device; all functions take and return bytes.
+"""
+import hashlib
+import struct
+
+ENTRY = 0x4200                 # image directory: 40-byte entries (as in patch.py)
+EXT_START = 0x736000           # osos offset of the extension (past Apple's length on both models)
+OSOS_LEN = 0x776000            # osos length with the extension (Apple's + 256 KiB, rounded)
+HEADER_SIZE = 0x400
+PAYLOAD = EXT_START + HEADER_SIZE
+MAGIC = b'CWEX'
+VERSION = 1
+MARKER = bytes.fromhex('55aa55aa')
+
+# The iPod Video 1.3 osos (5G 0x735A00 bytes, 5.5G padded to 0x736000; same contents).
+APPLE_LEN = {0x200: 0x735A00, 0x800: 0x736000}       # by sector size
+OLD_MARKER = 0x7358C0          # Apple's end marker (55AA55AA); its logical end is 4 bytes later
+ROOT = 0x331DA0                # resource root: u32 3, u32 payload base (from ROOT), u32 8, 8 x 16-byte tags
+NATIVE_DATA = 0x800000         # the firmware's own data starts at 0x10800000: never reach it
+
+# Every word the extension changes in Apple's osos, with Apple's value (checked before any change).
+#   0xE8           logical end of the image (the marker's end)
+#   0x308, 0xDEC   0x04000000 + the marker's address (startup: start of the memory after the image)
+#   OLD_MARKER     Apple's marker, cleared: the image ends at the new marker
+#   resource root  count and directory offset of each resource type whose directory moves
+RESOURCE_TAGS = {'Menu': 3, 'Str ': 4, 'TCmd': 5, 'View': 7}      # tag: index in the root
+APPLE_WORDS = {
+    0xE8: 0x007358C4, 0x308: 0x047358C0, 0xDEC: 0x047358C0, OLD_MARKER: 0xAA55AA55,
+    # Menu: 40 rows at 0x1388; Str: 991 at 0x1568; TCmd: 1 at 0x43DC; View: 619 at 0x4B50
+    ROOT + 12 + 16 * 3 + 4: 40, ROOT + 12 + 16 * 3 + 12: 0x1388,
+    ROOT + 12 + 16 * 4 + 4: 991, ROOT + 12 + 16 * 4 + 12: 0x1568,
+    ROOT + 12 + 16 * 5 + 4: 1, ROOT + 12 + 16 * 5 + 12: 0x43DC,
+    ROOT + 12 + 16 * 7 + 4: 619, ROOT + 12 + 16 * 7 + 12: 0x4B50,
+}
+
+# Features (bits in the header). exp-layout: no new behaviour, only the new layout and relocated
+# copies of the script table and the Menu, Str and View directories (the iPod then reads them from
+# the extension): the device test of the layout before real features use it.
+FEATURES = {'exp-layout': 1}
+
+
+class ExtensionError(Exception):
+    pass
+
+
+def u32(b, o):
+    return struct.unpack_from('<I', b, o)[0]
+
+
+def sector_of(buf):
+    """2048-byte sectors on the 5.5G's 160 MiB partition, else 512 (as patch.sector)."""
+    return 0x800 if len(buf) == 0xA000000 else 0x200
+
+
+def directory(buf):
+    """[(type, entry offset, devoffset, length)] of the image directory."""
+    out = []
+    for i in range(16):
+        e = ENTRY + 40 * i
+        typ = bytes(buf[e + 4:e + 8][::-1])
+        if not typ.strip(b'\0') or not all(32 < c < 127 for c in typ):
+            break
+        out.append((typ.decode(), e, u32(buf, e + 12), u32(buf, e + 16)))
+    return out
+
+
+def layout(buf):
+    """Where things are: osos start and length, the images after osos, and whether this looks like
+    an iPod Video partition this module can handle (else ExtensionError)."""
+    sec = sector_of(buf)
+    d = directory(buf)
+    if [t for t, *_ in d] != ['osos', 'rsrc', 'aupd', 'hibe']:
+        raise ExtensionError(f'unexpected image directory {[t for t, *_ in d]}')
+    _, _, devoff, length = d[0]
+    start = devoff + sec
+    if length not in (APPLE_LEN[sec], OSOS_LEN):
+        raise ExtensionError(f'unexpected osos length 0x{length:x}')
+    osos_end = start + length
+    rsrc_dev = d[1][2]
+    if rsrc_dev != osos_end:
+        raise ExtensionError('rsrc does not follow osos directly')
+    for (_, _, a, la), (_, _, b, _) in zip(d[1:], d[2:]):
+        if a + sec + la > b:
+            raise ExtensionError('images overlap')
+    return {'sector': sec, 'dir': d, 'start': start, 'length': length, 'apple_len': APPLE_LEN[sec],
+            'osos_end': osos_end, 'extended': length == OSOS_LEN}
+
+
+def osos_sum(buf, start, length):
+    return sum(memoryview(buf)[start:start + length]) & 0xFFFFFFFF
+
+
+def is_extended(buf):
+    try:
+        return layout(buf)['extended']
+    except ExtensionError:
+        return False
+
+
+# ---------------------------------------------------------------------------------------------
+# resources (read-only parsing; the format as in iPod Enhanced's targets/ipod55g/image.py)
+
+def resource_dirs(osos):
+    """{tag: (count, directory offset in osos, [(key, payload offset in osos, size)])}."""
+    if u32(osos, ROOT) != 3 or u32(osos, ROOT + 8) != 8:
+        raise ExtensionError('unexpected resource root')
+    base = ROOT + u32(osos, ROOT + 4)
+    out = {}
+    for i in range(8):
+        tag, count, _, rel = struct.unpack_from('<4sIII', osos, ROOT + 12 + 16 * i)
+        tag = tag[::-1].decode('latin-1')
+        at = ROOT + rel
+        rows = [(k, base + o, s) for k, o, s in struct.iter_unpack('<III', bytes(osos[at:at + 12 * count]))]
+        if len(rows) != count or any(o + s > len(osos) for _, o, s in rows):
+            raise ExtensionError(f'resource directory {tag!r} out of bounds')
+        out[tag] = (count, at, rows)
+    return out
+
+
+def resource(osos, tag, key):
+    rows = [(o, s) for k, o, s in resource_dirs(osos)[tag][2] if k == key]
+    if len(rows) != 1:
+        raise ExtensionError(f'resource {tag!r} 0x{key:x}: {len(rows)} entries')
+    o, s = rows[0]
+    return bytes(osos[o:o + s])
+
+
+# ---------------------------------------------------------------------------------------------
+# building the extension inside osos
+
+def build_osos(base_osos, features, block_len=0):
+    """Apple's osos (Apple's length, with any in-place patches) -> the extended osos (OSOS_LEN)
+    for these feature names, and the list of (offset, Apple's word, new word) changed in place."""
+    apple_len = len(base_osos)
+    if apple_len not in APPLE_LEN.values():
+        raise ExtensionError(f'osos is 0x{apple_len:x} bytes')
+    for o, v in APPLE_WORDS.items():
+        if u32(base_osos, o) != v:
+            raise ExtensionError(f'osos word at 0x{o:x} is 0x{u32(base_osos, o):08x}, expected 0x{v:08x}')
+    # (Apple's padding after OLD_MARKER may hold the catalog order's code: it stays where it is,
+    # now inside the image instead of after its end.)
+    unknown = set(features) - set(FEATURES)
+    if unknown or not features:
+        raise ExtensionError(f'unknown or no features: {sorted(unknown)}')
+    osos = bytearray(base_osos) + bytes(OSOS_LEN - apple_len)
+    osos[apple_len:EXT_START] = bytes(EXT_START - apple_len)
+    payload = bytearray()
+
+    def put(data):                      # -> its osos offset; 4-byte aligned
+        payload.extend(bytes(-len(payload) % 4))
+        at = PAYLOAD + len(payload)
+        payload.extend(data)
+        return at
+
+    words = {}                          # osos offset -> new word
+    dirs = resource_dirs(base_osos)
+    base = ROOT + u32(base_osos, ROOT + 4)
+    # exp-layout (and every later feature): the script table and the Menu, Str and View directories
+    # are read from copies in the extension. Unchanged rows keep their order and their payloads.
+    tcmd = resource(base_osos, 'TCmd', 0x2380)
+    tcmd_at = put(tcmd)
+    for tag in RESOURCE_TAGS:
+        count, _, rows = dirs[tag]
+        rows = [(k, (tcmd_at if (tag, k) == ('TCmd', 0x2380) else o) - base, s) for k, o, s in rows]
+        at = put(b''.join(struct.pack('<III', *r) for r in rows))
+        h = ROOT + 12 + 16 * RESOURCE_TAGS[tag]
+        words[h + 4] = len(rows)
+        words[h + 12] = at - ROOT
+    marker = put(MARKER)
+    end = marker + 4
+    if not PAYLOAD < end <= OSOS_LEN or end >= NATIVE_DATA:
+        raise ExtensionError('extension too large')
+    osos[PAYLOAD:PAYLOAD + len(payload)] = payload
+    words[0xE8] = end
+    words[0x308] = words[0xDEC] = 0x04000000 + marker
+    words[OLD_MARKER] = 0
+    changed = []
+    for o in sorted(words):
+        changed.append((o, u32(base_osos, o), words[o]))
+        struct.pack_into('<I', osos, o, words[o])
+    bits = 0
+    for f in features:
+        bits |= FEATURES[f]
+    head = struct.pack('<4sHHIIIII', MAGIC, VERSION, HEADER_SIZE, bits, apple_len, end, block_len, len(changed))
+    head += b''.join(struct.pack('<III', *c) for c in changed)
+    if len(head) + 32 > HEADER_SIZE:
+        raise ExtensionError('header too large')
+    head += hashlib.sha256(bytes(osos[PAYLOAD:end])).digest()   # the payload, for read()
+    osos[EXT_START:EXT_START + len(head)] = head
+    return bytes(osos), changed
+
+
+def read_header(osos):
+    """The header of an extended osos: {'features': set, 'end', 'words': [(off, apple, new)]}."""
+    magic, ver, hsize, bits, apple_len, end, block_len, n = struct.unpack_from('<4sHHIIIII', osos, EXT_START)
+    if magic != MAGIC or hsize != HEADER_SIZE:
+        raise ExtensionError('no Clickwheel extension header')
+    if ver != VERSION:
+        raise ExtensionError(f'extension format {ver} (this Clickwheel knows {VERSION})')
+    if apple_len not in APPLE_LEN.values() or not PAYLOAD < end <= OSOS_LEN or n > 64:
+        raise ExtensionError('damaged extension header')
+    p = EXT_START + 28
+    words = [struct.unpack_from('<III', osos, p + 12 * i) for i in range(n)]
+    digest = bytes(osos[p + 12 * n:p + 12 * n + 32])
+    if hashlib.sha256(bytes(osos[PAYLOAD:end])).digest() != digest:
+        raise ExtensionError('extension payload damaged (checksum)')
+    for o, apple, new in words:
+        if APPLE_WORDS.get(o) != apple:
+            raise ExtensionError(f'extension header: word 0x{o:x} is not one it may change')
+        if u32(osos, o) != new:
+            raise ExtensionError(f'osos word at 0x{o:x} was changed after the extension was built')
+    feats = {f for f, b in FEATURES.items() if bits & b}
+    if bits & ~sum(FEATURES.values()):
+        raise ExtensionError('extension has features this Clickwheel does not know')
+    return {'features': feats, 'apple_len': apple_len, 'end': end, 'block_len': block_len, 'words': words}
+
+
+# ---------------------------------------------------------------------------------------------
+# the partition
+
+def block_end(buf, lay, shift):
+    """End of the data that moves (partition without the extension): the end of hibe, or further
+    if data follows it directly: the first sector boundary after hibe followed by `shift` zero bytes.
+    None if there is no such place."""
+    sec = lay['sector']
+    t, e, devoff, length = lay['dir'][-1]
+    p = -(-(devoff + sec + length) // sec) * sec
+    while p + shift <= len(buf):
+        window = bytes(buf[p:p + shift])
+        last = len(window.rstrip(b'\0'))
+        if not last:
+            return p
+        p = -(-(p + last) // sec) * sec
+    return None
+
+
+def extend(base, features):
+    """Partition without the extension -> partition with it (a new bytes object)."""
+    lay = layout(base)
+    if lay['extended']:
+        raise ExtensionError('this partition already has an extension')
+    start, apple_len, sec = lay['start'], lay['length'], lay['sector']
+    if apple_len != lay['apple_len']:
+        raise ExtensionError('unexpected osos length')
+    if osos_sum(base, start, apple_len) != u32(base, ENTRY + 28):
+        raise ExtensionError('osos checksum invalid')
+    shift = OSOS_LEN - apple_len
+    old_end = lay['osos_end']
+    bend = block_end(base, lay, shift)
+    if bend is None:
+        raise ExtensionError('no free space after the images to move them into')
+    osos, _ = build_osos(bytes(base[start:start + apple_len]), features, bend - old_end)
+    out = bytearray(base)
+    out[old_end + shift:bend + shift] = base[old_end:bend]
+    out[start:start + OSOS_LEN] = osos
+    for t, e, devoff, length in lay['dir']:
+        if t == 'osos':
+            struct.pack_into('<I', out, e + 16, OSOS_LEN)
+            struct.pack_into('<I', out, e + 28, osos_sum(out, start, OSOS_LEN))
+        else:
+            struct.pack_into('<I', out, e + 12, devoff + shift)
+    return bytes(out)
+
+
+def strip(buf):
+    """Partition with the extension -> the same partition without it (exact; a new bytes object).
+    A partition without an extension is returned unchanged."""
+    lay = layout(buf)
+    if not lay['extended']:
+        return bytes(buf)
+    start, sec = lay['start'], lay['sector']
+    if osos_sum(buf, start, OSOS_LEN) != u32(buf, ENTRY + 28):
+        raise ExtensionError('osos checksum invalid')
+    osos = bytes(buf[start:start + OSOS_LEN])
+    h = read_header(osos)
+    apple_len = h['apple_len']
+    if apple_len != lay['apple_len']:
+        raise ExtensionError('extension header does not match this model')
+    shift = OSOS_LEN - apple_len
+    new_end = lay['osos_end']
+    old_end = new_end - shift
+    blen = h['block_len']
+    t, e, devoff, length = lay['dir'][-1]
+    if blen % sec or old_end + blen < devoff + sec + length - shift or new_end + blen > len(buf):
+        raise ExtensionError('damaged extension header (moved block)')
+    bend = new_end + blen               # in the extended layout
+    out = bytearray(buf)
+    base_osos = bytearray(osos[:apple_len])
+    for o, apple, new in h['words']:
+        struct.pack_into('<I', base_osos, o, apple)
+    out[start:start + apple_len] = base_osos
+    out[old_end:bend - shift] = buf[new_end:bend]
+    out[bend - shift:bend] = bytes(shift)
+    for t, e, devoff, length in lay['dir']:
+        if t == 'osos':
+            struct.pack_into('<I', out, e + 16, apple_len)
+            struct.pack_into('<I', out, e + 28, osos_sum(out, start, apple_len))
+        else:
+            struct.pack_into('<I', out, e + 12, devoff - shift)
+    return bytes(out)
+
+
+def features(buf):
+    """The feature names of an extended partition (empty set: no extension)."""
+    lay = layout(buf)
+    if not lay['extended']:
+        return set()
+    return read_header(bytes(buf[lay['start']:lay['start'] + OSOS_LEN]))['features']
+
+
+def verify(buf):
+    """An extended partition must be exactly what extend() makes of its strip(): returns the
+    features, or raises ExtensionError (e.g. someone changed bytes inside the extension)."""
+    f = features(buf)
+    if f and extend(strip(buf), f) != bytes(buf):
+        raise ExtensionError('the extension is not what Clickwheel would build for this firmware')
+    return f
+
+
+def moved_block(buf):
+    """(partition offset, length, shift) of the block that moves with the extension, in this layout
+    (length None when an extension could not be added here)."""
+    lay = layout(buf)
+    shift = OSOS_LEN - lay['apple_len']
+    if lay['extended']:
+        h = read_header(bytes(buf[lay['start']:lay['start'] + OSOS_LEN]))
+        return lay['osos_end'], h['block_len'], shift
+    bend = block_end(buf, lay, shift)
+    return lay['osos_end'], None if bend is None else bend - lay['osos_end'], shift

@@ -44,6 +44,9 @@ expected original bytes (or already the patched bytes). Otherwise the script sto
 """
 import argparse, hashlib, json, os, re, struct, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (the app runs python -I)
+import extension                # noqa: E402  (the iPod Video's extension: scripts/extension.py)
+
 ENTRY = 0x4200                  # first image-directory entry (format v3: dir_off 0x4000 + 0x200)
 CHK_OFF = ENTRY + 28            # osos checksum field (partition offset 0x421C)
 
@@ -113,6 +116,9 @@ MODELS = {
         'input': 'ipod5g_fw_backup.bin',
         'aupd_flashed': 0x4258,         # aupd is the third directory entry (see the photo's note)
         'output': 'ipod5g_fw_patched.bin',
+        # Can hold the extension (scripts/extension.py): osos 256 KiB longer, the images after it moved
+        # down. Everything else in this file works on extension.strip() of the input.
+        'extension': True,
         'patches': {
             'title': {
                 # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
@@ -716,12 +722,18 @@ def detect(buf):
         try:
             if len(buf) != m['part_size'] or buf[0x100:0x104] != b']ih[':
                 continue
-            dir_off, _, ver = struct.unpack_from('<IHH', buf, 0x104)
-            if (dir_off, ver) != (0x4000, m.get('dir_version', 3)) or buf[ENTRY + 4:ENTRY + 8] != b'soso':
+            b = buf
+            if m.get('extension') and extension.is_extended(buf):      # judged without the extension
+                try:
+                    b = extension.strip(buf)
+                except extension.ExtensionError:
+                    continue
+            dir_off, _, ver = struct.unpack_from('<IHH', b, 0x104)
+            if (dir_off, ver) != (0x4000, m.get('dir_version', 3)) or b[ENTRY + 4:ENTRY + 8] != b'soso':
                 continue
-            devoff, length = struct.unpack_from('<II', buf, ENTRY + 12)
-            start = devoff + image_gap(buf)
-            if length == m['osos_len'] and struct.unpack_from('<I', buf, CHK_OFF)[0] == sum(buf[start:start + length]) & 0xFFFFFFFF:
+            devoff, length = struct.unpack_from('<II', b, ENTRY + 12)
+            start = devoff + image_gap(b)
+            if length == m['osos_len'] and struct.unpack_from('<I', b, CHK_OFF)[0] == sum(b[start:start + length]) & 0xFFFFFFFF:
                 out.append(k)
         except struct.error:
             continue
@@ -925,18 +937,41 @@ def main():
 
     if not os.path.exists(a.input):
         fail(f'{a.input} not found (make the backup first)')
-    orig = open(a.input, 'rb').read()
+    with open(a.input, 'rb') as f:
+        orig_full = f.read()
+    # The iPod Video's extension (scripts/extension.py): everything below works on the partition as it
+    # is without it; the extension is built again at the end from the result.
+    ext_have = set()
+    orig = orig_full
+    if m.get('extension') and len(orig_full) == m['part_size'] and extension.is_extended(orig_full):
+        try:
+            ext_have = extension.verify(orig_full)
+            orig = extension.strip(orig_full)
+        except extension.ExtensionError as e:
+            fail(f'the Clickwheel extension on this firmware: {e}')
     start, length, chk = osos_info(orig, m)
     patches = {n: dict(p, edits=[]) if 'picture' in p or 'cipher' in p else p for n, p in patches.items()}
     # Experiments (development only) are patches too, so builds check and verify them the same way; one that
     # doesn't match this firmware is left out, so it can never make an iPod "not patchable".
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (the app runs python -I)
     from experiments import EXPERIMENTS
     experimental = {}
     for n, p in EXPERIMENTS.get(model, {}).items():
         p = dict(p, experimental=True)
         if state(orig, p) != 'mismatch':
             experimental[n] = p
+    # Extension features are switches without byte edits of their own: their state is the extension's.
+    ext_names = set()
+    if m.get('extension'):
+        try:
+            extension.build_osos(bytes(orig[start:start + length]), {'exp-layout'})
+            ext_ok = True
+        except extension.ExtensionError:
+            ext_ok = False              # e.g. another firmware build: then no extension features
+        if ext_ok or ext_have:
+            experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos 256 KiB longer, images moved; '
+                                                  'scripts and menus read from copies), no visible change',
+                                          'experimental': True, 'extension': True, 'edits': [], 'context': []}
+            ext_names = {'exp-layout'}
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')
@@ -951,7 +986,7 @@ def main():
     if a.find:
         find(orig, start, length, a.find)
         return
-    sha_in = hashlib.sha256(orig).hexdigest()
+    sha_in = hashlib.sha256(orig_full).hexdigest()
     stock = m.get('stock_osos_sha256')
     osos_stock = (hashlib.sha256(orig[start:start + length]).hexdigest() == stock) if stock else None
     say(f'model : {m["name"]}')
@@ -963,12 +998,18 @@ def main():
     flag = m.get('aupd_flashed')
     if flag:
         say(f'aupd  : {"in the boot ROM (flag 1)" if orig[flag] == 1 else "waiting to be flashed at the next start (flag 0)"}')
+    if ext_have:
+        say(f'extension: {", ".join(sorted(ext_have))} (osos 0x{extension.OSOS_LEN:x} bytes on the iPod; '
+            f'everything here is judged without it)')
     states = all_states(orig, patches)
+    for n in ext_names:
+        states[n] = 'applied' if n in ext_have else 'original'
     for n, s in states.items():
         say(f'patch {n:10s}: {s}')
     report = {'ok': True, 'model': model, 'name': m['name'], 'input': a.input, 'sha256': sha_in,
               'osos': {'offset': start, 'length': length, 'checksum': chk, 'stock': osos_stock},
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
+              'extension': sorted(ext_have), 'images_on_ipod': images(orig_full),
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
@@ -1148,12 +1189,28 @@ def main():
         fail('verification failed: unexpected bytes changed')
     if osos_info(bytes(buf), m)[2] != new_chk:
         fail('verification failed: checksum')
+    # The extension, built again from the result (so its copies follow the byte patches), then checked:
+    # without it the output must be exactly the result above, and it must be what extend() makes.
+    ext_final = (ext_have - set(removed)) | (set(wanted) & ext_names)
+    out = bytes(buf)
+    if ext_final:
+        try:
+            out = extension.extend(out, ext_final)
+            if extension.strip(out) != bytes(buf) or extension.verify(out) != ext_final:
+                fail('verification failed: the extension does not strip back to the result')
+        except extension.ExtensionError as e:
+            fail(f'could not build the extension: {e}')
+        if detect(out) != detect(bytes(buf)):
+            fail('verification failed: the result with the extension is not recognised as this model')
     result = all_states(bytes(buf), patches)
+    for n in ext_names:
+        result[n] = 'applied' if n in ext_final else 'original'
     expect = {n: ('custom' if n == 'logo' and a.logo_image else 'applied') if n in wanted
               else 'original' if n in removed else states[n] for n in patches}
     if result != expect:
         fail(f'verification failed: patch states after the build are {result}, expected {expect}')
     result_stock = (hashlib.sha256(buf[start:start + length]).hexdigest() == stock) if stock else None
+    layout_change = bool(ext_final) != bool(ext_have)
 
     previews = {}
     if a.preview:                       # what the iPod will show: the decrypted pictures of the result
@@ -1163,11 +1220,21 @@ def main():
             if r:
                 previews[n] = os.path.join(a.preview, f'{n}.bmp')
                 write_bmp(previews[n], *r)
-    sha = hashlib.sha256(buf).hexdigest()
+    sha = hashlib.sha256(out).hexdigest()
+    # What will be written to the iPod: the 512-byte blocks in which the input and the output differ.
+    # A layout change (extension switched on or off) moves the images after osos: only counted then.
+    written = [o for o in range(0, len(out), 512) if orig_full[o:o + 512] != out[o:o + 512]] \
+        if not layout_change else []
+    if layout_change:
+        nblocks = sum(1 for o in range(0, len(out), 1 << 16) if orig_full[o:o + (1 << 16)] != out[o:o + (1 << 16)])
+        say(f'layout: the extension is switched {"on" if ext_final else "off"}: the images after osos move '
+            f'(about {nblocks * 64 // 1024} MiB to write)')
+    report.update({'extension_result': sorted(ext_final), 'layout_change': layout_change,
+                   'stored_checksum': struct.unpack_from('<I', out, CHK_OFF)[0]})
     report.update({'previews': previews,'aupd_reflash': bool(flag) and buf[flag:flag + 4] == b'\0\0\0\0' and orig[flag:flag + 4] != b'\0\0\0\0',
                    'applied': wanted, 'removed': removed, 'exact': a.exact, 'result_states': result,
                    'result_stock': result_stock, 'new_checksum': new_chk, 'plan': a.plan, 'output': None if a.plan else a.output,
-                   'output_sha256': sha, 'sectors': sorted({i // 512 * 512 for i in diff}),
+                   'output_sha256': sha, 'sectors': written,
                    'changes': [{'offset': i, 'old': orig[i], 'new': buf[i]} for i in diff]})
     if not a.plan:
         for path, data in save_originals:       # before a custom picture replaces Apple's for the first time
@@ -1177,7 +1244,7 @@ def main():
                     f.write(data)
                 os.replace(path + '.tmp', path)
         with open(a.output, 'wb') as f:
-            f.write(buf)
+            f.write(out)
         os.chmod(a.output, 0o444)
         with open(a.output + '.sha256', 'w') as f:
             f.write(f'{sha}  {os.path.basename(a.output)}\n')

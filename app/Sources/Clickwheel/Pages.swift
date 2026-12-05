@@ -540,7 +540,9 @@ struct ActionBar: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(Theme.phosphor)
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.selected.isEmpty ? "Done. Your iPod has Apple's original software again." : "Done. Your changes are on the iPod.").font(.headline)
-                Text("Eject it to finish. It then restarts by itself.")
+                Text(state.lastWriteMovedLayout
+                     ? "Eject it, then restart it once: hold Menu + Select until the Apple logo appears."
+                     : "Eject it to finish. It then restarts by itself.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
@@ -645,7 +647,7 @@ struct RecoveryTips: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("**Undo:** switch everything off and press Apply. That puts Apple's original software back.", systemImage: "arrow.uturn.backward")
-            Label("**An install didn't finish** (for example, the cable came out): connect the iPod again and press Apply; Clickwheel completes it.", systemImage: "arrow.clockwise")
+            Label("**An install didn't finish** (for example, the cable came out): connect the iPod again and press Apply; Clickwheel completes it. After a bigger change (one that makes room on the iPod) it may not start until then: use disk mode, below.", systemImage: "arrow.clockwise")
             Label("**The iPod doesn't start:** hold **Menu + Select** until the Apple logo appears (that restarts it). Then immediately hold **Select + Play** until “Do not disconnect” or “Disk Mode” appears. Connect it to the Mac and switch everything off, then press Apply.", systemImage: "power")
             Label("**Last resort:** restore the iPod in Finder. That reinstalls Apple's software but **erases the music** on it.", systemImage: "exclamationmark.triangle")
         }

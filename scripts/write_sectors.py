@@ -8,6 +8,10 @@ Safety:
 - before writing, the device's region [0, LIMIT) must equal FROM, except that differing sectors may
   already hold TO (e.g. after an interrupted run). Anything else aborts without writing;
 - afterwards the whole region [0, LIMIT) is read back and must equal TO.
+
+A layout change (the iPod Video's extension switched on or off, see extension.py) moves the images
+after osos: write_fd.py then checks the two images itself and passes a limit past the moved data,
+no sector cap, and the image directory's sector to write last.
 """
 import os, sys
 
@@ -26,9 +30,11 @@ def read_region(fd, limit):
         pos += n
     return bytes(out)
 
-def apply(fd, a, b, limit, src_name, dst_name, sec=512):
+def apply(fd, a, b, limit, src_name, dst_name, sec=512, cap=160, last=()):
     """Change the device behind the open descriptor fd from image bytes a to image bytes b
-    (see the module docstring for the checks). Exits with an ABORT/MISMATCH message on failure."""
+    (see the module docstring for the checks). Exits with an ABORT/MISMATCH message on failure.
+    cap: the most sectors that may differ (None: no cap, for a checked layout change); last: sectors
+    written after all others (the image directory, so it never points at data not yet written)."""
     SEC = sec
     if SEC not in (512, 2048) or len(a) != len(b) or limit % SEC or limit > len(a):
         sys.exit('ABORT: images differ in size or bad limit')
@@ -37,8 +43,8 @@ def apply(fd, a, b, limit, src_name, dst_name, sec=512):
         sys.exit('ABORT: the two images are identical; nothing to write')
     if any(s >= limit for s in diff):
         sys.exit(f'ABORT: images differ beyond 0x{limit:x}; refusing')
-    if len(diff) > 160:      # menu patches: a few; boot logo: 20-31; a custom picture: 40
-        sys.exit(f'ABORT: {len(diff)} sectors differ; expected at most 160')
+    if cap is not None and len(diff) > cap:   # menu patches: a few; boot logo: 20-31; a custom picture: 40
+        sys.exit(f'ABORT: {len(diff)} sectors differ; expected at most {cap}')
 
     cur = read_region(fd, limit)
     dset = set(diff)
@@ -50,12 +56,32 @@ def apply(fd, a, b, limit, src_name, dst_name, sec=512):
         elif c != a[s:s + SEC]:
             sys.exit(f'ABORT: device differs from {src_name} at 0x{s:x}; nothing written')
     todo = [s for s in diff if cur[s:s + SEC] != b[s:s + SEC]]
+    late = [s for s in todo if s in set(last)]
+    todo = [s for s in todo if s not in set(last)] + late
     print(f'{len(diff)} sector(s) differ between the images; {len(todo)} to write:', flush=True)
-    for s in diff:
-        print(f'  0x{s:07x}' + ('' if s in todo else '  (already done)'), flush=True)
-    for s in todo:
-        if os.pwrite(fd, b[s:s + SEC], s) != SEC:
-            sys.exit(f'WRITE FAILED at 0x{s:x} - do not unplug; press Apply again')
+    if len(diff) <= 200:
+        for s in diff:
+            print(f'  0x{s:07x}' + ('' if s in todo else '  (already done)'), flush=True)
+    else:
+        print(f'  from 0x{diff[0]:07x} to 0x{diff[-1] + SEC - 1:07x}', flush=True)
+    # Adjacent sectors go in one write of up to CHUNK bytes; the 'last' sectors after an fsync.
+    runs = []
+    for group in (todo[:len(todo) - len(late)], late):
+        for s in group:
+            if runs and runs[-1][1] == s and runs[-1][1] - runs[-1][0] < CHUNK and group is not late:
+                runs[-1][1] = s + SEC
+            else:
+                runs.append([s, s + SEC])
+    first_late = late[0] if late else None
+    done, step = 0, max(SEC, len(todo) * SEC // 100)
+    for lo, hi in runs:
+        if lo == first_late:
+            os.fsync(fd)                # everything else is on the disk before the directory changes
+        if os.pwrite(fd, b[lo:hi], lo) != hi - lo:
+            sys.exit(f'WRITE FAILED at 0x{lo:x} - do not unplug; press Apply again')
+        if len(todo) > 200 and (done + hi - lo) // step != done // step:
+            print(f'writing: {(done + hi - lo) // SEC}/{len(todo)}', flush=True)
+        done += hi - lo
     os.fsync(fd)
     back = read_region(fd, limit)
     if back != b[:limit]:

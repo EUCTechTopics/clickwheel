@@ -16,3 +16,6 @@ app/build/
 
 # downloaded/merged standalone Python (app/bundle_python.sh)
 app/.cache/
+
+# dev-only toolchain for the extension (tools/build_extension.py, tests/native)
+.venv-dev/

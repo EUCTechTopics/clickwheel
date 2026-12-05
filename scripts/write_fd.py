@@ -16,6 +16,11 @@ iPod must hold FROM (sectors that already hold TO are fine, e.g. after an interr
 afterwards everything up to the end of the last changed image is read back and must equal TO.
 To undo, write the other way round. Both images must match their .sha256 and the partition size.
 Ends with "OK: firmware partition now matches".
+
+The iPod Video's extension (extension.py) is the one exception to "osos or aupd only": switching it
+on or off moves the images after osos. That is accepted only when both images check out as each
+other's extension or strip() (so nothing else changes along), every other difference keeps to the
+usual osos/aupd rule, and the image directory's sector is written last.
 """
 import hashlib
 import importlib.util
@@ -36,6 +41,7 @@ def _load(name):
 
 fd_common = _load("backup_fd")       # partition, model and handle checks
 write_sectors = _load("write_sectors")
+extension = _load("extension")
 die = fd_common.die
 
 ENTRY = 0x4200                       # first image-directory entry (osos), as in patch.py
@@ -98,6 +104,33 @@ def write_limit(a, b, name):
     return limit
 
 
+def plan(model, a, b, frm_name, to_name):
+    """(limit, sector cap, sectors to write last) for changing image a into image b, or ABORT."""
+    ea, eb = extension.is_extended(a), extension.is_extended(b)
+    if not (ea or eb):
+        if osos_end(a, frm_name) != osos_end(b, to_name):
+            die("ABORT: the two images have a different osos layout; wrong model?")
+        return write_limit(a, b, to_name), 160, ()
+    if model not in ("5g", "55g"):
+        die("ABORT: an extension on a model that can't have one")
+    try:
+        extension.verify(a)
+        extension.verify(b)
+        sa, sb = extension.strip(a), extension.strip(b)
+    except extension.ExtensionError as e:
+        die(f"ABORT: {e}")
+    write_limit(sa, sb, to_name)        # without the extension: only osos/aupd may differ, as always
+    if ea and eb:                       # same layout: osos (now with the extension) or aupd only
+        area = (extension.OSOS_LEN - extension.EXT_START) // SEC
+        return write_limit(a, b, to_name), 160 + area, ()
+    # Layout change: everything up to the end of the moved data, the directory's sector last.
+    off, length, shift = extension.moved_block(b if eb else a)
+    limit = off + length
+    print(f"layout change: the extension is switched {'on' if eb else 'off'}; the images after osos move "
+          f"(up to 0x{limit:x})", flush=True)
+    return limit, None, (ENTRY // SEC * SEC,)
+
+
 def prepare(model, part):
     disk = fd_common.check_partition(model, part)
     fd_common.check_model(model, part)
@@ -113,13 +146,11 @@ def write(model, part, to, frm):
     to, frm = os.path.abspath(to), os.path.abspath(frm)
     b = load_image(to, size)
     a = load_image(frm, size)
-    if osos_end(a, os.path.basename(frm)) != osos_end(b, os.path.basename(to)):
-        die("ABORT: the two images have a different osos layout; wrong model?")
-    limit = write_limit(a, b, os.path.basename(to))
+    limit, cap, last = plan(model, a, b, os.path.basename(frm), os.path.basename(to))
     fd_common.check_partition(model, part)
     fd_common.check_handle(part, writable=True)
     print(f"Changing /dev/r{part} from {os.path.basename(frm)} to {os.path.basename(to)}", flush=True)
-    write_sectors.apply(0, a, b, limit, os.path.basename(frm), os.path.basename(to), SEC)
+    write_sectors.apply(0, a, b, limit, os.path.basename(frm), os.path.basename(to), SEC, cap, last)
     print(f"OK: firmware partition now matches {os.path.basename(to)} (up to 0x{limit:x}; rest untouched)", flush=True)
 
 

@@ -128,6 +128,9 @@ def main():
             fail(f'the {what} is not a valid {m["name"]} firmware partition (checksum, layout)')
     if backup == new:
         fail('the new firmware is the same as the backup: nothing to change')
+    if patch.extension.is_extended(backup) != patch.extension.is_extended(new):
+        # (moving the images needs write_fd.py's checks and order: only with the iPod connected)
+        fail('switching the extension on or off is only possible with the iPod connected to Clickwheel')
     if os.path.exists(a.output):
         fail(f'{a.output} exists already')
     states = patch.all_states(new, patch.MODELS[a.model]['patches'])

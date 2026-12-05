@@ -879,6 +879,10 @@ final class AppState {
     private var pacing = false
     private var paceVerify = false
     private var paceDone = false
+    /// A big write (the extension switched on or off moves the images after osos): its real progress
+    /// (write_sectors' "writing: k/n" lines) and whether the last write was one.
+    private var writeFraction: Double = 0
+    var lastWriteMovedLayout = false
 
     /// Keeps the Mac from idle-sleeping while Clickwheel reads or writes the iPod.
     private var awake: NSObjectProtocol?
@@ -996,8 +1000,13 @@ final class AppState {
                     self.progress = readsTwice ? (second ? 0.5 : 0) + n / total / 2 : n / total
                 } else if line.hasPrefix("Reading the iPod a second time") {
                     self.busy = "Comparing with a second read"
+                } else if line.hasPrefix("layout change") {
+                    self.lastWriteMovedLayout = true
                 } else if line.contains("to write:") {
-                    self.busy = "Writing to your iPod"
+                    self.busy = self.lastWriteMovedLayout ? "Making room and writing (about a minute)" : "Writing to your iPod"
+                } else if line.hasPrefix("writing: "), self.pacing {
+                    let p = line.dropFirst(9).split(separator: "/").compactMap { Double($0) }
+                    if p.count == 2, p[1] > 0 { self.writeFraction = p[0] / p[1] }
                 } else if line.hasPrefix("readback") {
                     if self.pacing { self.paceVerify = true }
                     self.busy = "Reading it back to check"
@@ -1118,7 +1127,7 @@ final class AppState {
     /// takes one second is still visible. A slower write is waited for (the bar holds just short of
     /// full); a failure stops the pacing at once.
     private func paced(_ first: Stage, _ write: @escaping @MainActor () async -> Void) async {
-        pacing = true; paceVerify = false; paceDone = false
+        pacing = true; paceVerify = false; paceDone = false; writeFraction = 0; lastWriteMovedLayout = false
         defer { pacing = false }
         stage = first
         progress = 0
@@ -1130,7 +1139,7 @@ final class AppState {
             let t = Date().timeIntervalSince(t0)
             let writeDone = paceDone || paceVerify
             if t >= 3 && writeDone { break }
-            progress = min(writeDone ? 1 : 0.95, t / 3)
+            progress = min(writeDone ? 1 : 0.95, max(t / 3 * (writeFraction > 0 ? 0.05 : 1), writeFraction * 0.95))
             try? await Task.sleep(for: .milliseconds(40))
         }
         progress = 1

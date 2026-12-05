@@ -8,9 +8,11 @@ is only read; all builds go to a temporary folder. For each distinct dump:
 - the same for an own boot logo, the mirrored logo and an own "Do not disconnect" picture.
 Run just these: python3 -m unittest discover -s tests -p 'test_real*'
 """
-import glob, hashlib, json, os, shutil, subprocess, sys, tempfile, unittest
+import contextlib, glob, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 
-from helpers import ROOT, SCRIPTS, bmp, patch, read
+from helpers import ROOT, SCRIPTS, bmp, patch, read, write_sectors
+import extension
+import write_fd
 
 PATCH = os.path.join(SCRIPTS, 'patch.py')
 APP = os.path.expanduser('~/Library/Application Support/Clickwheel')
@@ -117,6 +119,99 @@ class RealBackups(unittest.TestCase):
                 dnd = go('dnd.bin', stock, '--exact', '--dnd', pic)
                 self.assertEqual(build('--model', model, '-i', dnd, '--check')['patches']['dnd']['state'], 'applied')
                 same(go('dnd-off.bin', dnd, '--exact'), stock, 'own Do not disconnect picture on, then off')
+
+            if patch.MODELS[model].get('extension'):
+                self.extension_round_trips(src, model, go, same, stock, every, on, tmp)
+
+    def extension_round_trips(self, src, model, go, same, stock, every, on, tmp):
+        """The iPod Video's extension with every other switch: on and off give stock back, other
+        switches with it on write only osos/aupd, and the copies follow the byte patches."""
+        X = extension
+        lay = 'exp-layout'
+        ext = go('ext.bin', stock, '--exact', '--experiment', lay)
+        rep = build('--model', model, '-i', ext, '--check')
+        self.assertTrue(rep['patchable'], rep)
+        self.assertEqual(rep['extension'], [lay])
+        self.assertEqual(rep['patches'][lay]['state'], 'applied')
+        self.assertEqual(build('--detect', '-i', ext)['models'], build('--detect', '-i', stock)['models'])
+        self.assertEqual(X.strip(read(ext)), read(stock))
+        same(go('ext-off.bin', ext, '--exact'), stock, 'extension on, then off')
+        # the data after osos (rsrc, aupd, hibe, the 5G's unlisted data) moved, unchanged
+        off, ln, shift = X.moved_block(read(ext))
+        boff, bln, _ = X.moved_block(read(stock))
+        self.assertEqual(ln, bln)
+        self.assertTrue(read(ext)[off:off + ln] == read(stock)[boff:boff + bln], 'the moved data changed')
+
+        # every tweak with the extension, then all off; and all on with it, then it alone off
+        both = go('both.bin', ext, '--exact', '--experiment', lay, *on)
+        rep = build('--model', model, '-i', both, '--check')
+        self.assertTrue(all(rep['patches'][f[2:]]['state'] == 'applied' for f in on), rep['patches'])
+        self.assertEqual(rep['patches'][lay]['state'], 'applied')
+        same(go('both-off.bin', both, '--exact'), stock, 'every tweak and the extension, then off')
+        same(go('both-ext-off.bin', both, '--exact', *on), every, 'the extension off, tweaks kept')
+        same(go('every-ext-on.bin', every, '--experiment', lay), both, 'the extension added to every tweak')
+
+        # with the extension on, other switches change only osos/aupd (no layout change)
+        r = build('--model', model, '-i', ext, '-o', os.path.join(tmp, 'ext-labels.bin'), '--labels')
+        self.assertTrue(r['ok'], r)
+        self.assertFalse(r['layout_change'])
+        o = X.layout(read(ext))
+        osos = (o['start'] - o['sector'], o['osos_end'])
+        ok = lambda s: osos[0] <= s < osos[1] or s == X.ENTRY // 512 * 512     # (+ the checksum's sector)
+        self.assertTrue(r['sectors'] and all(ok(s) for s in r['sectors']), r['sectors'])
+
+        # the script table copy follows Label -> Albums / Label -> Composers
+        def tcmd(b):                    # the script table the iPod reads (through the directory in use)
+            L = X.layout(b)
+            return X.resource(b[L['start']:L['start'] + L['length']], 'TCmd', 0x2380)
+        for n in ('albums', 'composers'):
+            if n in patch.MODELS[model]['patches']:
+                p = read(go(f'ext-{n}.bin', ext, '--' + n))
+                self.assertEqual(tcmd(p), tcmd(X.strip(p)), f'{n}: the copy differs from the patched table')
+                self.assertNotEqual(tcmd(p), tcmd(read(ext)), f'{n}: the copy did not change')
+
+        # catalog: its code stays where it is, now inside the image (before the new logical end)
+        if 'catalog' in patch.MODELS[model]['patches']:
+            c = read(go('ext-catalog.bin', ext, '--catalog'))
+            L = X.layout(c)
+            osos_bytes = c[L['start']:L['start'] + L['length']]
+            for e in patch.MODELS[model]['patches']['catalog']['edits']:
+                o_, old, new = e
+                self.assertEqual(c[o_:o_ + len(new)], new)
+            self.assertGreater(X.read_header(osos_bytes)['end'], 0x73593C)
+
+        # the boot logo in the moved aupd: same bytes (and security sector) one shift further
+        if 'logo' in patch.MODELS[model]['patches']:
+            lg = read(go('ext-logo.bin', ext, '--logo'))
+            plain = read(go('plain-logo.bin', stock, '--logo'))
+            a_new = {i['type']: i for i in patch.images(lg)}['aupd']
+            a_old = {i['type']: i for i in patch.images(plain)}['aupd']
+            sec = o['sector']
+            self.assertEqual(a_new['offset'] - a_old['offset'], shift)
+            self.assertEqual(lg[a_new['offset'] - sec:a_new['offset'] + a_new['length']],
+                             plain[a_old['offset'] - sec:a_old['offset'] + a_old['length']])
+            self.assertEqual(build('--model', model, '-i', go('ext-logo-chk.bin', go('ext-logo2.bin', ext, '--logo'), '--labels'),
+                                   '--check')['patches']['logo']['state'], 'applied')
+
+        # writing: stock -> extension -> stock on a file standing in for the iPod
+        self.write_file(model, read(stock), read(ext), tmp)
+        self.write_file(model, read(ext), read(stock), tmp)
+
+    def write_file(self, model, a, b, tmp):
+        sec = 0x800 if model == '55g' else 0x200
+        write_fd.SEC = sec
+        dev = os.path.join(tmp, 'device')
+        with open(dev, 'wb') as f:
+            f.write(a)
+        fd = os.open(dev, os.O_RDWR)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                limit, cap, last = write_fd.plan(model, a, b, 'FROM', 'TO')
+                write_sectors.apply(fd, a, b, limit, 'FROM', 'TO', sec, cap, last)
+        finally:
+            os.close(fd)
+        self.assertIn('layout change', out.getvalue())
+        self.assertEqual(read(dev), b, 'the device file does not hold the target after the write')
 
 
 if __name__ == '__main__':

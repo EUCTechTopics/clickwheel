@@ -314,6 +314,17 @@ In the order we plan to build them:
   5G port notes), plus a caption that follows the rename.
 - Their 5.5G build with this menu boots, but playback hasn't been reported yet: expect device
   testing to take a few rounds.
+- **Stage 1, the layout (built 2026-12-05; 5G device-tested 2026-12-05: starts, label albums in catalog order, renames, clicker, playback, Menu + Select restart all work; switched off again, still works. 5.5G device-tested 2026-12-05 too: starts, all tweaks, playback, sleep/wake, Menu + Select restart. That 5.5G has old FAT leftovers after hibe: the moved block now ends at the first run of zeros as long as the shift, its length is in the header):** `scripts/extension.py`.
+  osos is a fixed 256 KiB longer (`0x776000`), and everything after it moves down as one block
+  (5.5G 38 MiB, 5G 55 MiB including the unlisted data after hibe). A header at osos `0x736000`
+  records the 15 words changed in place, each checked against Apple's value. patch.py works on
+  `strip()` of the input and builds the extension again at the end. The writer accepts a layout
+  change only when both images check out and nothing else changes along; it writes the directory
+  last, in 1 MiB runs, with real progress. Hidden experiment `exp-layout` (no visible change; the
+  script table and the Menu/Str/View directories are read from copies). Tests: synthetic
+  `tests/test_extension.py` (round trips, refusals, layout writes, an interrupted write) and the
+  real-dump round trips with every switch. The extension uses about 110 KB of the free memory after
+  the image (as in iPod Enhanced's build).
 
 ### 12e. Disc headings and numbered Quick Scroll (to decide)
 - [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets
