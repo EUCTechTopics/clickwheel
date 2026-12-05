@@ -29,8 +29,9 @@ Patches:
                characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
   --clicker    iPod Video: Settings > Clicker also offers Speaker and Headphones (9 instructions)
-  --npmenu     iPod Video: hold Center on Now Playing: Browse Album / Artist / Composer, Shuffle, Repeat,
-               Sleep Timer, On-The-Go (in the extension: osos 256 KiB longer, the images after it moved)
+  --npmenu [ROWS]  iPod Video: hold Center on Now Playing: Browse Album / Artist / Composer, Shuffle, Repeat,
+               Sleep Timer, On-The-Go (in the extension: osos 256 KiB longer, the images after it moved);
+               ROWS chooses the rows, e.g. album,composer,shuffle,repeat,sleep,otg
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
   --logo       iPod photo and iPod Video: the boot Apple logo upside down (in the encrypted aupd image)
   --logo-image FILE   iPod photo and iPod Video: your own boot logo (photo 78x100, Video 62x78 BMP;
@@ -805,6 +806,10 @@ def rename_bytes(name, p):
     return raw.ljust(len(old), b'\0'), None
 
 
+def nowplaying_rows():
+    """The Now Playing menu's rows (scripts/nowplaying.py ROWS)."""
+    return [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
+
 def state(buf, p):
     """'original', 'applied' or 'mismatch' for one patch."""
     if 'rename' in p:        # a free name: the original, or any valid name in every slot
@@ -892,8 +897,10 @@ def main():
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
-    ap.add_argument('--npmenu', action='store_true',
-                    help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move)')
+    ap.add_argument('--npmenu', nargs='?', const='', metavar='ROWS',
+                    help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move); '
+                         'ROWS: the rows to show, comma-separated, from album,artist,composer,shuffle,repeat,sleep,otg '
+                         '(default: the ones on the iPod now, or all)')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
     ap.add_argument('--catalog', action='store_true',
@@ -946,10 +953,12 @@ def main():
     # The iPod Video's extension (scripts/extension.py): everything below works on the partition as it
     # is without it; the extension is built again at the end from the result.
     ext_have = set()
+    ext_current = True
     orig = orig_full
     if m.get('extension') and len(orig_full) == m['part_size'] and extension.is_extended(orig_full):
         try:
             ext_have = extension.verify(orig_full)
+            ext_current = extension.is_current(orig_full)    # (built by this version of Clickwheel?)
             orig = extension.strip(orig_full)
         except extension.ExtensionError as e:
             fail(f'the Clickwheel extension on this firmware: {e}')
@@ -988,7 +997,7 @@ def main():
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
     for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu'):
-        if getattr(a, n) and n not in patches:
+        if getattr(a, n) not in (None, False) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
         find(orig, start, length, a.find)
@@ -1009,14 +1018,16 @@ def main():
         say(f'extension: {", ".join(sorted(ext_have))} (osos 0x{extension.OSOS_LEN:x} bytes on the iPod; '
             f'everything here is judged without it)')
     states = all_states(orig, patches)
-    for n in ext_names:
-        states[n] = 'applied' if n in ext_have else 'original'
+    for n in ext_names:          # an extension from another Clickwheel version: Apply brings it up to date
+        states[n] = ('applied' if ext_current else 'outdated') if n in ext_have else 'original'
     for n, s in states.items():
         say(f'patch {n:10s}: {s}')
     report = {'ok': True, 'model': model, 'name': m['name'], 'input': a.input, 'sha256': sha_in,
               'osos': {'offset': start, 'length': length, 'checksum': chk, 'stock': osos_stock},
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'extension': sorted(ext_have), 'images_on_ipod': images(orig_full),
+              'npmenu_rows': [r for r in nowplaying_rows() if extension.NP_HIDE + r not in ext_have]
+                             if 'npmenu' in ext_have else None,
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
@@ -1033,7 +1044,8 @@ def main():
         print('\nOK: patchable.')
         return
 
-    wanted = [n for n in patches if (n in a.experiment if patches[n].get('experimental') else getattr(a, n))
+    wanted = [n for n in patches if (n in a.experiment if patches[n].get('experimental') else
+                                     getattr(a, n) is not None and getattr(a, n) is not False)
               or (n == 'logo' and a.logo_image)]
     removed = [n for n in patches if a.exact and n not in wanted and states[n] != 'original']
     if not wanted and not a.exact and not a.reflash:
@@ -1199,6 +1211,17 @@ def main():
     # The extension, built again from the result (so its copies follow the byte patches), then checked:
     # without it the output must be exactly the result above, and it must be what extend() makes.
     ext_final = (ext_have - set(removed)) | (set(wanted) & ext_names)
+    # The Now Playing menu's rows: chosen with --npmenu ROWS, else the ones on the iPod (all, if new)
+    hides = {f for f in ext_have if f.startswith(extension.NP_HIDE)}
+    ext_final -= hides
+    if 'npmenu' in ext_final:
+        if 'npmenu' in wanted and a.npmenu:
+            rows = [r.strip() for r in a.npmenu.split(',') if r.strip()]
+            bad = [r for r in rows if r not in nowplaying_rows()]
+            if bad or not rows:
+                fail(f'--npmenu: rows are {",".join(nowplaying_rows())} (at least one); not {",".join(bad) or "none"}')
+            hides = {extension.NP_HIDE + r for r in nowplaying_rows() if r not in rows}
+        ext_final |= hides
     out = bytes(buf)
     if ext_final:
         try:
@@ -1214,6 +1237,8 @@ def main():
         result[n] = 'applied' if n in ext_final else 'original'
     expect = {n: ('custom' if n == 'logo' and a.logo_image else 'applied') if n in wanted
               else 'original' if n in removed else states[n] for n in patches}
+    for n in ext_names:          # (the extension is always built again, so a kept one is current now)
+        expect[n] = 'applied' if n in ext_final else 'original'
     if result != expect:
         fail(f'verification failed: patch states after the build are {result}, expected {expect}')
     result_stock = (hashlib.sha256(buf[start:start + length]).hexdigest() == stock) if stock else None

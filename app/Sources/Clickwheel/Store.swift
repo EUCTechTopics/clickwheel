@@ -318,7 +318,7 @@ final class AppState {
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
                 if otherIPod { authCache = nil }
-                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
+                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil
                     music = nil; songs = nil; musicFrom = nil }
                 lastIdentity = dev.identity; lastModel = dev.model
                 adoptSharedFolder(dev)
@@ -415,7 +415,7 @@ final class AppState {
         firmwareFile = url
         fileLibrary = folder
         check = nil; plan = nil; built = nil; flashed = nil
-        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
+        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil
         device = Device(disk: "file", partition: "file", partitionSize: m.partitionSize,
                         volumeName: url.deletingPathExtension().lastPathComponent, mountPoint: nil, sysInfo: [:], forcedModel: m)
         scannedOnce = true
@@ -789,6 +789,37 @@ final class AppState {
         return x.name
     }
     /// The name a free rename will have after Apply.
+    // MARK: the Now Playing menu's rows (patch.py --npmenu ROWS)
+
+    /// Every row of the Now Playing menu, in its order (scripts/nowplaying.py ROWS).
+    static let npRowIDs = ["album", "artist", "composer", "shuffle", "repeat", "sleep", "otg"]
+    /// What a row says on the iPod (Browse Producer with the Composers → Producers rename).
+    func npRowLabel(_ id: String) -> String {
+        switch id {
+        case "album": return "Browse Album"
+        case "artist": return "Browse Artist"
+        case "composer": return selected.contains(.producers) ? "Browse Producer" : "Browse Composer"
+        case "shuffle": return "Shuffle"
+        case "repeat": return "Repeat"
+        case "sleep": return "Sleep Timer"
+        default: return "Add to On-The-Go"
+        }
+    }
+    /// Rows chosen in Options… and not yet on the iPod (nil: none chosen).
+    var npRowsChosen: [String]?
+    /// The rows on the iPod now (nil: the menu isn't on it).
+    var npRowsOnIPod: [String]? { check?.npmenu_rows }
+    /// The rows Apply puts on the iPod: the chosen ones, else the ones there now, else all.
+    var npRows: [String] { npRowsChosen ?? npRowsOnIPod ?? Self.npRowIDs }
+    func setNPRow(_ id: String, _ on: Bool) {
+        var rows = Set(npRows)
+        if on { rows.insert(id) } else { rows.remove(id) }
+        guard !rows.isEmpty else { return }          // at least one row
+        npRowsChosen = Self.npRowIDs.filter(rows.contains)
+        flashed = nil
+        schedulePlan()
+    }
+
     func chosenName(_ p: PatchID) -> String {
         // the name you picked (Option-click), else the one already on the iPod, else the default
         customNames[p] ?? nameOnIPod(p) ?? p.defaultName ?? p.originalName
@@ -898,6 +929,7 @@ final class AppState {
         ["--exact"] + (experimentsEnabled ? selectedExperiments.sorted().flatMap { ["--experiment", $0] } : [])
         + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
             if p.freeName { return [p.flag, chosenName(p)] }
+            if p == .npmenu { return [p.flag, npRows.joined(separator: ",")] }
             guard p.takesPicture || ownPicture.contains(p) else { return [p.flag] }
             // a newly chosen file, or keep the custom picture that's already on the iPod
             return [p.pictureFlag, customPictures[p]?.path ?? (mirrored.contains(p) ? "mirror" : "keep")]
@@ -1166,6 +1198,7 @@ final class AppState {
             if to != p { remove(p) }
             customPictures = [:]
             customNames = [:]
+            npRowsChosen = nil
             mirrored = []
             check = nil
             await runCheck()
@@ -1277,6 +1310,8 @@ final class AppState {
         if patchIDs.contains(where: { selected.contains($0) && newPicture($0) }) { return false }
         // a free rename with another name than the one on the iPod still has to be written
         if patchIDs.contains(where: { $0.freeName && selected.contains($0) && nameOnIPod($0) != chosenName($0) }) { return false }
+        // the Now Playing menu with other rows than the ones on the iPod still has to be written
+        if selected.contains(.npmenu), let onIPod = npRowsOnIPod, onIPod != npRows { return false }
         return patchIDs.allSatisfy { d.patches[$0.rawValue] == selectionStates[$0.rawValue] }
     }
 

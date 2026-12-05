@@ -348,6 +348,18 @@ In the order we plan to build them:
       of 4617; a nano behind a hub would have read as a 5G): it now takes the deepest Apple USB device
       that isn't a hub, in the app and in `scripts/usb_product.py` (`tests/test_usb_product.py`).
 
+### 12f. Now Playing menu: names as titles and Options… (built 2026-12-05; Options… checked in the app)
+- An extension built by an older Clickwheel no longer fails the check (the 5G showed every switch off
+  after the menu code changed): intact (header, payload checksum, words) means 'outdated', and
+  Apply rebuilds it; only a damaged one is refused.
+- [ ] Browse Album / Artist / Composer title the screen with the name itself (Apple's own title
+      properties, with the name's row in Apple's list), else the fixed title.
+- [ ] Options… in the app (`--npmenu ROWS`): choose which rows the menu shows (at least one).
+      Changing them only rewrites the extension (no images move).
+- Tests: 38 emulator tests (the title each browse asks for, with and without the row; the row is the
+  name in Apple's list; a menu without Browse Artist and On-The-Go), real-dump round trips with
+  chosen rows.
+
 ### 12e. Disc headings and numbered Quick Scroll (to decide)
 - [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets
       small **Disc 1**, **Disc 2** headings with thin lines between the discs (not selectable).

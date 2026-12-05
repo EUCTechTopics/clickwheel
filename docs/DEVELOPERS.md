@@ -38,7 +38,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
-| `--npmenu` | iPod Video (5G and 5.5G): hold Center on Now Playing for Browse Album / Artist / Composer (Producer with `--producers`), Shuffle, Repeat, Sleep Timer and Add to / Remove from On-The-Go. Lives in the extension (below): the first Apply moves the images after osos. Ported from [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), Browse Composer added. Tested on a device (5G; the 5.5G not yet) | extension (~127 KB) |
+| `--npmenu [ROWS]` | iPod Video (5G and 5.5G): hold Center on Now Playing for Browse Album / Artist / Composer (Producer with `--producers`), Shuffle, Repeat, Sleep Timer and Add to / Remove from On-The-Go. `ROWS` (comma-separated from `album,artist,composer,shuffle,repeat,sleep,otg`; the app's Options…) chooses the rows; without it, the rows on the iPod stay (all, if new). Browsing titles the screen with the name itself. Lives in the extension (below): the first Apply moves the images after osos. Ported from [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), Browse Composer added. Tested on a device (5G; the 5.5G not yet) | extension (~127 KB) |
 | `--clicker` | iPod Video (5G and 5.5G): Settings → Clicker cycles On, Off, **Speaker**, **Headphones**. Apple's code has all four, but the cycle stops after Off and the hidden two have their outputs swapped. Found by [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), checked on our copies. Tested on a device | 9 instructions |
 
 The image checksum is recalculated in every case.
@@ -300,6 +300,16 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   and 4239 get a prefix registering / removing hold Center), `actions.c` the native part. Browse
   Composer: track field `+0x3C` (getter `0x9F9D4`), query filter `+0x428`, mode 7, selector `0x110`
   (see REVERSE_ENGINEERING.md). The label follows the English Composers string (Producers).
+- The title after a browse is the name itself: the browse finds the name's row in Apple's own list
+  (the count function builds it: artist `0x9DEC4`, composer `0x9DF68`, album `0x9DE88`; the list
+  holds name ids at query `+0xC48` / `+0xC54` / `+0xC60`; first the track's own id, else the same
+  name through `0x9CABC` / `0x9CCC4` / `0x9C9FC`), stores row + 1 as the selected row (`+0x3F0` /
+  `+0x3F4` / `+0x3F8`, as when it is picked there) and runs Apple's invalidation after the filter
+  (`0xA3450`, `0xA36B4`, `0xA376C`, `0xA37A8`, as its setters do). The script then shows Apple's title
+  property (group `0x6380`: `0x63AD` artist, `0x63AE` composer, `0x63AF` album); if the row isn't
+  found (operation −8), the fixed titles (Artist Albums etc.).
+- Rows left out with `--npmenu ROWS` are recorded in the header as `np-hide-<row>` bits (8–14; older
+  headers have none: all rows).
 - The hidden experiment `exp-layout` makes the same layout with only unchanged copies (the device
   test of the layout).
 

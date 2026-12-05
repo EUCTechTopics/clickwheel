@@ -212,6 +212,51 @@ class RealBackups(unittest.TestCase):
             self.assertFalse(r['layout_change'])
             c = read(os.path.join(tmp, 'np-comp.bin'))
             self.assertEqual(X.resource(c[L['start']:L['start'] + L['length']], 'Str ', 0x710F), b'Browse Composer\0')
+        # the menu's rows: a choice is kept by other switches, changes only the extension, and comes off
+        sub = 'album,composer,shuffle,repeat,sleep'
+        r = build('--model', model, '-i', np, '-o', os.path.join(tmp, 'np-rows.bin'), '--npmenu', sub)
+        self.assertTrue(r['ok'], r)
+        self.assertFalse(r['layout_change'])
+        rows = os.path.join(tmp, 'np-rows.bin')
+        self.assertEqual(build('--model', model, '-i', rows, '--check')['npmenu_rows'], sub.split(','))
+        kept = go('np-rows-kept.bin', rows, '--title', 'Rows')
+        self.assertEqual(build('--model', model, '-i', kept, '--check')['npmenu_rows'], sub.split(','))
+        Lr = X.layout(read(rows))
+        menu = X.resource(read(rows)[Lr['start']:Lr['start'] + Lr['length']], 'Menu', 0x7102)
+        self.assertEqual(int.from_bytes(menu[:4], 'little'), 5)
+        same(go('np-rows-off.bin', kept, '--exact'), stock, 'Now Playing menu with chosen rows, then off')
+
+        # an extension built by another Clickwheel version (here: other menu texts) reads as 'outdated',
+        # every other patch as usual, and Apply brings it up to date
+        import nowplaying
+        changes = nowplaying.changes
+
+        def older(*args, **kw):
+            updates, scripts = changes(*args, **kw)
+            updates['Str '][nowplaying.VIEW] = b'Now Playing (old)\0'
+            return updates, scripts
+        nowplaying.changes = older
+        try:
+            old = X.extend(read(every), {'npmenu'})
+        finally:
+            nowplaying.changes = changes
+        self.assertEqual(X.verify(old), {'npmenu'})
+        self.assertFalse(X.is_current(old))
+        old_path = os.path.join(tmp, 'np-old.bin')
+        with open(old_path, 'wb') as f:
+            f.write(old)
+        with open(old_path + '.sha256', 'w') as f:
+            f.write(hashlib.sha256(old).hexdigest() + '  np-old.bin\n')
+        rep = build('--model', model, '-i', old_path, '--check')
+        self.assertTrue(rep['patchable'], rep)
+        self.assertEqual(rep['patches']['npmenu']['state'], 'outdated')
+        for f in on:
+            self.assertEqual(rep['patches'][f[2:]]['state'], 'applied', f)
+        up = go('np-up.bin', old_path, '--npmenu')
+        self.assertTrue(X.is_current(read(up)))
+        self.assertEqual(build('--model', model, '-i', up, '--check')['patches']['npmenu']['state'], 'applied')
+        self.write_file(model, old, read(up), tmp, layout=False)
+
         # exp-layout to npmenu: same layout, only osos sectors
         r = build('--model', model, '-i', ext, '-o', os.path.join(tmp, 'ext-np.bin'), '--npmenu')
         self.assertTrue(r['ok'], r)
@@ -221,7 +266,7 @@ class RealBackups(unittest.TestCase):
         self.write_file(model, read(stock), read(ext), tmp)
         self.write_file(model, read(ext), read(stock), tmp)
 
-    def write_file(self, model, a, b, tmp):
+    def write_file(self, model, a, b, tmp, layout=True):
         sec = 0x800 if model == '55g' else 0x200
         write_fd.SEC = sec
         dev = os.path.join(tmp, 'device')
@@ -234,7 +279,7 @@ class RealBackups(unittest.TestCase):
                 write_sectors.apply(fd, a, b, limit, 'FROM', 'TO', sec, cap, last)
         finally:
             os.close(fd)
-        self.assertIn('layout change', out.getvalue())
+        self.assertEqual('layout change' in out.getvalue(), layout)
         self.assertEqual(read(dev), b, 'the device file does not hold the target after the write')
 
 

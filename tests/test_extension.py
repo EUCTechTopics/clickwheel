@@ -142,14 +142,16 @@ class Extension(unittest.TestCase):
         struct.pack_into('<I', other, X.ENTRY + 28, X.osos_sum(other, st, LAYOUTS['5g'][3]))
         with self.assertRaises(X.ExtensionError):
             X.extend(bytes(other), {'exp-layout'})
-        # a byte changed inside the extension's copies (not covered by the header): verify() notices
+        # a byte changed after the used part (not loaded as code or data; not in the payload checksum):
+        # intact, but not what this Clickwheel builds, so 'outdated' and rebuilt by the next Apply
         b = bytearray(ext)
         lo = lay['start'] + X.resource_dirs(ext[lay['start']:lay['start'] + X.OSOS_LEN])['TCmd'][1]
         self.assertTrue(lo < lay['start'] + X.read_header(ext[lay['start']:lay['start'] + X.OSOS_LEN])['end'])
         b[lay['start'] + X.read_header(ext[lay['start']:])['end'] + 8] ^= 1     # in the zeros after the end
         struct.pack_into('<I', b, X.ENTRY + 28, X.osos_sum(b, lay['start'], X.OSOS_LEN))
-        with self.assertRaises(X.ExtensionError):
-            X.verify(bytes(b))
+        self.assertEqual(X.verify(bytes(b)), {'exp-layout'})
+        self.assertFalse(X.is_current(bytes(b)))
+        self.assertTrue(X.is_current(ext))
 
 
 class LayoutWrites(unittest.TestCase):

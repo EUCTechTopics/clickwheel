@@ -77,6 +77,10 @@ def metadata(m, text='Track Name'):
         return 0
     for getter in (0x9f8a4, 0x9f8f0, 0x9f9d4):
         m.hook(getter, get)
+    # No library behind this track: Apple's list builders (artist, composer, album count) find nothing,
+    # so the browse keeps the fixed title. The library tests below build real lists.
+    for count in (0x9dec4, 0x9df68, 0x9de88):
+        m.hook(count, lambda: 0)
 
 
 @unittest.skipUnless(BUILT, 'needs unicorn (.venv-dev) and a 5G/5.5G firmware dump')
@@ -606,6 +610,32 @@ class NowPlayingNative(unittest.TestCase):
         for view, extra in ((0x7100, ['Add to On-The-Go']), (0x7107, ['Remove from On-The-Go']), (0x710a, [])):
             self.assertEqual(self.captions(self.image, view), LABELS + extra)
 
+    def test_hidden_rows_are_left_out_and_the_rest_still_work(self):
+        image, _ = H.extension.build_osos(self.stock, {'npmenu', 'np-hide-artist', 'np-hide-otg'})
+        shown = [l for l in LABELS if l != 'Browse Artist']
+        for view in (0x7100, 0x7107, 0x710a):           # no On-The-Go row in any of them
+            self.assertEqual(self.captions(image, view), shown)
+        # Shuffle and Repeat are rows 2 and 3 now: Apple's cycle command still reads them from the row
+        m = H.VMWidgets(image)
+        o, size = H.resources(image)['View'][0x5e15]
+        record = next(r for r in N.records(image[o:o + size]) if word(r, 12) == 0x7100)
+        root = m.construct(record)
+        menu = m.children(m.children(root)[1])[0]
+        m.call(0x23cb0c, menu)
+        m.write(RENDERER + 0x28, menu)
+        m.bind(0x1393, 3, RENDERER)
+        m.bind(0x13b3, 35, H.WIDGET_SETTINGS)
+        calls = []
+        m.hook(0x156ef4, lambda: calls.append(tuple(m.reg(i) for i in range(4))) or 0)
+        for index, key in ((2, 0x6057), (3, 0x605b)):
+            m.write(m.read(menu + 0xa8) + 0xa4, index)
+            self.assertEqual(m.run(4320, 0), TRUE)
+            self.assertEqual(calls[-1], (H.WIDGET_SETTINGS, key, 0x6000, 0x60be))
+
+    def test_every_row_hidden_is_refused(self):
+        with self.assertRaises(H.extension.ExtensionError):
+            H.extension.build_osos(self.stock, {'npmenu'} | {H.extension.NP_HIDE + r for r in N.ROWS})
+
     def test_captions_follow_the_producers_rename(self):
         _, image, _ = H.built(producers=True)
         self.assertEqual(self.captions(image, 0x710a), [l.replace('Composer', 'Producer') for l in LABELS])
@@ -698,6 +728,9 @@ class NowPlayingQueryNative(unittest.TestCase):
         album_order = sorted(range(len(rows)), key=lambda i: rows[i][1])
         m.write(QUEUE + 0x314, ORDER + 0x200)
         m.write(ORDER + 0x210, *(entries[i] for i in album_order))
+        # Apple's list builders read the library sorted by album (sort 6), artist (7) or composer (24)
+        orders = {6: album_order, 7: sorted(range(len(rows)), key=lambda i: rows[i][0]),
+                  24: sorted(range(len(rows)), key=lambda i: rows[i][2])}
         m.cpu.mem_write(HEADER + 0x32, struct.pack('<H', len(entries)))
         m.write(UI + 0x28, 0x676608, records[current], QUERY, 1)
         m.hook(0x255c60, lambda: 1)
@@ -707,8 +740,8 @@ class NowPlayingQueryNative(unittest.TestCase):
         m.hook(0xb9f20, lambda: 0)
 
         def sorted_entry():
-            self.assertEqual(m.reg(1), 6)     # album indexing asks for playlist sort selector 6
-            return entries[album_order[m.reg(3)]] if m.reg(3) < len(rows) else 0
+            order = orders[m.reg(1)]
+            return entries[order[m.reg(3)]] if m.reg(3) < len(rows) else 0
 
         def storage_pointer():
             pointer, data = pools[m.reg(0)][m.reg(1)]
@@ -779,6 +812,75 @@ class NowPlayingQueryNative(unittest.TestCase):
                         self.assertEqual(self.text(m, QUERY + other), '')
                 self.assertEqual(m.cpu.mem_read(UI + 0x48d, 1)[0], mode)
                 self.assertEqual(bytes(m.cpu.mem_read(PLAYING, 0x30)), playing)
+
+    def titles(self, setup):
+        """For each browse: the two arguments its scripts pass to Apple's title script 4020, from a test
+        build where 4020 hands them to a watched renderer method (0xCC)."""
+        flash = lambda arg: N.symbol(N.RENDERER) + N.op(0x35, 0xCC) + b'\x39' + N.op(0x54, arg) + N.op(0x3A, 1) + b'\x02'
+        probe = flash(0) + flash(1) + b'\x43\x05'                 # (0xCC takes one argument)
+        changes = N.changes
+
+        def with_probe(*a, **k):
+            updates, scripts = changes(*a, **k)
+            return updates, {**scripts, 4020: N.make_record(4020, probe, parameters=2)}
+        N.changes = with_probe
+        try:
+            image, _ = H.extension.build_osos(self.stock, {'npmenu'})
+        finally:
+            N.changes = changes
+        out = {}
+        for name, (command, *_rest) in KINDS.items():
+            m = H.ScriptVM(image)
+            seed(m)
+            for typ, raw, atom, vt in ((2, APP, 0x1392, 0x66fe10), (3, RENDERER, 0x1393, 0x66fa6c),
+                                       (33, UI, 0x13a4, 0x670fbc)):
+                m.write(raw, vt)
+                m.bind(atom, typ, raw)
+            for atom in range(0x1394, 0x1398):
+                m.write(m.globals + 4 * (atom - 5010), FALSE)
+            history = self.history(m)
+            self.library(m, self.ROWS)
+            for address in (0x1e90cc, 0x1e7728, 0x1e7628, 0x1e7f08):
+                m.hooks.pop(address, None)
+            m.hook(m.read(0x670fbc + 0x54), lambda: 0)
+            for atom in (4002, 4202, 4244, N.SCREEN):
+                m.call(0x1d27e8, APP, atom * 4 + 2)
+            m.write(UI + 0x28, 0x676608, 0x100d3000 + 3 * 0x200, QUERY, 1)    # playing: Delta
+            setup(m)
+            seen = []
+            self.selector_hook(m, 3, 0xCC, lambda: seen.append(m.reg(1)) or 0)
+            self.assertEqual(m.run(command, 0), TRUE)
+            calls = [tuple(seen[i:i + 2]) for i in range(0, len(seen), 2)]
+            out[name] = calls[-1]          # (the parents' titles come first: Now Playing, the menu)
+        return out
+
+    def test_title_is_the_name_when_its_row_is_found(self):
+        titles = self.titles(lambda m: None)
+        self.assertEqual(titles, {'album': (0x6380, 0x63af), 'artist': (0x6380, 0x63ad),
+                                  'composer': (0x6380, 0x63ae)})
+
+    def test_title_falls_back_to_the_fixed_heading(self):
+        def no_lists(m):
+            for count in (0x9dec4, 0x9df68, 0x9de88):
+                m.hook(count, lambda: 0)
+        titles = self.titles(no_lists)
+        self.assertEqual(titles, {'album': (0x80, N.S_ALBUM_TITLE), 'artist': (0x80, N.S_ARTIST_TITLE),
+                                  'composer': (0x80, N.S_COMPOSER_TITLE)})
+
+    def test_browsed_row_is_the_name_in_apples_list(self):
+        # Delta is playing: artist and composer Café 🎵, album Delta
+        for command, sym, row_at, name_at, expected in ((N.ARTIST, 'actions_artist', 0x3f0, 0x9cabc, PERSON),
+                                                        (N.COMPOSER, 'actions_composer', 0x3f4, 0x9ccc4, PERSON),
+                                                        (N.ALBUM, 'actions_album', 0x3f8, 0x9c9fc, 'Delta')):
+            with self.subTest(sym):
+                m, history, entries = self.query_vm(self.ROWS)
+                m.write(UI + 0x28, 0x676608, 0x100d3000 + 3 * 0x200, QUERY, 1)
+                self.assertEqual(m.run(command, 0), TRUE)
+                row = m.read(UI + row_at)
+                self.assertGreater(row, 0)
+                self.assertEqual(m.call(self.symbols[sym], UI, -8), 1)
+                self.assertEqual(m.call(name_at, QUERY, row - 1, TEXT), 0)   # Apple's name at that row
+                self.assertEqual(self.text(m, TEXT), expected)
 
     def test_composer_with_one_album_stays_on_albums(self):
         m, history, _ = self.query_vm([(PERSON, 'Alpha', 'Solo'), ('Solo', 'Gamma', 'Other')])

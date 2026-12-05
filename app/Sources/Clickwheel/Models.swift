@@ -325,6 +325,8 @@ struct PatchReport: Decodable {
     let images: [Image]?
     let patches: [String: Patch]?
     let patchable: Bool?
+    /// The Now Playing menu's rows on the iPod (nil: the menu isn't on it).
+    let npmenu_rows: [String]?
     // plan / build
     let applied: [String]?
     let removed: [String]?

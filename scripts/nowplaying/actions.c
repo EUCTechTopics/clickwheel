@@ -10,7 +10,8 @@
  * The three music-screen select methods (selectors 0x10F artist, 0x110 composer, 0x111 album) are
  * pointed here. Ordinary (non-negative) rows go straight to Apple's methods. Negative "operations"
  * come only from the added scripts:
- *   -2 is there a name to browse to (nothing changes), -3 browse to it,
+ *   -2 is there a name to browse to (nothing changes), -3 browse to it, -8 did that browse find the
+ *   name's row in Apple's list (then the title can show the name itself),
  *   -4 are the parents (Actions -> Now Playing -> Home) the plain ones (no rebuild needed),
  *   -5 which actions view (Add / Remove / no On-The-Go), -6 add to On-The-Go, -7 remove.
  * Nothing is kept between calls: no pointers to tracks, queries, playlists or menus.
@@ -24,6 +25,32 @@ typedef unsigned int u32;
 #define F(a,t) ((t)(a))
 
 enum { ARTIST, COMPOSER, ALBUM };
+
+/* Per category: the track field (a name id), its getter, Apple's count function (builds the list of
+ * name ids), the list's array and count in the query, the selected row in the music screen (its title
+ * property shows that row's name), the query's name filter and the mode. */
+struct kind { u32 field, getter, count, array, size, name_at, row, filter, mode; };
+static const struct kind KIND[3] = {
+    {0x2c, 0x9f8f0, 0x9dec4, 0xc48, 0xc50, 0x9cabc, 0x3f0, 0x228, 5},     /* artist */
+    {0x3c, 0x9f9d4, 0x9df68, 0xc54, 0xc5c, 0x9ccc4, 0x3f4, 0x428, 7},     /* composer */
+    {0x34, 0x9f8a4, 0x9de88, 0xc60, 0xc6c, 0x9c9fc, 0x3f8, 0x628, 9},     /* album */
+};
+
+/* The row of `name` (length-prefixed UTF-16) in Apple's list for this category, 0 (All) if absent.
+ * The list holds one name id per distinct name: first the track's own id, else the same name. */
+static int find_row(u8 *query, const struct kind *k, u32 id, const u16 *name, u16 *scratch) {
+    u32 count=F(k->count,u32 (*)(u8 *))(query);
+    u32 *ids=(u32 *)W(query,k->array);
+    if (!ids || count!=W(query,k->size)) return 0;
+    for (u32 i=0;i<count;++i) if (ids[i]==id) return (int)i+1;
+    for (u32 i=0;i<count;++i) {
+        if (F(k->name_at,int (*)(u8 *,u32,u16 *))(query,i,scratch) || scratch[0]!=name[0]) continue;
+        u32 j=1;
+        while (j<=name[0] && scratch[j]==name[j]) ++j;
+        if (j>name[0]) return (int)i+1;
+    }
+    return 0;
+}
 
 static int safe_parents(void) {
     u8 *app=F(0x1d30d8,u8 *(*)(void))();
@@ -43,23 +70,36 @@ static int safe_parents(void) {
 }
 
 static int browse(u8 *ui, int operation, int kind) {
+    const struct kind *k=&KIND[kind];
+    if (operation==-8) return ui && (int)W(ui,k->row)>0;   /* did the browse find the name's row? */
     if (!ui || !W(ui,0x1c) || W(ui,0x28)!=0x676608 ||
         !F(0x255c60,int (*)(u8 *))(ui+0x28)) return 0;
     u16 name[256];
     u8 *track=(u8 *)W(ui,0x2c), *query=(u8 *)W(ui,0x1c);
-    u32 getter=kind==ALBUM?0x9f8a4:kind==COMPOSER?0x9f9d4:0x9f8f0;
-    if (F(getter,int (*)(u8 *,u16 *))(track,name) || !name[0] || name[0]>255) return 0;
+    if (F(k->getter,int (*)(u8 *,u16 *))(track,name) || !name[0] || name[0]>255) return 0;
     if (operation==-2) return 1;
     /* Native source selection clears all browse filters/indexes. Playback has
      * its own SPlaylist (ui+0x20), never replaced by this browse operation. */
     if (F(0xb29b0,int (*)(u8 *,int))(query,0)) return 0;
     F(0xb2894,void (*)(u8 *,int,int))(query,1,3);
     F(0x1e7628,void (*)(u8 *,int))(ui,3);
-    u16 *filter=(u16 *)(query+(kind==ALBUM?0x628:kind==COMPOSER?0x428:0x228));
+    /* The name's row in Apple's own list (no filters now), as when it is picked there: Apple's count
+     * function builds the list of name ids, the track holds the same id. Not found: row -1. */
+    u16 scratch[256];
+    int row=find_row(query,k,W(track,k->field),name,scratch);   /* row 0 is All: not found */
+    if (!row) row=-1;
+    u16 *filter=(u16 *)(query+k->filter);
     for (u32 i=0;i<=name[0];++i) filter[i]=name[i];
+    /* After a new filter, Apple's setters (0xB2620 artist, 0xB26CC composer, 0xB25A8 album) drop the
+     * lists and caches built without it: the same calls, so the album/song lists use the filter. */
+    if (kind!=ALBUM) F(0xa3450,void (*)(u8 *))(query);
+    F(0xa36b4,void (*)(u8 *))(query);
+    F(0xa376c,void (*)(u8 *))(query);
+    F(0xa37a8,void (*)(u8 *))(query);
     for (u32 o=0xc0;o<=0xd0;o+=4) W(ui,o)=~0u;
     for (u32 o=0x3ec;o<=0x404;o+=4) W(ui,o)=~0u;
-    ui[0x48d]=kind==ALBUM?9:kind==COMPOSER?7:5;
+    W(ui,k->row)=(u32)row;
+    ui[0x48d]=(u8)k->mode;
     return 1;
 }
 
@@ -117,15 +157,15 @@ end:
 }
 
 int actions_artist(u8 *ui,int operation) {
-    if (operation==-2 || operation==-3) return browse(ui,operation,ARTIST);
+    if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ARTIST);
     return F(0x1e969c,int (*)(u8 *,int))(ui,operation);
 }
 int actions_composer(u8 *ui,int operation) {
-    if (operation==-2 || operation==-3) return browse(ui,operation,COMPOSER);
+    if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,COMPOSER);
     return F(0x1ea5ec,int (*)(u8 *,int))(ui,operation);
 }
 int actions_album(u8 *ui,int operation) {
-    if (operation==-2 || operation==-3) return browse(ui,operation,ALBUM);
+    if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ALBUM);
     if (operation==-4) return safe_parents();
     if (operation>=-7 && operation<=-5) return otg(ui,operation);
     return F(0x1e8e04,int (*)(u8 *,int))(ui,operation);

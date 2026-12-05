@@ -278,6 +278,7 @@ struct ExperimentList: View {
 struct ChangeRow: View {
     @Environment(AppState.self) private var state
     var patch: PatchID
+    @State private var showRows = false
 
     var body: some View {
         let on = state.selected.contains(patch)
@@ -308,6 +309,17 @@ struct ChangeRow: View {
                          ? "Now “\(state.nameOnIPod(patch)!)” on the iPod: Apply renames it to “\(state.chosenName(patch))”. Option-click the switch to choose another name."
                          : "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name.")
                         .font(.caption).foregroundStyle(.tertiary)
+                } else if patch == .npmenu && on {
+                    HStack(spacing: 8) {
+                        // (short and the same length, so the button and its panel stay in place)
+                        Text(state.npRows.count == AppState.npRowIDs.count ? "Shows all \(AppState.npRowIDs.count) options."
+                             : "Shows \(state.npRows.count) of \(AppState.npRowIDs.count) options.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Button("Options…") { showRows = true }
+                            .controlSize(.small)
+                            .popover(isPresented: $showRows, arrowEdge: .bottom) { NowPlayingRows() }
+                    }
                 } else if patch.ownPictureOptional(on: state.model) {
                     Text("Option-click the switch to use your own \(patch.pictureSize(on: state.model).width)×\(patch.pictureSize(on: state.model).height) BMP instead.")
                         .font(.caption).foregroundStyle(.tertiary)
@@ -639,6 +651,32 @@ struct TechnicalView: View {
             }
             .padding(20)
         }
+    }
+}
+
+/// Options… for the Now Playing menu: which rows it shows (at least one).
+struct NowPlayingRows: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Now Playing menu").font(.headline)
+            Text("Hold the center button on Now Playing. Show these options:")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(AppState.npRowIDs, id: \.self) { id in
+                let rows = state.npRows
+                Toggle(state.npRowLabel(id), isOn: Binding(
+                    get: { rows.contains(id) },
+                    set: { state.setNPRow(id, $0) }))
+                    .disabled(rows == [id])                 // the last one stays on
+            }
+            if let onIPod = state.npRowsOnIPod, onIPod != state.npRows {
+                Text("Apply puts these on the iPod.").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
     }
 }
 

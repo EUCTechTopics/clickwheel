@@ -29,6 +29,10 @@ EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU = 0x710A, 0x710B, 0x710C
 S_ALBUM, S_ARTIST, S_ALBUM_TITLE, S_ARTIST_TITLE, S_ADD, S_REMOVE = 0x7103, 0x7104, 0x7105, 0x7106, 0x710D, 0x710E
 S_COMPOSER, S_COMPOSER_TITLE = 0x710F, 0x7110
 
+# The menu's rows, in this order; patch.py --npmenu ROWS chooses which ones show (the others are left
+# out; the header records them as np-hide-<row>).
+ROWS = ('album', 'artist', 'composer', 'shuffle', 'repeat', 'sleep', 'otg')
+
 # Script globals and selectors (iPod Enhanced's targets/ipod55g/README.md)
 APP, RENDERER, MUSIC = 0x1392, 0x1393, 0x13A4
 SEL_ARTIST, SEL_COMPOSER, SEL_ALBUM = 0x10F, 0x110, 0x111
@@ -158,9 +162,12 @@ def u32(b, o):
     return struct.unpack_from('<I', b, o)[0]
 
 
-def changes(osos, resource, keys):
+def changes(osos, resource, keys, hidden=frozenset()):
     """(resource updates {tag: {key: payload}}, script updates {id: record}) for Apple's osos.
-    resource(tag, key) -> payload; keys(tag) -> the set of keys in Apple's directory."""
+    resource(tag, key) -> payload; keys(tag) -> the set of keys in Apple's directory; hidden: rows
+    (ROWS) left out of the menu."""
+    if set(hidden) - set(ROWS) or set(ROWS) <= set(hidden):
+        raise ValueError(f'rows to hide: {sorted(hidden)} (at least one row must show)')
     finish = b'\x43\x05'
     name = bytes(osos[COMPOSERS_STRING:COMPOSERS_STRING + 9])
     if name not in (b'Composers', b'Producers'):
@@ -181,8 +188,15 @@ def changes(osos, resource, keys):
     # Rebuild plain parents (Home 3969, Now Playing 4246, actions) without drawing them.
     parents = call(3969) + call(4246) + title(VIEW) + method(0x88, symbol(SCREEN)) + finish
 
-    def browse(selector, heading, destination):
-        show = title(heading) + destination
+    def browse(selector, heading, prop, destination):
+        # The title: the name itself when the browse found its row in Apple's list (operation -8): Apple's
+        # own title property of the music screen (group 0x6380), as when the name is picked from that
+        # list; else the fixed heading. 07 = branch if false, 06 = jump (offsets count from the op).
+        named = call(4020, integer(0x6380), integer(prop))
+        fixed = title(heading)
+        heading_code = (method(selector, integer(-8), owner=MUSIC, keep=True) + op(0x07, 3 + len(named) + 3)
+                        + named + op(0x06, 3 + len(fixed)) + fixed)
+        show = heading_code + destination
         # 3986(PARENTS, true): rebuild the history with drawing suppressed (global 0x1394 true).
         normalize = call(3986, symbol(PARENTS), b'\x43')
         # Plain parents already (operation -4)? Then skip the rebuild (branch if true, 0x08).
@@ -200,9 +214,9 @@ def changes(osos, resource, keys):
     scripts = {
         OPEN: make_record(OPEN, opening, parameters=1),
         SCREEN: make_record(SCREEN, screen, parameters=1),
-        ALBUM: make_record(ALBUM, browse(SEL_ALBUM, S_ALBUM_TITLE, call(4162, b'\x42')), parameters=1),
-        ARTIST: make_record(ARTIST, browse(SEL_ARTIST, S_ARTIST_TITLE, albums), parameters=1),
-        COMPOSER: make_record(COMPOSER, browse(SEL_COMPOSER, S_COMPOSER_TITLE, albums), parameters=1),
+        ALBUM: make_record(ALBUM, browse(SEL_ALBUM, S_ALBUM_TITLE, 0x63AF, call(4162, b'\x42')), parameters=1),
+        ARTIST: make_record(ARTIST, browse(SEL_ARTIST, S_ARTIST_TITLE, 0x63AD, albums), parameters=1),
+        COMPOSER: make_record(COMPOSER, browse(SEL_COMPOSER, S_COMPOSER_TITLE, 0x63AE, albums), parameters=1),
         PARENTS: make_record(PARENTS, parents),
     }
     for atom, operation in ((ADD, -6), (REMOVE, -7)):     # flash the row on success
@@ -248,16 +262,16 @@ def changes(osos, resource, keys):
         return bytes(r)
 
     settings = records(resource('Menu', 0x6016))
-    rows = [row(ALBUM, S_ALBUM), row(ARTIST, S_ARTIST), row(COMPOSER, S_COMPOSER)]
+    built = {'album': row(ALBUM, S_ALBUM), 'artist': row(ARTIST, S_ARTIST), 'composer': row(COMPOSER, S_COMPOSER)}
     # Shuffle and Repeat: Apple's own Settings rows (property 0x6057 / 0x605B, group 0x6000), toggled
     # in place by command 4320.
-    for index, prop in ((2, 0x6057), (3, 0x605B)):
+    for name, index, prop in (('shuffle', 2, 0x6057), ('repeat', 3, 0x605B)):
         r = bytearray(settings[index])
         if prop.to_bytes(2, 'little') not in bytes(r) or 0x6000.to_bytes(2, 'little') not in bytes(r):
             raise ValueError(f'unexpected Settings row {index}')
         struct.pack_into('<I', r, 4, 0x22)
         struct.pack_into('<H', r, 22, 0)
-        rows.append(bytes(r))
+        built[name] = bytes(r)
     # Sleep Timer: Apple's Clock row (command 4326, setting 0x6081/0x6000 and its duration choices),
     # without its Clock visibility condition.
     sleep = [r for r in records(resource('Menu', 0x6181)) if u32(r, 12) == 4326 * 4 + 2]
@@ -266,9 +280,11 @@ def changes(osos, resource, keys):
     sleep = bytearray(sleep[0])
     struct.pack_into('<I', sleep, 4, 0x22)
     struct.pack_into('<H', sleep, 26, 0)
-    rows.append(bytes(sleep))
-    clone(VIEW, LIST, MENU, rows + [row(ADD, S_ADD)])
-    clone(REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU, rows + [row(REMOVE, S_REMOVE)])
+    built['sleep'] = bytes(sleep)
+    rows = [built[n] for n in ROWS if n in built and n not in hidden]
+    otg = [] if 'otg' in hidden else None           # (the On-The-Go row depends on what's playing)
+    clone(VIEW, LIST, MENU, rows + (otg if otg is not None else [row(ADD, S_ADD)]))
+    clone(REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU, rows + (otg if otg is not None else [row(REMOVE, S_REMOVE)]))
     clone(EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU, rows)
     # Register the three screens with the root view (0x5E15), like Apple's Settings screen.
     root = records(resource('View', 0x5E15))

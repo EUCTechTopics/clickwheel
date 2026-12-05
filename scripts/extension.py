@@ -63,6 +63,10 @@ APPLE_WORDS = {
 # the extension): the device test of the layout before real features use it.
 # npmenu: the Now Playing menu (hold Center), scripts/nowplaying.py and nowplaying/actions.bin.
 FEATURES = {'exp-layout': 1, 'npmenu': 2}
+# The Now Playing menu's rows that don't show (bits 8..14; none set, as in older headers: all show)
+NP_HIDE = 'np-hide-'
+for _i, _row in enumerate(('album', 'artist', 'composer', 'shuffle', 'repeat', 'sleep', 'otg')):
+    FEATURES[NP_HIDE + _row] = 1 << (8 + _i)
 
 
 class ExtensionError(Exception):
@@ -181,6 +185,9 @@ def build_osos(base_osos, features, block_len=0):
     unknown = set(features) - set(FEATURES)
     if unknown or not features:
         raise ExtensionError(f'unknown or no features: {sorted(unknown)}')
+    hidden = {f[len(NP_HIDE):] for f in features if f.startswith(NP_HIDE)}
+    if hidden and 'npmenu' not in features:
+        raise ExtensionError('rows to hide without the Now Playing menu')
     osos = bytearray(base_osos) + bytes(OSOS_LEN - apple_len)
     osos[apple_len:EXT_START] = bytes(EXT_START - apple_len)
     payload = bytearray()
@@ -203,7 +210,7 @@ def build_osos(base_osos, features, block_len=0):
             raise ExtensionError('actions.bin was not linked for this address')
         try:
             res, scripts = nowplaying.changes(base_osos, lambda t, k: resource(base_osos, t, k),
-                                              lambda t: {k for k, _, _ in dirs[t][2]})
+                                              lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))
             tcmd = nowplaying.merge_scripts(tcmd, scripts)
         except ValueError as e:
             raise ExtensionError(f'Now Playing menu: {e}')
@@ -371,12 +378,21 @@ def features(buf):
 
 
 def verify(buf):
-    """An extended partition must be exactly what extend() makes of its strip(): returns the
-    features, or raises ExtensionError (e.g. someone changed bytes inside the extension)."""
+    """An extended partition must be intact: its header and payload checksum (read_header), the words it
+    changed in Apple's osos (each Apple's value in APPLE_WORDS, its own value still in place) and a
+    strip() that works. Returns the features, or raises ExtensionError. An extension built by another
+    version of Clickwheel (other code or menus) is intact too: is_current() tells them apart."""
     f = features(buf)
-    if f and extend(strip(buf), f) != bytes(buf):
-        raise ExtensionError('the extension is not what Clickwheel would build for this firmware')
+    if f:
+        strip(buf)
     return f
+
+
+def is_current(buf):
+    """True when the extension is exactly what this Clickwheel builds for this firmware (else Apply
+    brings it up to date: patch.py reports its features as 'outdated')."""
+    f = features(buf)
+    return not f or extend(strip(buf), f) == bytes(buf)
 
 
 def moved_block(buf):
