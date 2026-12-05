@@ -127,6 +127,26 @@ class Synthetic(unittest.TestCase):
         self.assertFalse(rep['ok'])
         self.assertEqual(read(out), b'keep me')
 
+    def test_clicker_changes_exactly_nine_instructions(self):
+        """The clicker patch (iPod Video) is the 9 instruction swaps it documents, nothing else."""
+        want = {  # osos offset: (original, patched), little-endian ARM words
+            0x192368: (0xe3510001, 0xe3510003), 0x192394: (0x03c00001, 0x03c00002),
+            0x192398: (0x03800002, 0x03800001), 0x1923a4: (0x03c00002, 0x03c00001),
+            0x1923a8: (0x03800001, 0x03800002), 0x193804: (0xe3a00003, 0xe3a00002),
+            0x19381c: (0xe3a00002, 0xe3a00003), 0x193e3c: (0x03a00002, 0x03a00003),
+            0x193e4c: (0x03a00003, 0x03a00002)}
+        for model in ('5g', '55g'):
+            with self.subTest(model=model):
+                start = 0x5000 if model == '55g' else 0x4600
+                got = {}
+                for o, old, new in patch.MODELS[model]['patches']['clicker']['edits']:
+                    for i in range(0, len(old), 4):
+                        a, b = old[i:i + 4], new[i:i + 4]
+                        if a != b:
+                            got[o - start + i] = (struct.unpack('<I', a)[0], struct.unpack('<I', b)[0])
+                self.assertEqual(got, want)
+        self.assertNotIn('clicker', patch.MODELS['4g']['patches'])
+
     def test_sector_size(self):
         self.assertEqual(patch.sector(bytes(patch.MODELS['55g']['part_size'])), 0x800)
         self.assertEqual(patch.sector(bytes(patch.MODELS['5g']['part_size'])), 0x200)

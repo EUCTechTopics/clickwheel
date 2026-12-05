@@ -86,7 +86,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, albums, producers, mixes, audiobooks, catalog, title, logo, dnd, volume
+    case labels, composers, albums, producers, mixes, audiobooks, catalog, title, logo, dnd, volume, clicker
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
@@ -94,7 +94,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
-        case .catalog: return model?.isVideo == true
+        case .catalog, .clicker: return model?.isVideo == true
         case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
         }
@@ -134,6 +134,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "Apple logo upside down"
         case .dnd: return "Own “Do not disconnect” picture"
         case .volume: return "No volume limit"
+        case .clicker: return "Clicker: Speaker / Headphones"
         }
     }
     var flag: String { "--\(rawValue)" }
@@ -150,6 +151,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "apple.logo"
         case .dnd: return "photo"
         case .volume: return "speaker.wave.3"
+        case .clicker: return "hifispeaker"
         }
     }
     /// Plain-language wording for the main window.
@@ -166,6 +168,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "Flip the Apple logo upside down"
         case .dnd: return "Use your own “Do not disconnect” picture"
         case .volume: return "Remove the volume limit"
+        case .clicker: return "Choose where the clicker sounds"
         }
     }
     var plainBlurb: String {
@@ -181,6 +184,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "The Apple logo shown while the iPod starts up is upside down."
         case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
+        case .clicker: return "Settings → Clicker also offers Speaker (only the iPod's own speaker, not in your headphones) and Headphones."
         }
     }
     var shortName: String {
@@ -196,6 +200,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "Upside-down logo"
         case .dnd: return "Own Do not disconnect picture"
         case .volume: return "No volume limit"
+        case .clicker: return "Clicker choices"
         }
     }
     var blurb: String {
@@ -211,6 +216,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "Flips the boot logo, or puts your own BMP there, in the encrypted aupd image (same size); the iPod copies it into its boot ROM at the next start."
         case .dnd: return "Replaces the 100×100 picture (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
         case .volume: return "The volume-cap check (which sets the maximum to 216 instead of 256) always answers no: and r0, r0, #1 becomes #0 (2 bytes, checksum unchanged)."
+        case .clicker: return "Apple's four Clicker choices (On, Off, Speaker, Headphones) are all in the firmware, but the cycle stops after Off and the hidden two have their outputs swapped: 9 instructions fix both (found by the iPod Enhanced project)."
         }
     }
 }

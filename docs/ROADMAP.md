@@ -252,3 +252,73 @@ enough context to reject other builds, test on copies, then on a device.
 A "new version available" notice in the app, checked against the GitHub Releases API (latest
 release tag vs `CFBundleShortVersionString`), with a link to the download page. Sparkle (automatic
 download and install) is optional. Moved out of Release 1.0 on 2026-11-30.
+
+## 12. Features from iPod Enhanced (iPod Video 5G and 5.5G)
+
+Source: [sd-zhang/ipod-enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT license, © 2026
+sd-zhang; local copy looked at 2026-12-05). Its 5.5G target is built on Apple's 1.3 firmware
+(`iPod_25.1.3.ipsw`, member `Firmware-25.6.3`). **Our 5.5G backup has exactly that osos**
+(SHA-256 `784ae3d5…db6bb251`, osos at partition `0x5000`), so its addresses apply to our
+firmware unchanged. The 5G and 5.5G run the same osos (see the 5.5G port), so the same edits
+should work on the 5G: confirm with the 5G backup before building.
+
+If we reuse their code or offsets: credit the project and add its MIT notice to
+`THIRD_PARTY_NOTICES.txt`. Every edit still goes through `MODELS` with original bytes and context,
+and is tested on our copies and then on the user's iPods (5G and 5.5G).
+
+Two kinds of change, which matter for how hard each item is:
+- **Byte edits** (a few instructions changed in place): fit our current patch model as-is.
+- **Extension code** (new C/assembly code appended after osos's logical end, startup endpoints at
+  osos `+0xe8`, `+0x308`, `+0xdec` moved, new menu resources and script-VM functions): our patcher
+  can't do this yet. It needs a shared "extension" build (all such features linked together into
+  one code blob, shipped prebuilt in the app, so no compiler on the user's Mac), and a way to turn
+  single features on and off inside that blob. Watch out for the hibe image (stale resume after a
+  write: restart with Menu + Select).
+
+In the order we plan to build them:
+
+### 12a. Clicker: Speaker / Headphones: done, tested on a device
+- [x] Settings → Clicker cycles **On → Off → Speaker → Headphones**, so the click can go only
+      through the built-in speaker and not the headphones. Apple left all four choices in the
+      firmware but limits the cycle to two, and the two hidden ones have their outputs swapped.
+      Byte edit: 9 instructions (osos `0x192368`, `0x192394`, `0x192398`, `0x1923a4`, `0x1923a8`,
+      `0x193804`, `0x19381c`, `0x193e3c`, `0x193e4c`). No new code, labels are Apple's own
+      (translated). Device test: all four modes, with and without music playing, and after a
+      restart.
+      **Built 2026-12-05:** `--clicker` (5G and 5.5G) and the app switch "Choose where the clicker
+      sounds"; the 9 instructions checked by disassembling our own copy (the click routine at osos
+      `0xA69DC`: bit 0 = speaker, bit 1 = headphones, so Apple's hidden choices were swapped). Builds
+      on the 5.5G backup and both 5G copies; off again gives the input byte for byte. Tested on a
+      device by the user: works (2026-12-05).
+
+### 12b. Easier Quick Scroll activation (optional switch)
+- [ ] The letter overlay when you spin fast through a long list starts with about 20% less wheel
+      movement. Byte edit: 1 instruction (osos `0x23a534`, `cmp r1,#16` → `cmp r1,#13`). An
+      option in the app, off by default; the user tries it on the device first.
+
+### 12c. Hold Menu → main menu (probably already there)
+- [ ] Apple's 5G guide documents holding Menu to jump to the main menu, and iPod Enhanced says the
+      5.5G already has it in stock firmware 1.3 (they only added it to the 4G). Check on both
+      iPods first; only if it's missing is there anything to build.
+
+### 12d. Now Playing menu: hold Center (wanted)
+- [ ] Hold Center on Now Playing opens a menu: **Browse Album, Browse Artist, Browse Composer**
+      (shown as **Browse Producer** when the Composers rename is on), **Shuffle** (Off / Songs /
+      Albums), **Repeat** (Off / One / All), **Sleep Timer**, **Add to On-The-Go** (and *Remove
+      from On-The-Go* while playing from that playlist). A short press still works as before.
+- Extension code: two method pointers (osos `0x4fcd68`, `0x4fcd78`), prefixes on scripts 4244 and
+  4239, new script functions 5093–5099, new menu/view resources and strings, and `actions.c`
+  (about 110 lines).
+- Browse Composer is ours: iPod Enhanced has only Album and Artist. Needs the composer of the
+  playing track and the native Composers → Albums screen (open Composers is script #211, see the
+  5G port notes), plus a caption that follows the rename.
+- Their 5.5G build with this menu boots, but playback hasn't been reported yet: expect device
+  testing to take a few rounds.
+
+### 12e. Disc headings and numbered Quick Scroll (to decide)
+- [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets
+      small **Disc 1**, **Disc 2** headings with thin lines between the discs (not selectable).
+      Spinning the wheel fast in such an album jumps from disc to disc and the popup shows the
+      disc number instead of a letter. Single-disc albums are unchanged.
+- Extension code: `disc_separators.c`, `disc_render.c`, `disc_fast_scroll.c` with hooks (about
+  700 lines), the largest of these features. Build after 12d, once the extension build exists.

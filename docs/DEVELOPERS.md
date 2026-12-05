@@ -38,6 +38,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
+| `--clicker` | iPod Video (5G and 5.5G): Settings → Clicker cycles On, Off, **Speaker**, **Headphones**. Apple's code has all four, but the cycle stops after Off and the hidden two have their outputs swapped. Found by [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), checked on our copies. Tested on a device | 9 instructions |
 
 The image checksum is recalculated in every case.
 
@@ -289,6 +290,16 @@ All three patches, for the 5G build whose `osos` image is `0x735A00` bytes
 | `--composers` | `0x4BEEFA` | `69` | `4C` (genre handler #248 calls *open Composers* `0x104C` instead of *open Artists* `0x1069`) |
 | `--producers` | `0x4B5A0C`, `0x4B6744`, `0x4B7FA6`, `0x4B814C`, `0x4B884C` | `Composers` | `Producers` |
 | `--volume` | `0xA4950` | `01 00` | `00 01` (the volume-cap check `and r0, r0, #1` becomes `#0`: never capped; checksum unchanged) |
+| `--clicker` | `0x196968` (setter), `0x197E04` (first refresh), `0x19843C` (live refresh) | see below | 9 instructions |
+
+`--clicker`: the choice is the byte Settings+`0x4a` (0 On, 1 Off, 2 Speaker, 3 Headphones). The click
+routine (osos `0xA69DC`) reads flags at `0x1081D9C4`: bit 0 alone = the built-in speaker
+(`0xCD430(85, 3000)`), bit 1 alone = mixed into the audio (headphones), both = both (speaker only while
+a video plays). Stock firmware wraps after Off (`cmp r1, #1` at osos `0x192368`) and maps Speaker to
+bit 1 and Headphones to bit 0. The patch: `cmp r1, #3`; Speaker `bic #2 / orr #1`, Headphones
+`bic #1 / orr #2` (osos `0x192394`..`0x1923a8`); the two refreshes that pick the label from the flags
+swap their 2 and 3 (osos `0x193804`, `0x19381c`, `0x193e3c`, `0x193e4c`). On, Off and the saved setting's
+format stay as they are. Each edit block is checked with the instructions around it.
 
 Checksum with `--labels --composers`: `0x2C7C4881`. With all three: `0x2C7C486D` (at `0x421C`). The 5G partition also holds a
 hibernation image, so only the 512-byte sectors that differ (all inside `osos`, or `aupd` for the

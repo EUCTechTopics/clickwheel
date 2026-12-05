@@ -28,6 +28,7 @@ Patches:
   --mixes [NAME]  iPod 4G and iPod Video: rename the English "Podcasts" menus to NAME (default "Mixes"; at most 8
                characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
+  --clicker    iPod Video: Settings > Clicker also offers Speaker and Headphones (9 instructions)
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
   --logo       iPod photo and iPod Video: the boot Apple logo upside down (in the encrypted aupd image)
   --logo-image FILE   iPod photo and iPod Video: your own boot logo (photo 78x100, Video 62x78 BMP;
@@ -218,6 +219,35 @@ MODELS = {
                 'desc': 'No built-in volume limit (volume-cap check always answers "no")',
                 'edits': [(0xA4950, b'\x01\x00', b'\x00\x01')],
                 'context': [(0xA4948, bytes.fromhex('08009fe5' '940090e5'), 0xA4952, bytes.fromhex('00e2' '1eff2fe1' 'dc108710'))],
+            },
+            'clicker': {
+                # Settings > Clicker: Apple's code has four choices (On, Off, Speaker, Headphones; byte
+                # Settings+0x4a = 0..3) but the cycle wraps after Off, and the two hidden ones have their
+                # outputs swapped. The click routine (osos 0xA69DC) reads flags at 0x1081D9C4: bit 0 alone =
+                # the built-in speaker (0xCD430(85, 3000)), bit 1 alone = mixed into the audio (headphones),
+                # both = both. 9 instructions, in 3 places (found by sd-zhang/ipod-enhanced, MIT; checked on
+                # our 5.5G copy, whose osos is identical to the one they pinned):
+                # - the setter (osos 0x192368..): cmp r1,#1 -> #3 (cycle through all four); Speaker (2)
+                #   bic #1/orr #2 -> bic #2/orr #1; Headphones (3) bic #2/orr #1 -> bic #1/orr #2;
+                # - the first refresh (osos 0x193804..): bit 0 only -> 2 (Speaker), bit 1 only -> 3;
+                # - the live refresh (osos 0x193E3C..): flags 2 -> 3, flags 1 -> 2.
+                # On and Off, the saved setting's format and Apple's video rule (On = speaker only while a
+                # video plays) stay as they are.
+                'desc': 'Settings > Clicker cycles On, Off, Speaker, Headphones (9 instructions)',
+                'edits': [(0x196968, bytes.fromhex('010051e34a10c4e54a80c4c5da14d4e1000051e3030080030900000a010051e3'
+                                                   '0300c0030600000a020051e30100c003020080030200000a030051e30200c00301008003'),
+                           bytes.fromhex('030051e34a10c4e54a80c4c5da14d4e1000051e3030080030900000a010051e3'
+                                         '0300c0030600000a020051e30200c003010080030200000a030051e30100c00302008003')),
+                          (0x197E04, bytes.fromhex('0300a0e34a00c4e5070000ea020010e33720c4e50300000a0200a0e3'),
+                           bytes.fromhex('0200a0e34a00c4e5070000ea020010e33720c4e50300000a0300a0e3')),
+                          (0x19843C, bytes.fromhex('0200a0030200000a010055e30100a0130300a003'),
+                           bytes.fromhex('0300a0030200000a010055e30100a0130200a003'))],
+                'context': [(0x196944, bytes.fromhex('f010d5e1060051e1771081124a10c4150600001a4a10d4e5011081e2011ca0e1411ca0e1'),
+                             0x1969AC, bytes.fromhex('982094e50010a0e10200a0e1')),
+                            (0x197DE4, bytes.fromhex('010010e30110a0e30020a0e30600000a020010e33710c4e54a20c4150700001a'),
+                             0x197E20, bytes.fromhex('4a00c4e53610c4e5010000ea4a10c4e5')),
+                            (0x19842C, bytes.fromhex('030055e30000a0030500000a020055e3'),
+                             0x198450, bytes.fromhex('da14d4e1000051e1'))],
             },
             'dnd': {
                 # The "Do not disconnect" picture (iPodWizard index 372, ID 25561): 100x100 RGB565 in osos, with
@@ -847,6 +877,7 @@ def main():
     ap.add_argument('--mixes', nargs='?', const='Mixes', metavar='NAME',
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
+    ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
     ap.add_argument('--catalog', action='store_true',
@@ -914,7 +945,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
