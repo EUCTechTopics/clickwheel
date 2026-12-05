@@ -238,12 +238,22 @@ struct Device: Equatable {
     var capacity: Int? = nil    // whole disk, bytes
     /// USB product ID (4617 iPod Video, 4618 iPod nano 1G), to tell same-size partitions apart.
     var usbProduct: Int? = nil
+    /// The USB serial number macOS reports for the iPod (its FireWire GUID), also when SysInfo has none.
+    var usbSerial: String? = nil
     /// A firmware file opened in Clickwheel (no iPod): its model, from patch.py --detect.
     var forcedModel: IPodModel? = nil
 
     var board: String? { sysInfo["BoardHwName"] }
     var modelNumber: String? { sysInfo["ModelNumStr"] }
     var serial: String? { sysInfo["pszSerialNumber"] }
+    /// What tells this iPod apart from another of the same model: the serial number, or else the
+    /// FireWire GUID (SysInfo or USB). nil: nothing known (then one folder per model, as before).
+    var identity: String? {
+        for id in [serial, sysInfo["FirewireGuid"], usbSerial] {
+            if let id, case let clean = id.filter({ $0.isLetter || $0.isNumber }), clean.count >= 6 { return clean }
+        }
+        return nil
+    }
     var buildID: String? { sysInfo["buildID"] }
     var visibleBuildID: String? { sysInfo["visibleBuildID"] }
 

@@ -200,7 +200,7 @@ final class AppState {
     private var scanning = false
     /// False until the first diskutil scan has finished (so the UI doesn't flash "no iPod").
     var scannedOnce = false
-    private var lastSerial: String?
+    private var lastIdentity: String?
     private var lastModel: IPodModel?
 
     /// Reads SysInfo off the main thread: the first read of a removable volume can wait on a
@@ -217,8 +217,10 @@ final class AppState {
         }.value
     }
 
-    /// USB product ID of the iPod behind a disk (same lookup as scripts/usb_product.py), off the main thread.
-    nonisolated static func usbProduct(disk: String) async -> Int? {
+    struct USBInfo: Equatable { var product: Int?; var serial: String? }
+    /// USB product ID (same lookup as scripts/usb_product.py) and USB serial number of the iPod behind
+    /// a disk, off the main thread.
+    nonisolated static func usbInfo(disk: String) async -> USBInfo? {
         await Task.detached(priority: .userInitiated) {
             let r = await Runner.run("/usr/sbin/ioreg", ["-a", "-r", "-c", "IOUSBHostDevice", "-l"])
             guard r.ok, let roots = try? PropertyListSerialization.propertyList(from: Data(r.stdout.utf8), format: nil) as? [[String: Any]]
@@ -227,10 +229,22 @@ final class AppState {
                 if n["BSD Name"] as? String == disk { return true }
                 return ((n["IORegistryEntryChildren"] as? [[String: Any]]) ?? []).contains(where: holds)
             }
-            return roots.first { ($0["idVendor"] as? Int) == 1452 && holds($0) }?["idProduct"] as? Int
+            // The deepest Apple USB device that holds the disk, not a hub: an iPod is often behind an Apple
+            // hub or USB-C adapter, which hold the disk too (as scripts/usb_product.py).
+            var best: [String: Any]?
+            func walk(_ n: [String: Any]) {
+                guard holds(n) else { return }
+                if ((n["IOObjectClass"] as? String) ?? "IOUSBHostDevice") == "IOUSBHostDevice",
+                   (n["idVendor"] as? Int) == 1452, (n["bDeviceClass"] as? Int) != 9, n["idProduct"] != nil { best = n }
+                for c in (n["IORegistryEntryChildren"] as? [[String: Any]]) ?? [] { walk(c) }
+            }
+            roots.forEach(walk)
+            guard let dev = best else { return nil }
+            let serial = (dev["USB Serial Number"] as? String) ?? (dev["kUSBSerialNumberString"] as? String)
+            return USBInfo(product: dev["idProduct"] as? Int, serial: serial)
         }.value
     }
-    private var usbProducts: [String: Int] = [:]
+    private var usbProducts: [String: USBInfo] = [:]
 
     func scan(quiet: Bool) async {
         guard !scanning, firmwareFile == nil else { return }     // (paused while a firmware file is open)
@@ -271,9 +285,10 @@ final class AppState {
             if sys.isEmpty, let c = cachedSysInfo[sysKey] { sys = c }
             // cached per disk and size (macOS reuses disk names when iPods are swapped)
             let usbKey = "\(disk)|\((d["Size"] as? Int) ?? 0)"
-            if usbProducts[usbKey] == nil, let p = await Self.usbProduct(disk: disk) { usbProducts[usbKey] = p }
+            if usbProducts[usbKey] == nil, let p = await Self.usbInfo(disk: disk) { usbProducts[usbKey] = p }
             found.append(Device(disk: disk, partition: fwID, partitionSize: size, volumeName: data?["VolumeName"] as? String,
-                                mountPoint: mount, sysInfo: sys, capacity: d["Size"] as? Int, usbProduct: usbProducts[usbKey]))
+                                mountPoint: mount, sysInfo: sys, capacity: d["Size"] as? Int,
+                                usbProduct: usbProducts[usbKey]?.product, usbSerial: usbProducts[usbKey]?.serial))
         }
         let present = Set(disks.map { "\(($0["DeviceIdentifier"] as? String) ?? "")|\(($0["Size"] as? Int) ?? 0)" })
         usbProducts = usbProducts.filter { present.contains($0.key) }
@@ -298,14 +313,15 @@ final class AppState {
                 cachedSysInfo = [:]     // the next iPod may get the same disk name; SysInfo is read again
             }
             // Keep the session across the disconnect/reconnect of a reboot; reset for a different iPod.
-            let otherIPod = dev != nil && (dev?.serial != lastSerial || dev?.model != lastModel)
+            let otherIPod = dev != nil && (dev?.identity != lastIdentity || dev?.model != lastModel)
             device = dev
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
                 if otherIPod { authCache = nil }
-                if otherIPod && (lastSerial != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
+                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []
                     music = nil; songs = nil; musicFrom = nil }
-                lastSerial = dev.serial; lastModel = dev.model
+                lastIdentity = dev.identity; lastModel = dev.model
+                adoptSharedFolder(dev)
                 await loadMusic()
             }
             await refreshFiles()
@@ -443,13 +459,40 @@ final class AppState {
                           message: "Copy the folder “\(out.lastPathComponent)” to the Mac the iPod connects to, and follow README.txt in it: find the firmware partition with diskutil list, then run  sudo ./write.sh disk3s2  (your partition). restore.sh puts your backup back.")
     }
 
-    /// This iPod's folder in ~/Library/Application Support/Clickwheel (never the repository).
+    /// This iPod's folder in ~/Library/Application Support/Clickwheel (never the repository): its serial
+    /// number; without one (often on an iPod Video) iPod-<model>-<FireWire GUID>, so two iPods of the same
+    /// model never share a folder; iPod-<model> only when nothing identifies it.
     var library: URL? {
         if let demoLibrary { return demoLibrary }
         if let fileLibrary { return fileLibrary }
         guard let d = device, let m = d.model else { return nil }
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Clickwheel").appendingPathComponent(d.serial ?? "iPod-\(m.rawValue)")
+        return Self.supportFolder.appendingPathComponent(Self.folderName(d, m))
+    }
+    static var supportFolder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Clickwheel")
+    }
+    static func folderName(_ d: Device, _ m: IPodModel) -> String {
+        if let s = d.serial { return s }                       // (as before: existing folders keep their name)
+        if let id = d.identity { return "iPod-\(m.rawValue)-\(id)" }
+        return "iPod-\(m.rawValue)"
+    }
+
+    /// Until now iPods without a serial number shared iPod-<model>. When such an iPod gets its own folder,
+    /// Apple's original pictures saved there (originals/: the same for every iPod of a model, checked by
+    /// sha256 when used) are copied in. Nothing is moved or deleted; the firmware is read again anyway.
+    private func adoptSharedFolder(_ d: Device) {
+        guard demoLibrary == nil, fileLibrary == nil, d.serial == nil, d.identity != nil, let m = d.model, let lib = library else { return }
+        let fm = FileManager.default
+        let shared = Self.supportFolder.appendingPathComponent("iPod-\(m.rawValue)").appendingPathComponent("originals")
+        let mine = lib.appendingPathComponent("originals")
+        guard fm.fileExists(atPath: shared.path), !fm.fileExists(atPath: mine.path) else { return }
+        do {
+            try fm.createDirectory(at: lib, withIntermediateDirectories: true)
+            try fm.copyItem(at: shared, to: mine)
+            info("this iPod has its own folder now (\(lib.lastPathComponent)); copied Apple's original pictures from iPod-\(m.rawValue)")
+        } catch {
+            err("could not copy Apple's original pictures from iPod-\(m.rawValue): \(error)")
+        }
     }
     var current: URL? { library?.appendingPathComponent("ipod.bin") }
     var pending: URL? { library?.appendingPathComponent("pending.bin") }
@@ -695,8 +738,8 @@ final class AppState {
     private var autoCatalogTried: String?
 
     /// Adds the catalog list to the music database (kept like a Mixes change: Prepare for Sync removes it).
-    func addCatalog(quietly: Bool = false) async {
-        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+    func addCatalog(quietly: Bool = false, duringApply: Bool = false) async {
+        guard let mp = device?.mountPoint, !working || duringApply, !addingMix else { return }
         addingMix = true
         busy = "Sorting the labels' albums by catalog number"
         let r = await script("catalog_list.py", [mp])
@@ -1059,7 +1102,7 @@ final class AppState {
         if hasPending, let p = pending, let c = current {
             info("finishing an earlier install that didn't complete: \(p.lastPathComponent)")
             await paced(.install) { await self.write(auth, to: p, from: c) }
-            if flashed == nil { await remount() }
+            if flashed == nil { await remount() } else { await catalogAfterWrite() }
             return
         }
 
@@ -1083,7 +1126,33 @@ final class AppState {
         busy = "Preparing the new software"
         guard let target = await build(), let c = current else { await remount(); return }
         await paced(.install) { await self.write(auth, to: target, from: c) }
-        if flashed == nil { await remount() }
+        if flashed == nil { await remount() } else { await catalogAfterWrite() }
+    }
+
+    /// After a written Apply with the catalog order on: mount the iPod's music volume again and add the
+    /// catalog list if the database lacks it (e.g. Finder removed it at a sync), before the success
+    /// screen offers Eject. Otherwise the iPod restarts with the albums under Labels unsorted until it
+    /// is connected again. Without the catalog order nothing changes (the volume stays unmounted).
+    private func catalogAfterWrite() async {
+        guard catalogAfterApply, catalogOnIPod else { return }
+        busy = "Checking the catalog order"
+        await remount()
+        for _ in 0..<40 where device?.mountPoint == nil {          // up to ~20 s for macOS to mount it
+            try? await Task.sleep(for: .milliseconds(500))
+            await scan(quiet: true)
+        }
+        guard device?.mountPoint != nil else {
+            info("the iPod's music volume didn't mount; the catalog order is checked when it's connected again")
+            return
+        }
+        await scanMixes()
+        if catalogNeeded {
+            autoCatalogTried = musicFrom
+            await addCatalog(quietly: true, duringApply: true)
+        } else if mixScan?.catalog == true {
+            info("the catalog order is in the music database")
+        }
+        catalogAfterApply = false
     }
 
     /// write_fd.py: change the iPod from `from` to `to` (only the differing sectors) and read back.
@@ -1298,7 +1367,7 @@ final class AppState {
         r += log.suffix(150).map { "\($0.time.formatted(date: .omitted, time: .standard)) \($0.kind == .cmd ? "$ " : "")\($0.text)" }
         var text = r.joined(separator: "\n")
         // Serial numbers are unique strings: removed wherever they appear (e.g. the Library folder name).
-        for id in Set([device?.serial, device?.sysInfo["FirewireGuid"]].compactMap { $0 }) where id.count >= 6 {
+        for id in Set([device?.serial, device?.sysInfo["FirewireGuid"], device?.usbSerial, device?.identity].compactMap { $0 }) where id.count >= 6 {
             text = text.replacingOccurrences(of: id, with: "<serial>")
         }
         // The iPod's name can be an ordinary word (often just "iPod"): only removed where it is used as

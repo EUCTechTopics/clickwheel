@@ -335,12 +335,18 @@ In the order we plan to build them:
   real-dump round trips with the menu and every switch, the code's rebuild check. The extension now
   uses ~127 KB.
 
-- [ ] App: after Apply, the catalog list in the music database is checked only once the iPod's
-      volume is mounted again; ejecting right away skips that until the next connect (seen
-      2026-12-05: the label view was unsorted because Finder had removed the list). Let the success
-      screen wait for that check before offering Eject.
-- [ ] The app keeps one folder per model when an iPod reports no serial number (`iPod-55g`), so two
-      5.5Gs share it and overwrite each other's firmware copy. Give each iPod its own folder.
+- [x] App: after a successful Apply the iPod's music volume stayed unmounted, so the catalog list
+      was checked only at the next connect (seen 2026-12-05: the label view was unsorted because
+      Finder had removed the list). Now an Apply with the catalog order on mounts the volume again,
+      adds the list if it's missing, and only then shows the success screen with Eject (tested on the
+      5G, 2026-12-05).
+- [x] The app kept one folder per model when an iPod reports no serial number (`iPod-55g`), so two
+      5.5Gs shared it and overwrote each other's firmware copy. Now `iPod-<model>-<FireWire GUID>` (the
+      USB serial number, or SysInfo's FirewireGuid); Apple's original pictures are copied in from the
+      shared folder, nothing is moved or deleted (2026-12-05; seen working with a 5.5G). The USB lookup
+      also took the Apple hub / USB-C adapter in front of the iPod for the iPod (product 4111 instead
+      of 4617; a nano behind a hub would have read as a 5G): it now takes the deepest Apple USB device
+      that isn't a hub, in the app and in `scripts/usb_product.py` (`tests/test_usb_product.py`).
 
 ### 12e. Disc headings and numbered Quick Scroll (to decide)
 - [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets
