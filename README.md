@@ -30,6 +30,7 @@ everything off and press Apply to put Apple's original software back.
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
 | **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
+| **Now Playing menu** | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod Video (tested on a 5th generation).* |
 | **Choose where the clicker sounds** | Settings → Clicker also offers **Speaker** (the click only from the iPod's own speaker, not in your headphones) and **Headphones**. Apple built these choices in but hid them. *iPod Video.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
@@ -48,7 +49,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 | iPod | Software | What you can change |
 |---|---|---|
 | iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes |
-| iPod photo / iPod color | 1.2.1 | Everything except the catalog order and the clicker choices |
+| iPod photo / iPod color | 1.2.1 | Everything except the catalog order, the clicker choices and the Now Playing menu |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
 | iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, through a firmware file (see below) |

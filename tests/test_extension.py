@@ -26,7 +26,7 @@ def synthetic(model, unlisted=0, seed=1):
     osos = bytearray(rnd.randbytes(olen))
     osos[X.OLD_MARKER:] = X.MARKER + bytes(olen - X.OLD_MARKER - 4)
     for o, v in X.APPLE_WORDS.items():
-        if o < X.ROOT:
+        if not X.ROOT <= o < X.ROOT + 12 + 16 * 8:     # (the resource root is written below)
             struct.pack_into('<I', osos, o, v)
     R = X.ROOT
     struct.pack_into('<III', osos, R, 3, 0x6854, 8)

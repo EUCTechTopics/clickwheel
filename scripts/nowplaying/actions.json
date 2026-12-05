@@ -1,0 +1,10 @@
+{
+  "address": 7562240,
+  "size": 1572,
+  "sha256": "a3f1035ee0397d43ffb93a25d4ae8598b14a1a1d8e0a9c38b84c1a98efe0a2a5",
+  "symbols": {
+    "actions_artist": 7562240,
+    "actions_composer": 7562716,
+    "actions_album": 7562748
+  }
+}

@@ -21,7 +21,10 @@ the extension. strip() is exact: extend() moves the block only into bytes that a
 Nothing here touches a device; all functions take and return bytes.
 """
 import hashlib
+import importlib.util
+import os
 import struct
+import sys
 
 ENTRY = 0x4200                 # image directory: 40-byte entries (as in patch.py)
 EXT_START = 0x736000           # osos offset of the extension (past Apple's length on both models)
@@ -51,16 +54,32 @@ APPLE_WORDS = {
     ROOT + 12 + 16 * 4 + 4: 991, ROOT + 12 + 16 * 4 + 12: 0x1568,
     ROOT + 12 + 16 * 5 + 4: 1, ROOT + 12 + 16 * 5 + 12: 0x43DC,
     ROOT + 12 + 16 * 7 + 4: 619, ROOT + 12 + 16 * 7 + 12: 0x4B50,
+    # the music screen's select methods (artist, composer, album): the Now Playing menu's code
+    0x4FCD68: 0x1E969C, 0x4FCD70: 0x1EA5EC, 0x4FCD78: 0x1E8E04,
 }
 
 # Features (bits in the header). exp-layout: no new behaviour, only the new layout and relocated
 # copies of the script table and the Menu, Str and View directories (the iPod then reads them from
 # the extension): the device test of the layout before real features use it.
-FEATURES = {'exp-layout': 1}
+# npmenu: the Now Playing menu (hold Center), scripts/nowplaying.py and nowplaying/actions.bin.
+FEATURES = {'exp-layout': 1, 'npmenu': 2}
 
 
 class ExtensionError(Exception):
     pass
+
+
+def _nowplaying():
+    """scripts/nowplaying.py, loaded by its path: the app runs Python isolated (-I), which leaves the
+    scripts' folder off sys.path."""
+    mod = sys.modules.get('nowplaying')
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(
+            'nowplaying', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nowplaying.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules['nowplaying'] = mod
+    return mod
 
 
 def u32(b, o):
@@ -175,13 +194,36 @@ def build_osos(base_osos, features, block_len=0):
     words = {}                          # osos offset -> new word
     dirs = resource_dirs(base_osos)
     base = ROOT + u32(base_osos, ROOT + 4)
-    # exp-layout (and every later feature): the script table and the Menu, Str and View directories
-    # are read from copies in the extension. Unchanged rows keep their order and their payloads.
+    updates = {tag: {} for tag in RESOURCE_TAGS}       # {tag: {key: new payload}}
     tcmd = resource(base_osos, 'TCmd', 0x2380)
-    tcmd_at = put(tcmd)
+    if 'npmenu' in features:
+        nowplaying = _nowplaying()
+        blob, meta = nowplaying.code()
+        if meta['address'] != PAYLOAD or put(blob) != PAYLOAD:
+            raise ExtensionError('actions.bin was not linked for this address')
+        try:
+            res, scripts = nowplaying.changes(base_osos, lambda t, k: resource(base_osos, t, k),
+                                              lambda t: {k for k, _, _ in dirs[t][2]})
+            tcmd = nowplaying.merge_scripts(tcmd, scripts)
+        except ValueError as e:
+            raise ExtensionError(f'Now Playing menu: {e}')
+        for tag, new in res.items():
+            updates[tag].update(new)
+        for o, (apple, name) in nowplaying.METHODS.items():
+            words[o] = meta['symbols'][name]
+    # Every feature: the script table (rebuilt or a copy) and the Menu, Str and View directories are
+    # read from the extension. Apple's rows keep their payloads; changed and new rows point into the
+    # extension; rows stay sorted by key (as Apple's are).
+    updates['TCmd'][0x2380] = tcmd
     for tag in RESOURCE_TAGS:
         count, _, rows = dirs[tag]
-        rows = [(k, (tcmd_at if (tag, k) == ('TCmd', 0x2380) else o) - base, s) for k, o, s in rows]
+        table = {k: (o, sz) for k, o, sz in rows}
+        if len(table) != len(rows) or [k for k, _, _ in rows] != sorted(table):
+            raise ExtensionError(f'resource directory {tag!r} is not sorted or has duplicates')
+        for k in sorted(updates[tag]):
+            data = updates[tag][k]
+            table[k] = (put(data), len(data))
+        rows = [(k, table[k][0] - base, table[k][1]) for k in sorted(table)]
         at = put(b''.join(struct.pack('<III', *r) for r in rows))
         h = ROOT + 12 + 16 * RESOURCE_TAGS[tag]
         words[h + 4] = len(rows)

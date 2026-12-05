@@ -149,6 +149,29 @@ appears in the 8 bytes after the table.
 operand of #248's last `NAME` from `0x1069` to `0x104C`: one byte at `osos+0x4BA8FA`
 (partition `0x4BEEFA`), `69` → `4C`.
 
+## Now Playing: the composer of the playing track (iPod Video, 2026-12-05)
+
+For Browse Composer in the Now Playing menu (`--npmenu`; artist and album come from iPod Enhanced).
+The music screen (class 33) has one select method per browse category, next to each other in its
+member-pointer records:
+
+| Selector | Record | Method | Selection | Query setter | Filter | Mode (all / one) |
+|---|---|---|---|---|---|---|
+| `0x10F` artist | `0x4FCD68` | `0x1E969C` | `+0x3F0` | `0xB2620` | `+0x228` | 4 / 5 |
+| `0x110` composer | `0x4FCD70` | `0x1EA5EC` | `+0x3F4` | `0xB26CC` | `+0x428` | 6 / 7 |
+| `0x111` album | `0x4FCD78` | `0x1E8E04` | `+0x3F8` | `0xB25A8` | `+0x628` | 8 / 9 |
+| `0x112` genre | (`0x4FCD80`) | `0x1E8E80` | `+0x3FC` | `0xB2810` | `+0x28` | 2 / 3 |
+
+Which track field is the composer: the track filter `0x1142A8` compares each of the query's four
+name filters with its own field getter (through `0x91C7C`): `+0x28` with field `+0x40` (genre),
+`+0x228` with `+0x2C` (artist), `+0x428` with **`+0x3C`** (composer), `+0x628` with `+0x34` (album).
+The copy-out getter for `+0x3C` is `0x9F9D4` (the counterpart of `0x9F8F0` artist and `0x9F8A4`
+album). Composer and artist names share the database's string pool (`+0xE0`; albums `+0x138`).
+Apple's own composer path is script 4175: selector `0x110` with the row, then script 4180
+`(0x6380, 0x63AE)`, the albums opener that skips to the songs when there is one album; Browse
+Composer opens the Albums screen (4184) directly, like iPod Enhanced's Browse Artist. Checked in the
+emulator (`tests/native/`): the filter, mode and album list for a composer, then the songs.
+
 ## Browse lists and sort order (iPod Video)
 
 Found for the catalog patch (`--catalog`), 2026-12. Offsets are `osos` offsets; the code runs at

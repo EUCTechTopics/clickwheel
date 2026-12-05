@@ -38,6 +38,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
 | `--volume` | All models: removes the built-in (European) volume limit; then raise Settings → Volume Limit. Tested on a device on the iPod Video and the 4G; the photo is untested (needs a European unit: US iPods have no cap). Loud music can damage your hearing | 2 bytes |
+| `--npmenu` | iPod Video (5G and 5.5G): hold Center on Now Playing for Browse Album / Artist / Composer (Producer with `--producers`), Shuffle, Repeat, Sleep Timer and Add to / Remove from On-The-Go. Lives in the extension (below): the first Apply moves the images after osos. Ported from [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), Browse Composer added. Tested on a device (5G; the 5.5G not yet) | extension (~127 KB) |
 | `--clicker` | iPod Video (5G and 5.5G): Settings → Clicker cycles On, Off, **Speaker**, **Headphones**. Apple's code has all four, but the cycle stops after Off and the hidden two have their outputs swapped. Found by [iPod Enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT), checked on our copies. Tested on a device | 9 instructions |
 
 The image checksum is recalculated in every case.
@@ -265,6 +266,53 @@ or with no label selected (Albums, Artists ▸ …, Labels ▸ All), nothing cha
 player's maximum volume 216 instead of 256; `and r0, r0, #1` becomes `and r0, r0, #0`, so it is
 never capped. Two bytes swap places, so the checksum doesn't change. Only European iPods have the
 flag set; on others the patch changes nothing you can hear. Tested on a device.
+
+### The extension and `--npmenu` (iPod Video)
+
+Some features need more room than osos has spare (0x140 bytes). `scripts/extension.py` makes osos a
+fixed 256 KiB longer (`0x776000`) and moves everything after it down by the same amount, as one
+block: rsrc, aupd, hibe, plus any data directly after hibe up to the first run of zeros as long as
+the shift (the 5G has ~17 MB of older data there; one 5.5G has old FAT leftovers near the end of
+the partition, which stay put). This is the layout iPod Enhanced uses; tested on a 5G and a 5.5G.
+
+- At osos `0x736000` a header (`CWEX`, version, features, Apple's osos length, the end of the used
+  part, the moved length, the words changed in Apple's osos with their old and new values, a
+  sha256 of the payload). Clickwheel checks each old value against its own table (`APPLE_WORDS`).
+- Words changed in place: the logical end `+0xE8` and the startup pointers `+0x308`/`+0xDEC` (the
+  memory after the image starts later: the extension costs ~127 KB of it, like iPod Enhanced's
+  build), Apple's end marker `0x7358C0` (a new `55AA55AA` marker ends the image), the resource
+  root's count and directory offset for Menu, Str, TCmd and View, and with `--npmenu` the music
+  screen's select methods `0x4FCD68` / `0x4FCD70` / `0x4FCD78` (artist, composer, album).
+- The payload: `scripts/nowplaying/actions.bin` at `0x736400` (only with `--npmenu`), then new or
+  replaced resources, the script table (rebuilt with the added functions, or an unchanged copy),
+  and new directories for Menu, Str, TCmd and View (sorted, as Apple's). Apple's own payloads stay
+  where they are; the copy of the script table is always made from Apple's table as it is, so
+  `--composers` / `--albums` keep working.
+- `patch.py` judges every patch on `extension.strip()` of the input and builds the extension again
+  at the end, checking that it strips back to the result. With the extension on, other switches
+  still write only osos sectors (and the directory's).
+- `write_fd.py` accepts a layout change (the extension switched on or off) only when both images
+  pass `extension.verify()` and, without the extension, differ only in osos/aupd. It writes the
+  moved block in 1 MiB runs, the image directory's sector last (after an `fsync`), and reads
+  everything back. Interrupted: Apply again finishes it (the iPod may not start until then; disk
+  mode still works). `package.py` (Save for Another Mac) refuses a layout change.
+- `--npmenu`: `scripts/nowplaying.py` builds the menus, views, strings and scripts (5093–5100; 4244
+  and 4239 get a prefix registering / removing hold Center), `actions.c` the native part. Browse
+  Composer: track field `+0x3C` (getter `0x9F9D4`), query filter `+0x428`, mode 7, selector `0x110`
+  (see REVERSE_ENGINEERING.md). The label follows the English Composers string (Producers).
+- The hidden experiment `exp-layout` makes the same layout with only unchanged copies (the device
+  test of the layout).
+
+**Developer toolchain** (not needed for the app or the normal tests): `.venv-dev/` holds Python 3.13
+(the archive `app/bundle_python.sh` downloads) with `ziglang` (for `ld.lld`), `pyelftools` and
+`unicorn`. `tools/build_nowplaying.py` rebuilds `actions.bin` with Apple's clang
+(`--check` compares with the committed file); `tests/native/` runs the menu in an ARM emulator on the
+built firmware: Apple's script VM, history, widgets, query and album index (33 tests, ported from
+iPod Enhanced, Browse Composer added):
+
+```sh
+.venv-dev/python/bin/python3 -m unittest discover -s tests/native -v
+```
 
 ### Checksum
 

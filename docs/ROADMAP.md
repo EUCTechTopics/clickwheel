@@ -317,7 +317,7 @@ In the order we plan to build them:
 - **Stage 1, the layout (built 2026-12-05; 5G device-tested 2026-12-05: starts, label albums in catalog order, renames, clicker, playback, Menu + Select restart all work; switched off again, still works. 5.5G device-tested 2026-12-05 too: starts, all tweaks, playback, sleep/wake, Menu + Select restart. That 5.5G has old FAT leftovers after hibe: the moved block now ends at the first run of zeros as long as the shift, its length is in the header):** `scripts/extension.py`.
   osos is a fixed 256 KiB longer (`0x776000`), and everything after it moves down as one block
   (5.5G 38 MiB, 5G 55 MiB including the unlisted data after hibe). A header at osos `0x736000`
-  records the 15 words changed in place, each checked against Apple's value. patch.py works on
+  records the 12 words changed in place (15 with the menu), each checked against Apple's value. patch.py works on
   `strip()` of the input and builds the extension again at the end. The writer accepts a layout
   change only when both images check out and nothing else changes along; it writes the directory
   last, in 1 MiB runs, with real progress. Hidden experiment `exp-layout` (no visible change; the
@@ -325,6 +325,22 @@ In the order we plan to build them:
   `tests/test_extension.py` (round trips, refusals, layout writes, an interrupted write) and the
   real-dump round trips with every switch. The extension uses about 110 KB of the free memory after
   the image (as in iPod Enhanced's build).
+- **Stage 2, the menu (built 2026-12-05; device-tested on the 5G 2026-12-05: every action, Browse Producer, with all other tweaks; switching the catalog order off and on with the menu on wrote 4 sectors. The 5.5G: still to test):** `--npmenu` and the app
+  switch "Hold Center on Now Playing for a menu". `scripts/nowplaying.py` + `nowplaying/actions.c`
+  (ported; its output is byte-identical to iPod Enhanced's except the added Browse Composer row,
+  script 5100 and two strings). Browse Composer: track field `+0x3C`, query filter `+0x428`, mode 7,
+  selector `0x110`, found in the track filter `0x1142A8` (REVERSE_ENGINEERING.md); the label says
+  Producer with the Producers rename. Tests: 33 emulator tests on the built firmware
+  (`tests/native/`, Browse Composer in every browse test; two deliberate faults were caught), the
+  real-dump round trips with the menu and every switch, the code's rebuild check. The extension now
+  uses ~127 KB.
+
+- [ ] App: after Apply, the catalog list in the music database is checked only once the iPod's
+      volume is mounted again; ejecting right away skips that until the next connect (seen
+      2026-12-05: the label view was unsorted because Finder had removed the list). Let the success
+      screen wait for that check before offering Eject.
+- [ ] The app keeps one folder per model when an iPod reports no serial number (`iPod-55g`), so two
+      5.5Gs share it and overwrite each other's firmware copy. Give each iPod its own folder.
 
 ### 12e. Disc headings and numbered Quick Scroll (to decide)
 - [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets

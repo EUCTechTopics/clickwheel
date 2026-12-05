@@ -29,6 +29,8 @@ Patches:
                characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
   --clicker    iPod Video: Settings > Clicker also offers Speaker and Headphones (9 instructions)
+  --npmenu     iPod Video: hold Center on Now Playing: Browse Album / Artist / Composer, Shuffle, Repeat,
+               Sleep Timer, On-The-Go (in the extension: osos 256 KiB longer, the images after it moved)
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
   --logo       iPod photo and iPod Video: the boot Apple logo upside down (in the encrypted aupd image)
   --logo-image FILE   iPod photo and iPod Video: your own boot logo (photo 78x100, Video 62x78 BMP;
@@ -890,6 +892,8 @@ def main():
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
+    ap.add_argument('--npmenu', action='store_true',
+                    help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move)')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
     ap.add_argument('--catalog', action='store_true',
@@ -971,7 +975,10 @@ def main():
             experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos 256 KiB longer, images moved; '
                                                   'scripts and menus read from copies), no visible change',
                                           'experimental': True, 'extension': True, 'edits': [], 'context': []}
-            ext_names = {'exp-layout'}
+            patches = dict(patches, npmenu={
+                'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
+                        'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
+            ext_names = {'exp-layout', 'npmenu'}
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')
@@ -980,7 +987,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu'):
         if getattr(a, n) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:

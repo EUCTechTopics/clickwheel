@@ -193,6 +193,30 @@ class RealBackups(unittest.TestCase):
             self.assertEqual(build('--model', model, '-i', go('ext-logo-chk.bin', go('ext-logo2.bin', ext, '--logo'), '--labels'),
                                    '--check')['patches']['logo']['state'], 'applied')
 
+        # the Now Playing menu: on with every tweak, then off again; the label follows Producers
+        np = go('np.bin', stock, '--exact', '--npmenu', *on)
+        rep = build('--model', model, '-i', np, '--check')
+        self.assertTrue(rep['patchable'], rep)
+        self.assertEqual(rep['patches']['npmenu']['state'], 'applied')
+        self.assertEqual(rep['extension'], ['npmenu'])
+        L = X.layout(read(np))
+        osos_np = read(np)[L['start']:L['start'] + L['length']]
+        person = 'Producer' if '--producers' in on else 'Composer'
+        self.assertEqual(X.resource(osos_np, 'Str ', 0x710F), f'Browse {person}\0'.encode())
+        same(go('np-off.bin', np, '--exact'), stock, 'Now Playing menu with every tweak, then off')
+        same(go('np-only-off.bin', np, '--exact', *on), every, 'Now Playing menu off, tweaks kept')
+        if '--producers' in on:         # Producers off with the menu on: the label changes, no layout change
+            r = build('--model', model, '-i', np, '-o', os.path.join(tmp, 'np-comp.bin'), '--exact', '--npmenu',
+                      *[f for f in on if f != '--producers'])
+            self.assertTrue(r['ok'], r)
+            self.assertFalse(r['layout_change'])
+            c = read(os.path.join(tmp, 'np-comp.bin'))
+            self.assertEqual(X.resource(c[L['start']:L['start'] + L['length']], 'Str ', 0x710F), b'Browse Composer\0')
+        # exp-layout to npmenu: same layout, only osos sectors
+        r = build('--model', model, '-i', ext, '-o', os.path.join(tmp, 'ext-np.bin'), '--npmenu')
+        self.assertTrue(r['ok'], r)
+        self.assertFalse(r['layout_change'])
+
         # writing: stock -> extension -> stock on a file standing in for the iPod
         self.write_file(model, read(stock), read(ext), tmp)
         self.write_file(model, read(ext), read(stock), tmp)

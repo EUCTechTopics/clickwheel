@@ -1,0 +1,291 @@
+"""The Now Playing menu (hold Center) for the iPod Video 1.3 firmware: menus, views, strings, scripts.
+
+Ported from iPod Enhanced (github.com/sd-zhang/ipod-enhanced, targets/ipod55g/actions.py and
+scripts.py), Copyright (c) 2026 sd-zhang, MIT License (see THIRD_PARTY_NOTICES.txt). Clickwheel adds
+Browse Composer (shown as Browse Producer when the Composers menu is renamed Producers) and checks
+every Apple record it reuses. The native helpers are scripts/nowplaying/actions.c (actions.bin).
+
+extension.py calls changes() with Apple's osos (with any byte patches) and puts the result in the
+extension: resources are added or replaced (Apple's own payloads stay where they are), the script
+table is rebuilt with the added functions, and three method pointers point at actions.bin.
+
+Script bytecode (the firmware's script VM): 3b symbol, 35 member, 39 call frame, 3a argument count,
+58 integer, 22 negate, 07/08 branch if false/true, 02 discard, 43 05 return true. Records: five
+halfwords (id, parameters, locals, 6, code length), the code (even length), a halfword trailer.
+"""
+import json
+import os
+import struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Added script functions (Apple's highest id is 5092)
+OPEN, SCREEN, ALBUM, ARTIST, PARENTS, ADD, REMOVE, COMPOSER = 5093, 5094, 5095, 5096, 5097, 5098, 5099, 5100
+# Added views / lists / menus (one each for: Add to On-The-Go, Remove from On-The-Go, neither)
+VIEW, LIST, MENU = 0x7100, 0x7101, 0x7102
+REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU = 0x7107, 0x7108, 0x7109
+EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU = 0x710A, 0x710B, 0x710C
+# Added strings
+S_ALBUM, S_ARTIST, S_ALBUM_TITLE, S_ARTIST_TITLE, S_ADD, S_REMOVE = 0x7103, 0x7104, 0x7105, 0x7106, 0x710D, 0x710E
+S_COMPOSER, S_COMPOSER_TITLE = 0x710F, 0x7110
+
+# Script globals and selectors (iPod Enhanced's targets/ipod55g/README.md)
+APP, RENDERER, MUSIC = 0x1392, 0x1393, 0x13A4
+SEL_ARTIST, SEL_COMPOSER, SEL_ALBUM = 0x10F, 0x110, 0x111
+# The music screen's member-pointer records of those selectors: Apple's targets, and the code's
+METHODS = {0x4FCD68: (0x1E969C, 'actions_artist'), 0x4FCD70: (0x1EA5EC, 'actions_composer'),
+           0x4FCD78: (0x1E8E04, 'actions_album')}
+# The English "Composers" string Clickwheel's Producers rename changes (osos offset; 5G partition 0x4B5A0C)
+COMPOSERS_STRING = 0x4B140C
+
+
+def code():
+    """actions.bin and its metadata (address, symbols), checked against each other."""
+    import hashlib
+    with open(os.path.join(HERE, 'nowplaying', 'actions.bin'), 'rb') as f:
+        blob = f.read()
+    with open(os.path.join(HERE, 'nowplaying', 'actions.json')) as f:
+        meta = json.load(f)
+    if len(blob) != meta['size'] or hashlib.sha256(blob).hexdigest() != meta['sha256']:
+        raise ValueError('scripts/nowplaying/actions.bin is damaged (does not match actions.json)')
+    return blob, meta
+
+
+def op(code_, n):
+    return bytes([code_]) + struct.pack('>H', n)
+
+
+def integer(n):
+    return op(0x58, abs(n)) + (b'\x22' if n < 0 else b'')
+
+
+def symbol(n):
+    return op(0x3B, n)
+
+
+def call(command, *args, owner=None, keep=False):
+    target = symbol(command) if owner is None else symbol(owner) + op(0x35, command)
+    return target + b'\x39' + b''.join(args) + op(0x3A, len(args)) + (b'' if keep else b'\x02')
+
+
+def method(selector, *args, owner=APP, keep=False):
+    return call(selector, *args, owner=owner, keep=keep)
+
+
+def records(blob):
+    """A resource holding a counted list of length-prefixed records -> the records (with length)."""
+    count = struct.unpack_from('<I', blob, 0)[0]
+    pos, rows = 4, []
+    for _ in range(count):
+        n = struct.unpack_from('<I', blob, pos)[0] + 4
+        rows.append(blob[pos:pos + n])
+        pos += n
+    if pos != len(blob):
+        raise ValueError('resource record bounds')
+    return rows
+
+
+def make_record(atom, code_, parameters=0, locals_=0):
+    if not 0 <= atom < 0xFFFF or not 0 <= parameters <= 0xFFFF or not 0 <= locals_ <= 0xFFFF:
+        raise ValueError('invalid script header')
+    code_ = code_ + bytes(len(code_) % 2)      # the trailer is a halfword: keep the code length even
+    if len(code_) > 0xFFFF:
+        raise ValueError('script too large')
+    return struct.pack('<5H', atom, parameters, locals_, 6, len(code_)) + code_ + b'\0\0'
+
+
+def script_table(tcmd):
+    """(header end, count, explicit ids, offsets, body start) of the TCmd 0x2380 blob."""
+    head = 8 + 4 * struct.unpack_from('<H', tcmd, 6)[0]
+    count, explicit = struct.unpack_from('<HH', tcmd, head)
+    directory = (head + 4 + 2 * explicit + 3) & ~3
+    offsets = struct.unpack_from(f'<{count + 1}I', tcmd, directory)
+    body = directory + 4 * (count + 1)
+    if offsets[0] != 0 or body + offsets[-1] > len(tcmd):
+        raise ValueError('invalid script table bounds')
+    return head, count, explicit, offsets, body
+
+
+def script_functions(tcmd):
+    """{id: complete record} of the script table."""
+    head, count, explicit, offsets, body = script_table(tcmd)
+    out = {}
+    for start, end in zip(offsets, offsets[1:]):
+        r = tcmd[body + start:body + end]
+        atom, _, _, _, length = struct.unpack_from('<5H', r)
+        if atom in out or 10 + length > len(r):
+            raise ValueError('invalid script record')
+        out[atom] = r
+    return out
+
+
+def merge_scripts(tcmd, updates):
+    """The script table with records replaced or added; Apple's order and ids stay as they are."""
+    head, count, explicit, offsets, body = script_table(tcmd)
+    ids = tcmd[head + 4:head + 4 + 2 * explicit]
+    rows, seen = [], set()
+    for start, end in zip(offsets, offsets[1:]):
+        r = tcmd[body + start:body + end]
+        atom = struct.unpack_from('<H', r)[0]
+        if atom in seen:
+            raise ValueError('duplicate original function')
+        rows.append((atom, updates.get(atom, r)))
+        seen.add(atom)
+    added = sorted(set(updates) - seen)
+    rows.extend((a, updates[a]) for a in added)       # new functions join the explicit-id table
+    for atom, r in rows:
+        if len(r) < 12 or len(r) % 2 or struct.unpack_from('<H', r)[0] != atom:
+            raise ValueError('invalid function record')
+        if struct.unpack_from('<H', r, 8)[0] % 2 or 12 + struct.unpack_from('<H', r, 8)[0] > len(r):
+            raise ValueError('invalid function trailer')
+    header = bytearray(tcmd[:head])
+    top = max(struct.unpack_from('<H', tcmd)[0], max(updates) + 1)
+    if top > 0xFFFF:
+        raise ValueError('function id overflow')
+    struct.pack_into('<H', header, 0, top)
+    header.extend(struct.pack('<HH', len(rows), explicit + len(added)))
+    header.extend(ids + b''.join(struct.pack('<H', a) for a in added))
+    header.extend(bytes(-len(header) % 4))
+    positions, payload = [0], bytearray()
+    for _, r in rows:
+        payload.extend(r)
+        positions.append(len(payload))
+    header.extend(struct.pack(f'<{len(positions)}I', *positions))
+    return bytes(header + payload + tcmd[body + offsets[-1]:])
+
+
+def u32(b, o):
+    return struct.unpack_from('<I', b, o)[0]
+
+
+def changes(osos, resource, keys):
+    """(resource updates {tag: {key: payload}}, script updates {id: record}) for Apple's osos.
+    resource(tag, key) -> payload; keys(tag) -> the set of keys in Apple's directory."""
+    finish = b'\x43\x05'
+    name = bytes(osos[COMPOSERS_STRING:COMPOSERS_STRING + 9])
+    if name not in (b'Composers', b'Producers'):
+        raise ValueError(f'unexpected English Composers string {name!r}')
+    person = 'Producer' if name == b'Producers' else 'Composer'
+
+    def title(key):
+        return call(4020, integer(0x80), integer(key))
+
+    # Hold Center: normalise the transient Now Playing controls (4252 false), title, push the actions
+    # screen, and let the pending Center release go to 4008 (so it doesn't pick a row).
+    opening = (call(4252, b'\x42') + title(VIEW) + method(0x88, symbol(SCREEN))
+               + method(0x7C, integer(3), integer(0x6F), symbol(4008)) + finish)
+    # The actions screen: Apple's menu and playback keys, background, and the view for the current
+    # On-The-Go context (album selector, operation -5).
+    screen = (call(4012) + call(4073) + method(0x9D, integer(0x5FBA), owner=RENDERER)
+              + call(3981, method(SEL_ALBUM, integer(-5), owner=MUSIC, keep=True)) + finish)
+    # Rebuild plain parents (Home 3969, Now Playing 4246, actions) without drawing them.
+    parents = call(3969) + call(4246) + title(VIEW) + method(0x88, symbol(SCREEN)) + finish
+
+    def browse(selector, heading, destination):
+        show = title(heading) + destination
+        # 3986(PARENTS, true): rebuild the history with drawing suppressed (global 0x1394 true).
+        normalize = call(3986, symbol(PARENTS), b'\x43')
+        # Plain parents already (operation -4)? Then skip the rebuild (branch if true, 0x08).
+        prepare = (method(SEL_ALBUM, integer(-4), owner=MUSIC, keep=True)
+                   + op(0x08, 3 + len(normalize)) + normalize)
+        body = (prepare + method(selector, integer(-3), owner=MUSIC, keep=True)
+                + op(0x07, 3 + len(show)) + show)
+        # Only with a name to browse to (operation -2); otherwise nothing happens.
+        return method(selector, integer(-2), owner=MUSIC, keep=True) + op(0x07, 3 + len(body)) + body + finish
+
+    # Albums of the artist / composer: Apple's album count (0x127) and Albums screen (4184), always
+    # (Apple's 4180 skips to the songs when there is one album).
+    albums = (method(0x127, owner=MUSIC) + method(0x7E, integer(3), integer(0x10))
+              + method(0x88, symbol(4184)) + method(0x8C, symbol(4073)))
+    scripts = {
+        OPEN: make_record(OPEN, opening, parameters=1),
+        SCREEN: make_record(SCREEN, screen, parameters=1),
+        ALBUM: make_record(ALBUM, browse(SEL_ALBUM, S_ALBUM_TITLE, call(4162, b'\x42')), parameters=1),
+        ARTIST: make_record(ARTIST, browse(SEL_ARTIST, S_ARTIST_TITLE, albums), parameters=1),
+        COMPOSER: make_record(COMPOSER, browse(SEL_COMPOSER, S_COMPOSER_TITLE, albums), parameters=1),
+        PARENTS: make_record(PARENTS, parents),
+    }
+    for atom, operation in ((ADD, -6), (REMOVE, -7)):     # flash the row on success
+        body = method(SEL_ALBUM, integer(operation), owner=MUSIC, keep=True)
+        flash = method(0xCC, integer(5), owner=RENDERER)
+        scripts[atom] = make_record(atom, body + op(0x07, 3 + len(flash)) + flash + finish, parameters=1)
+    original = script_functions(resource('TCmd', 0x2380))
+    if max(original) >= OPEN:
+        raise ValueError('script ids already in use')
+    # Now Playing's activation (4244) registers hold Center; the shared cleanup (4239) removes it.
+    for atom, prefix in ((4244, method(0x7C, integer(2), integer(0x6F), symbol(OPEN))),
+                         (4239, method(0x7D, integer(2), integer(0x6F)))):
+        r = original[atom]
+        argc, locals_ = struct.unpack_from('<2H', r, 2)
+        size = struct.unpack_from('<H', r, 8)[0]
+        scripts[atom] = make_record(atom, prefix + r[10:10 + size], parameters=argc, locals_=locals_)
+
+    updates = {'View': {}, 'Menu': {}, 'Str ': {}}
+
+    def clone(view, list_id, menu, rows):
+        # A copy of Apple's Settings screen (View 0x6017: scroll container + list 0xFFFFFE85, row
+        # view 0x6016) pointing at the new list and menu.
+        parts = [bytearray(r) for r in records(resource('View', 0x6017))]
+        for part, at, apple in ((0, 0x64, 0xFFFFFE85), (1, 0x0C, 0xFE85), (1, 0x14, 0xFFFFFE85)):
+            if u32(parts[part], at) != apple:           # (+0x0C holds the id's low halfword)
+                raise ValueError('unexpected Settings view layout')
+            struct.pack_into('<I', parts[part], at, list_id)
+        child = bytearray(resource('View', 0xFFFFFE85))
+        if u32(child, 16) != 0x6016:
+            raise ValueError('unexpected Settings list view')
+        struct.pack_into('<I', child, 16, menu)
+        updates['View'][view] = struct.pack('<I', len(parts)) + b''.join(parts)
+        updates['View'][list_id] = bytes(child)
+        updates['View'][menu] = resource('View', 0x6016)       # the row widget (View with the menu's id)
+        updates['Menu'][menu] = struct.pack('<I', len(rows)) + b''.join(rows)
+
+    action = records(resource('Menu', 0x5F78))[0]             # a plain command row
+
+    def row(command, label):
+        r = bytearray(action)
+        for at, value in ((4, 0x20), (12, command * 4 + 2), (20, label), (24, label), (32, label)):
+            struct.pack_into('<I', r, at, value)
+        return bytes(r)
+
+    settings = records(resource('Menu', 0x6016))
+    rows = [row(ALBUM, S_ALBUM), row(ARTIST, S_ARTIST), row(COMPOSER, S_COMPOSER)]
+    # Shuffle and Repeat: Apple's own Settings rows (property 0x6057 / 0x605B, group 0x6000), toggled
+    # in place by command 4320.
+    for index, prop in ((2, 0x6057), (3, 0x605B)):
+        r = bytearray(settings[index])
+        if prop.to_bytes(2, 'little') not in bytes(r) or 0x6000.to_bytes(2, 'little') not in bytes(r):
+            raise ValueError(f'unexpected Settings row {index}')
+        struct.pack_into('<I', r, 4, 0x22)
+        struct.pack_into('<H', r, 22, 0)
+        rows.append(bytes(r))
+    # Sleep Timer: Apple's Clock row (command 4326, setting 0x6081/0x6000 and its duration choices),
+    # without its Clock visibility condition.
+    sleep = [r for r in records(resource('Menu', 0x6181)) if u32(r, 12) == 4326 * 4 + 2]
+    if len(sleep) != 1 or 0x6081.to_bytes(2, 'little') not in sleep[0]:
+        raise ValueError('unexpected Sleep Timer row')
+    sleep = bytearray(sleep[0])
+    struct.pack_into('<I', sleep, 4, 0x22)
+    struct.pack_into('<H', sleep, 26, 0)
+    rows.append(bytes(sleep))
+    clone(VIEW, LIST, MENU, rows + [row(ADD, S_ADD)])
+    clone(REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU, rows + [row(REMOVE, S_REMOVE)])
+    clone(EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU, rows)
+    # Register the three screens with the root view (0x5E15), like Apple's Settings screen.
+    root = records(resource('View', 0x5E15))
+    template = [r for r in root if u32(r, 12) == 0x6017]
+    if len(template) != 1:
+        raise ValueError('unexpected root view')
+    for view in (VIEW, REMOVE_VIEW, EMPTY_VIEW):
+        r = bytearray(template[0])
+        struct.pack_into('<I', r, 12, view)
+        root.append(bytes(r))
+    updates['View'][0x5E15] = struct.pack('<I', len(root)) + b''.join(root)
+    for key, text in ((VIEW, 'Now Playing'), (S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'),
+                      (S_COMPOSER, f'Browse {person}'), (S_ALBUM_TITLE, 'Album Songs'),
+                      (S_ARTIST_TITLE, 'Artist Albums'), (S_COMPOSER_TITLE, f'{person} Albums'),
+                      (S_ADD, 'Add to On-The-Go'), (S_REMOVE, 'Remove from On-The-Go')):
+        updates['Str '][key] = text.encode() + b'\0'
+    for tag, new in updates.items():
+        if any(k in keys(tag) for k in new if k != 0x5E15):
+            raise ValueError('resource id already in use')
+    return updates, scripts
