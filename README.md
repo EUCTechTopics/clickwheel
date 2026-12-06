@@ -28,17 +28,18 @@ everything off and press Apply to put Apple's original software back.
 
 | Change | What it does |
 |---|---|
-| **Rename Genres to Labels** | The Genres menu is called **Labels**. For people who use the Genre field for the record label. |
-| **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
-| **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch above. *iPod 4th generation, photo / color and Video.* |
-| **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
-| **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
-| **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
-| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
 | **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod Video.* |
-| **Choose where the clicker sounds** | Settings → Clicker also offers **Speaker** (the click only from the iPod's own speaker, not in your headphones) and **Headphones**. Apple built these choices in but hid them. *iPod Video.* |
+| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
-| **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
+| **A new "Do not disconnect" picture** | Shown while the iPod is connected to your Mac: a drawing of an iPod with its cable instead of Apple's picture, or your own (Option-click the switch). |
+| **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
+| **Choose where the clicker sounds** | Settings → Clicker also offers **Speaker** (the click only from the iPod's own speaker, not in your headphones) and **Headphones**. Apple built these choices in but hid them. *iPod Video.* |
+| **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
+| ***For organising your music*** | *Browse by record label and producer, and DJ mixes under their own menu. In the app these are in their own section.* |
+| **Rename Genres to Labels** | The Genres menu is called **Labels**. For people who use the Genre field for the record label. |
+| **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch below. *iPod 4th generation, photo / color and Video.* |
+| **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
+| **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
 | **List a label's albums by catalog number** | Under Labels, albums are listed by the catalog number in their name, like `Unity [AL040]`: the first release first. Albums and Artists stay A–Z. *iPod Video.* |
 | **Mixes** (for DJ sets) | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *Off until you turn it on in Clickwheel ▸ Settings. iPod 4th generation, photo / color and Video.* |
 
@@ -70,8 +71,8 @@ Clickwheel checks your iPod's software byte for byte before it changes anything,
 an iPod or software version it doesn't know. iPods with an iFlash memory card work too (tested on
 the 4th generation).
 
-**Not tested on a real iPod yet** (beta reports welcome): the "Do not disconnect" picture (iPod
-photo and Video) and the volume limit on a European iPod photo.
+**Not tested on a real iPod yet** (beta reports welcome): the volume limit on a European iPod
+photo.
 
 ## How to use it
 
@@ -89,8 +90,8 @@ photo and Video) and the volume limit on a European iPod photo.
 </picture>
 
 **Your own pictures:** Option-click the Apple logo switch to pick your own picture instead (a BMP
-file: 78×100 pixels on the iPod photo, 62×78 on the iPod Video and nano). Turning on the
-"Do not disconnect" switch asks for a 100×100 BMP.
+file: 78×100 pixels on the iPod photo, 62×78 on the iPod Video and nano). The same goes for the
+"Do not disconnect" switch: Option-click it for your own 100×100 BMP.
 
 **After removing the volume limit:** on the iPod, go to Settings → Volume Limit and raise it.
 

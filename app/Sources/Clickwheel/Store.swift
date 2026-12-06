@@ -162,7 +162,7 @@ final class AppState {
     /// (The Mixes rename stays listed while it's on the iPod, so turning Mixes off can undo it with Apply.)
     var patchIDs: [PatchID] {
         // (and only what patch.py has for this firmware: e.g. the 1st generation has just Labels and Producers)
-        PatchID.allCases.filter { $0.available(on: model) && ($0 != .mixes || mixesEnabled || nameOnIPod(.mixes) != nil)
+        PatchID.displayOrder.filter { $0.available(on: model) && ($0 != .mixes || mixesEnabled || nameOnIPod(.mixes) != nil)
             && (check?.patches == nil || check?.patches?[$0.rawValue] != nil) }
     }
 
@@ -785,6 +785,7 @@ final class AppState {
     var customNames: [PatchID: String] = [:]
     /// The name a free rename has on the iPod now (nil when it's off).
     func nameOnIPod(_ p: PatchID) -> String? {
+        if let n = demoNames[p] { return n }
         guard let x = check?.patches?[p.rawValue], x.state == "applied" else { return nil }
         return x.name
     }
@@ -980,7 +981,11 @@ final class AppState {
             if p.freeName { return [p.flag, chosenName(p)] }
             if p == .npmenu { return [p.flag, npRows.joined(separator: ",")] }
             if p == .musicorder { return [p.flag, musicOrder.joined(separator: ",")] }
-            guard p.takesPicture || ownPicture.contains(p) else { return [p.flag] }
+            if let bundled = p.bundledPicture, !ownPicture.contains(p) {
+                // Clickwheel's picture, or (already on the iPod: ours or one picked earlier) keep that one
+                return [p.pictureFlag, deviceState?.patches[p.rawValue] == "applied" ? "keep" : bundled]
+            }
+            guard ownPicture.contains(p) else { return [p.flag] }
             // a newly chosen file, or keep the custom picture that's already on the iPod
             return [p.pictureFlag, customPictures[p]?.path ?? (mirrored.contains(p) ? "mirror" : "keep")]
         }
@@ -1334,6 +1339,8 @@ final class AppState {
 
     /// Developer aid (demo mode): pretend the iPod has these patch states.
     var demoPatches: [String: String]?
+    /// Demo mode: free names as if the iPod had them (screenshots; CLICKWHEEL_DEMO_NAMES=mixes=Mixes,title=iPod).
+    var demoNames: [PatchID: String] = [:]
 
     var deviceState: DeviceState? {
         let info = currentInfo

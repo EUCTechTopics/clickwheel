@@ -143,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 enum Snapshotter {
     static func runIfRequested(_ state: AppState) async {
+        if let dir = ProcessInfo.processInfo.environment["CLICKWHEEL_STILLS"] { stills(to: URL(fileURLWithPath: dir)); NSApp.terminate(nil); return }
         guard let dir = ProcessInfo.processInfo.environment["CLICKWHEEL_SNAPSHOT"] else { return }
         if let n = ProcessInfo.processInfo.environment["CLICKWHEEL_FRAMES"].flatMap(Int.init) {
             // Record the first moments after launch as numbered frames (to debug launch-time motion).
@@ -175,6 +176,10 @@ enum Snapshotter {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
         }
         if ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO"] != nil {
+            for pair in (ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_NAMES"] ?? "").split(separator: ",") {
+                let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count == 2, let p = PatchID(rawValue: kv[0]) { state.demoNames[p] = kv[1] }
+            }
             state.demoPatches = ["labels": "applied", "composers": "applied", "producers": "applied"]
             state.selected = [.labels, .composers, .producers]
             try? await Task.sleep(for: .seconds(1))
@@ -199,7 +204,7 @@ enum Snapshotter {
         let mainWindow = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent == nil })
         let savedFrame = mainWindow?.frame      // put back before quitting: macOS remembers the size
         if let w = mainWindow, let saved = savedFrame {
-            w.setContentSize(NSSize(width: 940, height: 730))
+            w.setContentSize(NSSize(width: 940, height: Double(ProcessInfo.processInfo.environment["CLICKWHEEL_SNAPSHOT_HEIGHT"] ?? "") ?? 730))
             w.setFrameTopLeftPoint(NSPoint(x: saved.minX, y: saved.maxY))
         }
         // a stock iPod, nothing chosen yet (the README's first screenshot)
@@ -214,11 +219,11 @@ enum Snapshotter {
         shot("changed")
         // every switch on; the "Do not disconnect" switch needs a 100×100 BMP (CLICKWHEEL_DEMO_DND)
         state.selected = Set(PatchID.allCases.filter { $0.available(on: state.model) })
+        if state.selected.contains(.albums) { state.selected.remove(.composers) }   // these two exclude each other
         if let dnd = ProcessInfo.processInfo.environment["CLICKWHEEL_DEMO_DND"] {
             state.customPictures[.dnd] = URL(fileURLWithPath: dnd)
-        } else {
-            state.selected.remove(.dnd)
-        }
+            state.ownPicture.insert(.dnd)
+        }                                     // (without it: Clickwheel's own picture)
         state.schedulePlan()
         try? await Task.sleep(for: .seconds(2))
         shot("all")
@@ -236,5 +241,47 @@ enum Snapshotter {
         state.flashed = nil
         if let w = mainWindow, let saved = savedFrame { w.setFrame(saved, display: false) }
         NSApp.terminate(nil)
+    }
+
+    /// Developer aid: `CLICKWHEEL_STILLS=/some/dir` renders single screens of the iPod preview as PNGs
+    /// with a transparent background (for posts and the website), then quits. The music comes from
+    /// `CLICKWHEEL_STILLS_LIBRARY` (the JSON of `scripts/library.py --json`), else the examples.
+    static func stills(to dir: URL) {
+        let env = ProcessInfo.processInfo.environment
+        let lib = env["CLICKWHEEL_STILLS_LIBRARY"].flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
+            .flatMap { try? JSONDecoder().decode(LibraryReport.self, from: $0) }
+        let genres = lib?.genres, songs = lib?.songs
+        let mixes = env["CLICKWHEEL_STILLS_MIXSCAN"].flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }   // mixes.py scan --json
+            .flatMap { try? JSONDecoder().decode(AppState.MixScan.self, from: $0) }?.series
+        let labels = IPodPreview.sorted((genres ?? []).map(\.name))
+        func label(_ name: String) -> Int { (labels.firstIndex(of: name) ?? 0) + 1 }
+        let order = ["playlists", "podcasts", "artists", "composers", "albums", "genres", "compilations", "songs", "radio", "audiobooks"]
+        typealias N = IPodPreview.Node
+        let afterlife = env["CLICKWHEEL_STILLS_LABEL"] ?? "Afterlife Records"
+        let shots: [(String, Set<PatchID>, IPodPreview.Still)] = [
+            ("1-artists-collabs", [], .init(path: [.root, .music, .people(composers: false)], select: [2: env["CLICKWHEEL_STILLS_ARTIST_COLLAB"] ?? ""])),
+            ("2-producers", [.labels, .producers, .musicorder], .init(path: [.root, .music, .people(composers: true)], select: [2: env["CLICKWHEEL_STILLS_ARTIST"] ?? ""])),
+            ("3-music-menu", [.labels, .producers, .musicorder], .init(path: [.root, .music], select: [1: "Labels"])),
+            ("6-mixes-menu", [.labels, .producers, .musicorder, .mixes], .init(path: [.root, .music], select: [1: env["CLICKWHEEL_STILLS_MIXES"] ?? "Mixes"])),
+            ("6b-mixes-series", [.labels, .producers, .musicorder, .mixes], .init(path: [.root, .music, .mixies])),
+            ("6c-mixes-episodes", [.labels, .producers, .musicorder, .mixes], .init(path: [.root, .music, .mixies, .mixSeries(0)])),
+            ("3b-labels", [.labels, .producers, .albums, .catalog], .init(path: [.root, .music, .labels], select: [2: afterlife])),
+            ("4-label-albums", [.labels, .producers, .albums, .catalog], .init(path: [.root, .music, .labels, .albums(label: label(afterlife), composers: false, person: 0)])),
+            ("5-now-playing-menu", [.labels, .producers], .init(path: [.list(title: "Now Playing", items: ["Browse Album", "Browse Artist", "Browse Producer", "Browse Label", "Shuffle", "Repeat", "Sleep Timer", "Add to On-The-Go"])], select: [0: "Browse Label"])),
+        ]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, patches, still) in shots {
+            let view = IPodPreview(model: .g5, patches: patches, patched: true, music: genres, songs: songs,
+                                   mixiesName: patches.contains(.mixes) ? (env["CLICKWHEEL_STILLS_MIXES"] ?? "Mixes") : "Podcasts",
+                                   musicOrder: patches.contains(.musicorder) ? order : AppState.musicRowIDs, mixies: mixes, still: still)
+                .padding(.vertical, 30)                        // room for the shadow
+                .frame(width: Double(env["CLICKWHEEL_STILLS_WIDTH"] ?? "") ?? 800)   // wide (2:1), so posts show it smaller
+            let r = ImageRenderer(content: view)
+            r.scale = 3
+            r.isOpaque = false
+            guard let cg = r.cgImage else { continue }
+            let rep = NSBitmapImageRep(cgImage: cg)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+        }
     }
 }

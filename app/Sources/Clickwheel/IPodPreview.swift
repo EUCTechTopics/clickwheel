@@ -20,6 +20,10 @@ struct IPodPreview: View {
     /// The Music menu's order (AppState.musicRowIDs names; Apple's by default).
     var musicOrder: [String] = AppState.musicRowIDs
     var mixies: [AppState.MixScan.Series]?
+    /// Pictures only (CLICKWHEEL_STILLS): this screen, with the highlight on the row with this text per
+    /// depth, without the breadcrumb and the autoplay.
+    struct Still { var path: [Node]; var select: [Int: String] = [:] }
+    var still: Still?
 
     /// Where the user is: the menus from the main menu down (MENU pops, the centre button pushes).
     @State private var stack: [Node] = [.root, .music]
@@ -32,9 +36,13 @@ struct IPodPreview: View {
     @State private var lastAngle: Double?
     @State private var turned: Double = 0
 
-    private var depth: Int { stack.count - 1 }
-    private var current: Screen { screen(stack[depth]) }
-    private func sel(_ d: Int) -> Int { selection[d] ?? screen(stack[d]).sel }
+    private var path: [Node] { still?.path ?? stack }
+    private var depth: Int { path.count - 1 }
+    private var current: Screen { screen(path[depth]) }
+    private func sel(_ d: Int) -> Int {
+        if let t = still?.select[d], let i = screen(path[d]).items.firstIndex(of: t) { return i }
+        return selection[d] ?? screen(path[d]).sel
+    }
 
     private var genre: String { patched && patches.contains(.labels) ? "Labels" : "Genres" }
     private var composer: String { patched && patches.contains(.producers) ? "Producers" : "Composers" }
@@ -56,6 +64,7 @@ struct IPodPreview: View {
         case songs(SongFilter)                                // songs (of a genre, person and/or album)
         case mixies                                           // Music ▸ Podcasts (Mixes): the series
         case mixSeries(Int)                                   // a series' episodes
+        case list(title: String, items: [String])             // a fixed list (pictures only)
     }
 
     /// Which songs a song list shows; nil = any.
@@ -115,7 +124,7 @@ struct IPodPreview: View {
         let l = s.lowercased()
         return l.hasPrefix("the ") ? String(l.dropFirst(4)) : l
     }
-    private static func sorted(_ a: [String]) -> [String] {
+    static func sorted(_ a: [String]) -> [String] {
         a.sorted { sortKey($0).localizedStandardCompare(sortKey($1)) == .orderedAscending }
     }
 
@@ -243,6 +252,7 @@ struct IPodPreview: View {
         case .mixSeries(let i):
             let s = mixies ?? []
             return s.indices.contains(i) ? Screen(title: s[i].name, items: s[i].episodes, sel: 0) : Screen(title: mixiesName, items: [], sel: 0)
+        case .list(let t, let items): return Screen(title: t, items: items, sel: 0)
         }
     }
 
@@ -304,6 +314,7 @@ struct IPodPreview: View {
         case .people(let c): return c ? composer : "Artists"
         case .albums, .allAlbums: return "Albums"
         case .songs: return "Songs"
+        case .list(let t, _): return t
         }
     }
 
@@ -313,7 +324,7 @@ struct IPodPreview: View {
                 .frame(width: 210, height: 340)
                 .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
             // breadcrumb of the browse path
-            if mode == .menus { breadcrumb }
+            if mode == .menus && still == nil { breadcrumb }
         }
         // Switching a change keeps the place, so the difference shows where you are.
         .onChange(of: drillsToComposers) {
@@ -330,7 +341,7 @@ struct IPodPreview: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.9))
-                guard mode == .menus, Date().timeIntervalSince(touched) > 8 else { continue }  // the user is driving
+                guard mode == .menus, still == nil, Date().timeIntervalSince(touched) > 8 else { continue }  // the user is driving
                 // walk the browse path one menu deeper each step, then start again at the main menu
                 let path = demo
                 let next = stack.count < path.count && Array(path.prefix(stack.count)) == stack ? stack.count + 1 : 1
@@ -342,7 +353,7 @@ struct IPodPreview: View {
 
     private var breadcrumb: some View {
             HStack(spacing: 4) {
-                ForEach(Array(stack.enumerated()), id: \.offset) { i, n in
+                ForEach(Array(path.enumerated()), id: \.offset) { i, n in
                     let p = crumb(n)
                     if i > 0 { Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold)).foregroundStyle(.tertiary) }
                     Text(p)
@@ -423,7 +434,7 @@ struct IPodPreview: View {
 
     private var menuLCD: some View {
         let color = model?.colorScreen ?? true
-        let s = current, node = stack[depth]
+        let s = current, node = path[depth]
         return GeometryReader { g in
         // the rows share the height under the title bar, so the last one ends at the bottom of the screen
         // (minus the 2-point frame drawn over the screen's edge)

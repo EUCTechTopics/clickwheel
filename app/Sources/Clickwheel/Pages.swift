@@ -222,13 +222,48 @@ struct PendingBanner: View {
     }
 }
 
-/// The three changes as switches, each saying whether applying adds or removes it.
+/// The changes as switches, each saying whether applying adds or removes it: the ones most people want
+/// first, then those for organising a music library in a section that opens on a click (and by itself
+/// when one of them is chosen or on the iPod).
 struct ChangeList: View {
     @Environment(AppState.self) private var state
+    @AppStorage("organisingOpen") private var organisingOpen = false
+
+    private var broad: [PatchID] { state.patchIDs.filter { !$0.organising } }
+    private var organising: [PatchID] { state.patchIDs.filter(\.organising) }
+    /// One of the organising changes matters for Apply: chosen, or (in any form) on the iPod.
+    private var organisingInUse: Bool {
+        organising.contains { p in
+            state.selected.contains(p)
+                || ["applied", "outdated", "custom"].contains(state.deviceState?.patches[p.rawValue])
+        }
+    }
 
     var body: some View {
+        if !broad.isEmpty { card(broad) }
+        if !organising.isEmpty {
+            if broad.isEmpty {
+                card(organising)                                     // (e.g. the 1st generation: only these)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    organisingHeader
+                    if organisingOpen || organisingInUse { card(organising) }
+                }
+                .animation(.snappy, value: organisingOpen || organisingInUse)
+            }
+        }
+        if state.experimentsEnabled && !state.experimentNames.isEmpty {
+            ExperimentList()
+                .padding(.top, 16)
+                .disabled(state.working || state.hasPending)
+        }
+    }
+}
+
+extension ChangeList {
+    private func card(_ ids: [PatchID]) -> some View {
         VStack(spacing: 0) {
-            ForEach(Array(state.patchIDs.enumerated()), id: \.element) { i, p in
+            ForEach(Array(ids.enumerated()), id: \.element) { i, p in
                 if i > 0 { Divider().padding(.leading, 60) }
                 ChangeRow(patch: p)
             }
@@ -236,11 +271,32 @@ struct ChangeList: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
         .disabled(state.working || state.hasPending)
-        if state.experimentsEnabled && !state.experimentNames.isEmpty {
-            ExperimentList()
-                .padding(.top, 16)
-                .disabled(state.working || state.hasPending)
+    }
+
+    private var organisingHeader: some View {
+        let fixed = organisingInUse                                  // open because it matters: no chevron
+        return Button {
+            if !fixed { organisingOpen.toggle() }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(organisingOpen || fixed ? 90 : 0))
+                    .opacity(fixed ? 0 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("For organising your music").font(.headline)
+                        + Text("  \(organising.count)").font(.callout).foregroundStyle(.secondary)
+                    Text("Browse by record label and producer, and DJ mixes under their own menu.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .accessibilityLabel(fixed ? "For organising your music" : (organisingOpen ? "Hide the changes for organising your music" : "Show the changes for organising your music"))
     }
 }
 
@@ -308,10 +364,12 @@ struct ChangeRow: View {
                      : patch.plainBlurb)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if on && (patch.takesPicture || state.ownPicture.contains(patch)) {
+                if on && (patch.bundledPicture != nil || state.ownPicture.contains(patch)) {
                     HStack(spacing: 8) {
                         Text(state.customPictures[patch].map { "New picture: \($0.lastPathComponent)" }
-                             ?? (state.mirrored.contains(patch) ? "Apple logo, mirrored left-right." : "Your picture is on the iPod."))
+                             ?? (state.mirrored.contains(patch) ? "Apple logo, mirrored left-right."
+                                 : state.ownPicture.contains(patch) ? "Your picture is on the iPod."
+                                 : state.deviceState?.patches[patch.rawValue] == "applied" ? "This picture is on the iPod." : "Clickwheel's picture."))
                             .font(.callout).foregroundStyle(.secondary)
                         Button("Choose Another…") { choose() }.controlSize(.small)
                     }
@@ -356,11 +414,11 @@ struct ChangeRow: View {
                         askName()      // on (or a new name) when a valid name is given; cancelling changes nothing
                         return
                     }
-                    if v && command && patch.ownPictureOptional(on: state.model) {
+                    if v && command && patch == .logo && patch.ownPictureOptional(on: state.model) {
                         mirror()       // easter egg: Apple's logo mirrored left-right
                         return
                     }
-                    if v && (patch.takesPicture || (option && patch.ownPictureOptional(on: state.model))) {
+                    if v && option && patch.ownPictureOptional(on: state.model) {
                         choose()       // on = a picture was picked; cancelling leaves it off
                         return
                     }
@@ -439,7 +497,7 @@ struct ChangeRow: View {
             state.customPictures[patch] = url
             state.mirrored.remove(patch)
             state.previewMode = patch.previewMode
-            if !patch.takesPicture { state.ownPicture.insert(patch) }
+            state.ownPicture.insert(patch)
             state.selected.insert(patch)
             state.flashed = nil
         }

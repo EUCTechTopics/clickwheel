@@ -101,11 +101,16 @@ enum PatchID: String, CaseIterable, Identifiable {
     }
     /// Changes the same bytes as another switch, with another behaviour: turning one on turns the other off.
     var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
+    /// For organising a music library (labels, producers, mixes): listed below the changes most people
+    /// want, in a section of its own ("For organising your music").
+    var organising: Bool { [.labels, .albums, .composers, .producers, .catalog, .mixes, .audiobooks].contains(self) }
+    /// The order of the switches in the app: the broad changes first, then the organising ones.
+    static let displayOrder: [PatchID] = [.npmenu, .musicorder, .logo, .dnd, .title, .clicker, .volume,
+                                          .labels, .albums, .composers, .producers, .catalog, .mixes, .audiobooks]
     /// Not yet proven on this model: a badge next to the switch (the README and the site say the same).
     func caution(on model: IPodModel?) -> String? {
         switch self {
         case .npmenu: return "Beta"
-        case .dnd: return "Not tested on an iPod yet"
         case .volume: return model == .photo ? "Not tested on an iPod yet" : nil
         default: return nil
         }
@@ -118,12 +123,15 @@ enum PatchID: String, CaseIterable, Identifiable {
     var defaultName: String? { self == .mixes ? "Mixes" : self == .audiobooks ? "Mixies" : nil }
     /// What the free name renames, for the name dialog.
     var nameWhat: String { self == .title ? "the main menu title" : self == .audiobooks ? "the Audiobooks menu" : "the Podcasts menu" }
-    /// Turning it on asks for a picture file (a BMP of `pictureSize`).
-    var takesPicture: Bool { self == .dnd }
+    /// The picture Clickwheel brings for this change when you don't pick your own (relative to the
+    /// scripts' folder, which is where patch.py runs): a drawing of an iPod with its cable.
+    var bundledPicture: String? { self == .dnd ? "scripts/pictures/dnd.bmp" : nil }
     /// The preview screen that shows this change.
     var previewMode: PreviewMode { self == .logo ? .startup : self == .dnd ? .connected : .menus }
     /// Option-click on the switch uses your own picture instead (the boot logo on the iPod photo and Video).
-    func ownPictureOptional(on model: IPodModel?) -> Bool { self == .logo && (model == .photo || model == .nano || model?.isVideo == true) }
+    func ownPictureOptional(on model: IPodModel?) -> Bool {
+        (self == .logo && (model == .photo || model == .nano || model?.isVideo == true)) || (self == .dnd && (model == .photo || model?.isVideo == true))
+    }
     /// Size of the BMP this change takes: the boot logo is 78×100 on the iPod photo, 62×78 on the iPod Video.
     func pictureSize(on model: IPodModel?) -> (width: Int, height: Int) {
         self == .logo ? (model?.isVideo == true || model == .nano ? (62, 78) : (78, 100)) : (100, 100)
@@ -179,7 +187,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .audiobooks: return "Rename Audiobooks to Mixies"
         case .title: return "Rename the main menu title"
         case .logo: return "Flip the Apple logo upside down"
-        case .dnd: return "Use your own “Do not disconnect” picture"
+        case .dnd: return "Show a new “Do not disconnect” picture"
         case .volume: return "Remove the volume limit"
         case .clicker: return "Choose where the clicker sounds"
         case .npmenu: return "Hold Center on Now Playing for a menu"
@@ -197,7 +205,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .title: return "The main menu's title says your own text instead of iPod. Turn it on to choose it (up to 7 characters)."
         case .audiobooks: return "The Audiobooks menu is called Mixies (or a name you choose)."
         case .logo: return "The Apple logo shown while the iPod starts up is upside down."
-        case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
+        case .dnd: return "Shown while the iPod is connected to the Mac: a drawing of an iPod with its cable, instead of Apple's picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
         case .clicker: return "Settings → Clicker also offers Speaker (only the iPod's own speaker, not in your headphones) and Headphones."
         case .musicorder: return "Put the Music menu's items in your own order, for example Composers (or Producers) where Artists is. Items you've added to the main menu, and their list in Settings › Main Menu, follow the same order."
@@ -233,7 +241,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .title: return "Renames the English main menu title (1 string in the list Main Menu, About, Legal, iPod; up to 7 characters)."
         case .catalog: return "The album list builder uses a sorted list by catalog number (sort number 24, which Clickwheel adds to the music database) when a label is selected: one instruction now calls 8 new ones in the firmware's empty tail."
         case .logo: return "Flips the boot logo, or puts your own BMP there, in the encrypted aupd image (same size); the iPod copies it into its boot ROM at the next start."
-        case .dnd: return "Replaces the 100×100 picture (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
+        case .dnd: return "Replaces the 100×100 picture (Clickwheel's drawing, scripts/pictures/dnd.bmp, or your own BMP) (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
         case .volume: return "The volume-cap check (which sets the maximum to 216 instead of 256) always answers no: and r0, r0, #1 becomes #0 (2 bytes, checksum unchanged)."
         case .musicorder: return "The Music menu's 10 rows (Menu 0x5F78) rearranged in place, and the main menu's music rows (Menu 0x5E1E; Radio stays) and Settings › Main Menu's (Menu 0x6018) in the same order; each row keeps its label, command and condition."
         case .npmenu: return "Holding Center on Now Playing opens Browse Album / Artist / Composer (Producer with that rename) / Genre (Label with that rename), Shuffle, Repeat, Sleep Timer and Add to (or Remove from) On-The-Go. New code, menus and scripts live in the extension: osos 256 KiB longer, the images after it moved (from the iPod Enhanced project, MIT)."

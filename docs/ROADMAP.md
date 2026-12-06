@@ -12,8 +12,8 @@ No Terminal, no repo clone, no Python install.
 ## Status (2026-11-30)
 
 - Patches work and are tested on a device on all five models (4G, photo/color, Video 5G, 5.5G,
-  nano 1G). Still untested: the *Do not disconnect* picture (photo, Video) and the volume limit on
-  the photo (needs a European unit).
+  nano 1G). Still untested: the volume limit on
+  the photo (needs a European unit). The *Do not disconnect* picture was tested on the photo and the Video (2026-12-06).
 - The command-line workflow and the Clickwheel app both work, **but only on a Mac with the repo
   cloned and Apple's developer tools installed**.
 
@@ -67,7 +67,7 @@ What still blocks a public release:
 
 ## Phase 2: Safe for strangers
 
-- [ ] Device test: *Do not disconnect* picture on the iPod photo and the iPod Video (Part B item 3).
+- [x] Device test: *Do not disconnect* picture on the iPod photo and the iPod Video (Part B item 3; done 2026-12-06).
 - [ ] Device test: volume limit on a European iPod photo. If there's no unit to test with, ship that
       switch marked "experimental".
 - [x] Plain-words screens for the dead ends: a Windows-formatted iPod (found by its `iPod_Control`
@@ -206,7 +206,7 @@ the playlists hidden, Undo. Tested on a device (4G and iPod Video), Finder still
 and nano: not yet (their music database needs a look first). Drag-and-drop of single MP3s was tried
 and dropped: a Finder sync removes them again.
 
-## 3. Device tests for the custom "Do not disconnect" picture
+## 3. Device tests for the custom "Do not disconnect" picture (done 2026-12-06: works on the photo and the Video)
 
 `--dnd` is built and checked on copies (on, then off, gives the original dump byte for byte) for the
 iPod photo and the iPod Video, but neither has been tried on an iPod yet. Test on both, then mark

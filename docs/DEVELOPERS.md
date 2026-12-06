@@ -33,7 +33,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--producers` | *Composers* → *Producers* (English menus) | 5 strings |
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
-| `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back | 20,000 bytes |
+| `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). The app's switch uses Clickwheel's own drawing, `scripts/pictures/dnd.bmp` (an iPod with its cable, made with AI for this project); Option-click picks your own. Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back. Tested on a device (photo and Video) | 20,000 bytes |
 | `--mixes [NAME]` | iPod 4G, photo and Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
@@ -84,6 +84,9 @@ firmware version, another model, a corrupt copy) it stops without writing.
 A native macOS app (SwiftUI, macOS 14+) for people who'd rather not use the command line. One
 window per iPod, like Finder's device page: the changes as switches, an animated iPod that
 shows the result, and an **Apply** button. Switching everything off puts Apple's original menus back.
+The switches come in two groups (`PatchID.displayOrder` and `organising` in `Models.swift`): the
+changes most people want first, then "For organising your music" (labels, producers, catalog order,
+Mixes), a section that's closed until you open it or one of its changes is chosen or on the iPod.
 
 ```sh
 app/build_app.sh                 # needs Xcode (universal build: Apple Silicon + Intel)
@@ -131,6 +134,8 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
   `all-on-<appearance>.png` and `working.png` `installing-<appearance>.png`. Don't publish screenshots
   of the Startup preview: it shows Apple's logo from the iPod's software. The window is set to 940×730 points for the screenshots and
   put back to its own size before the app quits.
+  Add `CLICKWHEEL_DEMO_NAMES=mixes=Mixes,title=Music` so the screenshots show neutral names instead of the
+  ones on the dump's iPod (the "Do not disconnect" switch uses Clickwheel's own picture without `CLICKWHEEL_DEMO_DND`).
   Compress them before committing: `pngquant --quality 80-98 --speed 1 --strip --ext .png --force site/images/*.png`
   (`brew install pngquant`; about 70% smaller, no visible difference).
   Without `CLICKWHEEL_SCREENCAPTURE` the window is rendered offscreen: no screen access needed, but
@@ -599,7 +604,7 @@ content-checked patches, and a native Mac app.
 - [x] iPod photo / color (1.2.1) port, tested on a device
 - [x] Native Mac app (Clickwheel.app) with diff view, partition map and live menu preview
 - [x] Boot logo upside down on the iPod photo and the iPod Video; your own boot logo on the iPod photo
-- [x] Your own "Do not disconnect" picture on the iPod photo and the iPod Video (not yet tested on a device)
+- [x] Your own "Do not disconnect" picture on the iPod photo and the iPod Video (tested on a device, 2026-12-06)
 - [x] Your own boot logo on the iPod Video (tested on a device)
 - [ ] **Custom renames:** `--rename OLD=NEW` for any English menu string that fits its slot,
       with the same content checks
