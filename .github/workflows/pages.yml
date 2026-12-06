@@ -1,11 +1,16 @@
 name: website
-# Publishes site/ to GitHub Pages (Settings ▸ Pages ▸ Source: GitHub Actions).
+# Publishes site/ to GitHub Pages (Settings ▸ Pages ▸ Source: GitHub Actions), with appcast.xml: the
+# update feed Clickwheel reads, made from the published releases (tools/make_appcast.py). Runs again
+# when a release is published, so the feed has it within minutes; a draft never gets in.
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "tools/make_appcast.py"
       - ".github/workflows/pages.yml"
+  release:
+    types: [published, edited, deleted]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +27,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - name: Update feed (appcast.xml)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/make_appcast.py site/appcast.xml
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

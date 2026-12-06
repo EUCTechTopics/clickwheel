@@ -4,20 +4,24 @@ import SwiftUI
 struct ClickwheelApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var state = AppState()
-    @State private var updates = UpdateCheck()
+    @State private var updater = Updater()
 
     var body: some Scene {
         Window("Clickwheel", id: "main") {
             MainView()
                 .environment(state)
-                .environment(updates)
+                .environment(updater)
                 .frame(minWidth: 860, minHeight: 600)
                 .task { await Snapshotter.runIfRequested(state) }
-                .task { await updates.run() }
+                .task { updater.isBusy = { [state] in state.working } }
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: 940, height: 680)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheck)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Firmware File…") { openFirmwareFile(state) }
                     .keyboardShortcut("o")
@@ -43,7 +47,7 @@ struct ClickwheelApp: App {
             }
         }
         Settings {
-            MixSettings().environment(state)
+            MixSettings().environment(state).environment(updater)
         }
         Window("Back Up an iPod on Another Mac", id: "backup-help") {
             BackupHelpView()

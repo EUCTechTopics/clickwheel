@@ -84,6 +84,8 @@ firmware version, another model, a corrupt copy) it stops without writing.
 A native macOS app (SwiftUI, macOS 14+) for people who'd rather not use the command line. One
 window per iPod, like Finder's device page: the changes as switches, an animated iPod that
 shows the result, and an **Apply** button. Switching everything off puts Apple's original menus back.
+Updates: Sparkle (`Updater.swift`, feed `appcast.xml` on the website; see `docs/RELEASING.md`), off in demo,
+snapshot and stills mode.
 The switches come in two groups (`PatchID.displayOrder` and `organising` in `Models.swift`): the
 changes most people want first, then "For organising your music" (labels, producers, catalog order,
 Mixes), a section that's closed until you open it or one of its changes is chosen or on the iPod.

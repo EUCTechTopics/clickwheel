@@ -7,6 +7,8 @@ name: release
 # environment holds the secrets (see docs/RELEASING.md):
 #   DEVELOPER_ID_P12, DEVELOPER_ID_P12_PASSWORD     the Developer ID Application certificate (base64 .p12)
 #   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER_ID  an App Store Connect API key for notarization
+#   SPARKLE_ED_PRIVATE_KEY                          signs the DMG as an update (Clickwheel-<version>.dmg.sparkle)
+# The feed apps update from is made from the PUBLISHED releases (website workflow, tools/make_appcast.py).
 on:
   push:
     tags: ["v*"]
@@ -69,7 +71,10 @@ jobs:
           CLICKWHEEL_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           CLICKWHEEL_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           CLICKWHEEL_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
-        run: app/release.sh
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then echo "::error::secret SPARKLE_ED_PRIVATE_KEY is missing"; exit 1; fi
+          app/release.sh
 
       - name: Build provenance
         if: github.event_name == 'push'
@@ -85,7 +90,8 @@ jobs:
           pre=(); [[ "$VERSION" == 0.* || "$VERSION" == *-* ]] && pre=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${pre[@]}" \
             --title "Clickwheel $VERSION" --generate-notes \
-            "app/build/Clickwheel-$VERSION.dmg" "app/build/Clickwheel-$VERSION.dmg.sha256"
+            "app/build/Clickwheel-$VERSION.dmg" "app/build/Clickwheel-$VERSION.dmg.sha256" \
+            "app/build/Clickwheel-$VERSION.dmg.sparkle"
 
       - name: Remove the keychain and key
         if: always()

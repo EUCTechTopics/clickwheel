@@ -14,7 +14,7 @@ REPO=${APP_DIR:h}
 OUT="$APP_DIR/build/Clickwheel.app"
 VERSION=$(<"$APP_DIR/VERSION")
 YEAR=$(date +%Y)
-BUILD_NUMBER=$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)   # increases with every commit
+BUILD_NUMBER=${CLICKWHEEL_BUILD_NUMBER:-$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 1)}   # increases with every commit (override: tests)
 cd "$APP_DIR"
 
 PYDIR=""
@@ -36,6 +36,22 @@ if vtool -show-build "$OUT/Contents/MacOS/Clickwheel" | grep -q "sdk 14.0$"; the
   vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
     -output "$OUT/Contents/MacOS/Clickwheel.tmp" "$OUT/Contents/MacOS/Clickwheel"
   mv "$OUT/Contents/MacOS/Clickwheel.tmp" "$OUT/Contents/MacOS/Clickwheel"
+fi
+
+# Sparkle (updates): the framework next to the binary, found through @rpath. Its XPC services are only for
+# sandboxed apps (Clickwheel isn't), so they're left out, as Sparkle's documentation recommends.
+mkdir -p "$OUT/Contents/Frameworks"
+ditto "${BIN:h}/Sparkle.framework" "$OUT/Contents/Frameworks/Sparkle.framework"
+rm -rf "$OUT/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$OUT/Contents/Frameworks/Sparkle.framework/XPCServices"
+install_name_tool -add_rpath @executable_path/../Frameworks "$OUT/Contents/MacOS/Clickwheel" 2>/dev/null || true
+# The feed and the public key that every update's signature is checked against (docs/RELEASING.md).
+# Without the key file the updater stays off (Updater.swift).
+SPARKLE_KEYS=""
+if [[ -s "$APP_DIR/sparkle_public_key.txt" ]]; then
+  SPARKLE_KEYS="<key>SUFeedURL</key><string>https://euctechtopics.github.io/clickwheel/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>$(tr -d '[:space:]' < "$APP_DIR/sparkle_public_key.txt")</string>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUEnableSystemProfiling</key><false/>"
 fi
 
 # the scripts the app runs (same files as in the repo)
@@ -76,6 +92,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Clickwheel reads iPod_Control/Device/SysInfo on the iPod to identify the model and firmware version. It never changes files on the iPod.</string>
+  $SPARKLE_KEYS
   <key>NSAppleEventsUsageDescription</key><string>Clickwheel asks macOS for administrator rights to read and write the iPod's firmware partition.</string>
 </dict>
 </plist>
@@ -91,5 +108,10 @@ if [[ -d "$OUT/Contents/Resources/python" ]]; then
         codesign --force --sign "$SIGN_ID" "$f" >/dev/null
     done
 fi
+# Sparkle, inside out: its helper tool and app, then the framework
+SPK="$OUT/Contents/Frameworks/Sparkle.framework"
+codesign --force --sign "$SIGN_ID" "$SPK/Versions/B/Autoupdate" >/dev/null
+codesign --force --sign "$SIGN_ID" "$SPK/Versions/B/Updater.app" >/dev/null
+codesign --force --sign "$SIGN_ID" "$SPK" >/dev/null
 codesign --force --sign "$SIGN_ID" "$OUT" >/dev/null
 echo "built $OUT (version $VERSION, $(lipo -archs "$OUT/Contents/MacOS/Clickwheel"), SDK $SDK_VERSION, signed: ${SIGN_ID/#-/ad hoc}, python: $([[ -n "$PYDIR" ]] && echo bundled || echo /usr/bin/python3))"

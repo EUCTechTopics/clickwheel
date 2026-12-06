@@ -28,8 +28,12 @@ A release is a signed, notarized `Clickwheel-<version>.dmg` that opens without w
 1. Set the version in `app/VERSION`, commit and push.
 2. `git tag v<version> && git push origin v<version>` (the tag must match `app/VERSION`).
 3. GitHub ▸ Actions ▸ the "release" run ▸ **Review deployments** ▸ Approve. Signing waits for this.
-4. After about 20 minutes a **draft** release holds the DMG and `.sha256`. Edit the notes, test the
-   DMG if you like, and press **Publish**. Nothing is public before that.
+4. After about 20 minutes a **draft** release holds the DMG, `.sha256` and `.sparkle` (the update
+   signature). Edit the notes (they're also what the update dialog shows), test the DMG if you like,
+   and press **Publish**. Nothing is public before that.
+5. Publishing runs the website workflow: `tools/make_appcast.py` puts the release in `appcast.xml`,
+   the feed the app's updater (Sparkle) reads. Within a few minutes, apps show the update. A draft
+   never gets in, and neither does a release without a `.sparkle` file.
 
 ### One-time setup for GitHub
 
@@ -50,8 +54,28 @@ only available to `v*` tags and `main` (for test runs: Actions ▸ release ▸ R
    gh secret set NOTARY_KEY_ID --env release                     # asks for the Key ID
    gh secret set NOTARY_ISSUER_ID --env release                  # asks for the Issuer ID
    ```
-3. Delete the exported `.p12` and `.p8` files. If one ever leaks, revoke the key in App Store Connect
-   and the certificate at developer.apple.com.
+3. **Update signing key** (Sparkle EdDSA): every update is checked against the public key built into
+   the app (`app/sparkle_public_key.txt` → `SUPublicEDKey`), so only you can publish updates. Once:
+   ```
+   app/build/sparkle-2.10.1/bin/generate_keys            # (release.sh downloads the tools) private key
+                                                         # into the login keychain, prints the public key
+   app/build/sparkle-2.10.1/bin/generate_keys -p > app/sparkle_public_key.txt     # commit this file
+   app/build/sparkle-2.10.1/bin/generate_keys -x ~/Desktop/sparkle_private.txt
+   gh secret set SPARKLE_ED_PRIVATE_KEY --env release < ~/Desktop/sparkle_private.txt
+   ```
+   Keep a copy of the private key somewhere safe (a password manager), then delete the file. **If it's
+   lost, apps that are out there can't update themselves any more** (users would have to download a
+   new version by hand); if it leaks, someone could sign updates, so treat it like the certificate.
+4. Delete the exported `.p12`, `.p8` and private key files. If one ever leaks, revoke the key in App
+   Store Connect and the certificate at developer.apple.com.
+
+### Testing an update locally
+
+`CLICKWHEEL_FEED_URL=http://127.0.0.1:8765/appcast.xml` makes a build read that feed (also in demo
+mode) and check right away; `CLICKWHEEL_BUILD_NUMBER=…` on `app/build_app.sh` sets the build number
+Sparkle compares. Build an older and a newer version with a test key in `app/sparkle_public_key.txt`,
+sign the newer DMG with `sign_update --ed-key-file`, write a feed with `tools/make_appcast.py`'s
+`feed()`, serve it with `python3 -m http.server`, and start the older one.
 
 ## Making a release on this Mac
 

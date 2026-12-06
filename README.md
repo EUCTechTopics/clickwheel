@@ -9,7 +9,7 @@ no iPodWizard, no command line.
 
 **Public beta:** please tell us how it went, also when everything worked:
 [report it here](https://github.com/EUCTechTopics/clickwheel/issues/new/choose) with Help ▸ Copy
-Diagnostics pasted in. Clickwheel tells you when a newer version is out.
+Diagnostics pasted in. Clickwheel updates itself: it shows new versions and installs them with one click.
 
 macOS 14 or later · Apple Silicon and Intel · signed and notarized by Apple · free and open source ·
 **[Website](https://euctechtopics.github.io/clickwheel/)**
@@ -156,9 +156,11 @@ playlists or settings.
 **Can I go back?** Yes. Switch everything off and press Apply. Restoring the iPod in Finder also
 removes the changes (and erases the music).
 
-**Does it go online?** Only to check for a newer version when it opens: it asks GitHub for the list
-of Clickwheel releases, and sends nothing about you or your iPod. Turn it off in Clickwheel ▸
-Settings.
+**Does it go online?** Only for updates: when it opens (and once a day while it's open) it reads the
+list of Clickwheel versions on its website, and sends nothing about you or your iPod. A new version
+shows its release notes; **Install Update** downloads it, checks its signature, replaces the app and
+reopens it (never while Clickwheel is writing to an iPod). Turn the check off, or let updates install
+by themselves, in Clickwheel ▸ Settings.
 
 **Why does it ask for my password?** macOS only lets apps reach the iPod's software with your
 permission. Clickwheel never sees your password; macOS handles it.

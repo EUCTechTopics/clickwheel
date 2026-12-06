@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 
 struct MainView: View {
     @Environment(AppState.self) private var state
-    @Environment(UpdateCheck.self) private var updates
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -27,11 +26,6 @@ struct MainView: View {
         .animation(.snappy, value: state.phase)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if let n = updates.newer {
-                    Link(destination: n.url) { Label("Version \(n.version) is available", systemImage: "arrow.down.circle") }
-                        .labelStyle(.titleAndIcon)
-                        .help("Open the download page of Clickwheel \(n.version)")
-                }
                 if state.firmwareFile != nil {
                     Button("Close File", systemImage: "xmark.circle") { state.closeFirmwareFile() }
                         .disabled(state.working)
@@ -933,7 +927,7 @@ extension View {
 /// Clickwheel ▸ Settings: which playlists become Mixes.
 struct MixSettings: View {
     @Environment(AppState.self) private var state
-    @AppStorage(UpdateCheck.enabledKey) private var checkForUpdates = true
+    @Environment(Updater.self) private var updater
     @State private var prefix = ""
     @State private var askOff = false
 
@@ -941,8 +935,12 @@ struct MixSettings: View {
         @Bindable var state = state
         Form {
             Section {
-                Toggle("Check for new versions when Clickwheel opens", isOn: $checkForUpdates)
-                Text("Asks GitHub for the list of Clickwheel releases. Nothing else is sent, and nothing is installed: a new version shows a link to its download page.")
+                @Bindable var updater = updater
+                Toggle("Check for new versions when Clickwheel opens", isOn: $updater.automaticallyChecks)
+                    .disabled(!updater.enabled)
+                Toggle("Download and install them automatically", isOn: $updater.automaticallyInstalls)
+                    .disabled(!updater.enabled || !updater.automaticallyChecks)
+                Text("Clickwheel reads the list of versions on its website. A new version shows its release notes and installs with one click (it waits while Clickwheel is writing to an iPod). Nothing about you or your iPod is sent.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {

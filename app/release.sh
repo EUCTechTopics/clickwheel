@@ -12,6 +12,8 @@
 #   CLICKWHEEL_SKIP_NOTARIZE=1                                      sign only (for a quick local check)
 #   CLICKWHEEL_NOTARY_KEY=AuthKey.p8 CLICKWHEEL_NOTARY_KEY_ID=… CLICKWHEEL_NOTARY_ISSUER=…
 #                                     notarize with an App Store Connect API key instead (GitHub Actions)
+#   SPARKLE_ED_PRIVATE_KEY=…          the update signing key (GitHub Actions); else Sparkle's key in the
+#                                     login keychain; without either, no .sparkle file (no auto-update)
 set -euo pipefail
 APP_DIR=${0:A:h}
 BUILD="$APP_DIR/build"
@@ -49,6 +51,11 @@ find "$APP/Contents/Resources" -type f -print0 | while IFS= read -r -d '' f; do
   magic=$(head -c 4 "$f" | xxd -p)
   if [[ $magic == cafebabe || $magic == cffaedfe ]]; then sign "$f"; fi
 done
+# Sparkle (updates): its helper tool and app, then the framework
+SPK="$APP/Contents/Frameworks/Sparkle.framework"
+sign "$SPK/Versions/B/Autoupdate"
+sign "$SPK/Versions/B/Updater.app"
+sign "$SPK"
 sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
@@ -78,7 +85,8 @@ step "Making $DMG:t"
 # The window: a background with an arrow from the app to Applications (app/make_dmg_background.swift)
 # and the layout in app/dmg_settings.py, written by dmgbuild (pinned in app/dmg-requirements.txt).
 DMGENV="$BUILD/dmgenv"
-if [[ ! -x "$DMGENV/bin/dmgbuild" ]]; then
+if [[ ! -x "$DMGENV/bin/dmgbuild" ]] || ! "$DMGENV/bin/python3" -c '' 2>/dev/null; then
+  rm -rf "$DMGENV"           # (also when its Python went away, e.g. after a developer tools update)
   /usr/bin/python3 -m venv "$DMGENV"
   "$DMGENV/bin/pip" install --quiet --disable-pip-version-check --require-hashes -r "$APP_DIR/dmg-requirements.txt"
 fi
@@ -108,4 +116,39 @@ if [[ -z "${CLICKWHEEL_SKIP_NOTARIZE:-}" ]]; then
 fi
 
 (cd "$BUILD" && shasum -a 256 "$DMG:t" | tee "$DMG:t.sha256")     # file name only, so users can check it
+
+# The update signature: Sparkle checks every downloaded update against SUPublicEDKey. Written to
+# Clickwheel-<version>.dmg.sparkle (attached to the release; tools/make_appcast.py puts it in the feed).
+SPARKLE_VERSION=2.10.1
+SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+TOOLS="$BUILD/sparkle-$SPARKLE_VERSION"
+if [[ ! -x "$TOOLS/bin/sign_update" ]]; then
+  step "Getting Sparkle's sign_update $SPARKLE_VERSION"
+  curl -fsSL -o "$BUILD/sparkle.tar.xz" "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+  echo "$SPARKLE_SHA256  $BUILD/sparkle.tar.xz" | shasum -a 256 -c - >/dev/null
+  mkdir -p "$TOOLS" && tar -xf "$BUILD/sparkle.tar.xz" -C "$TOOLS" && rm -f "$BUILD/sparkle.tar.xz"
+fi
+step "Signing the update"
+if [[ -n "${SPARKLE_ED_PRIVATE_KEY:-}" ]]; then
+  KEYFILE=$(mktemp)
+  printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEYFILE"
+  SIG=$("$TOOLS/bin/sign_update" --ed-key-file "$KEYFILE" "$DMG") || { rm -f "$KEYFILE"; exit 1; }
+  rm -f "$KEYFILE"
+else
+  SIG=$("$TOOLS/bin/sign_update" "$DMG" 2>/dev/null) || SIG=""
+fi
+if [[ -n "$SIG" ]]; then
+  # sparkle:edSignature="…" length="…"  ->  a small JSON file with the version and build number too
+  BUILD_NUMBER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")
+  /usr/bin/python3 - "$SIG" "$VERSION" "$BUILD_NUMBER" "$DMG.sparkle" <<'PY'
+import json, re, sys
+sig, version, build, out = sys.argv[1:]
+m = dict(re.findall(r'([\w:]+)="([^"]*)"', sig))
+json.dump({'version': version, 'build': build, 'edSignature': m['sparkle:edSignature'],
+           'length': int(m['length']), 'minimumSystemVersion': '14.0'}, open(out, 'w'), indent=1)
+PY
+  echo "update signature: $DMG:t.sparkle"
+else
+  echo "No update signing key (SPARKLE_ED_PRIVATE_KEY or the keychain): no $DMG:t.sparkle, so this version can't be installed as an update." >&2
+fi
 step "Done: $DMG ($(du -h "$DMG" | cut -f1))"

@@ -251,18 +251,14 @@ Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done
 find the offsets on a copy (`docs/REVERSE_ENGINEERING.md`), add them to `MODELS` in `patch.py` with
 enough context to reject other builds, test on copies, then on a device.
 
-## 11. Update check (built 2026-12-06, for the public beta)
+## 11. Updates with Sparkle (built 2026-12-06, from 0.12.2)
 
-- [x] At launch the app asks GitHub's releases API (pre-releases included) and, when a newer version
-      exists, shows "Version X is available" in the toolbar, linking to its release page
-      (`UpdateCheck.swift`). Off in Settings ("Check for new versions"); never in demo mode.
-      `CLICKWHEEL_UPDATE_AS=0.1.0` pretends to be an older version, to see the notice.
-
-Original note:
-
-A "new version available" notice in the app, checked against the GitHub Releases API (latest
-release tag vs `CFBundleShortVersionString`), with a link to the download page. Sparkle (automatic
-download and install) is optional. Moved out of Release 1.0 on 2026-11-30.
+- [x] 0.12.0–0.12.1 had a link to GitHub; replaced by Sparkle 2.10.1 (`Updater.swift`): at launch a
+      dialog with the release notes, Install Update downloads, checks the EdDSA signature, replaces
+      the app and relaunches. Waits while Clickwheel writes to an iPod. Feed: `appcast.xml` on the
+      website, made from the published releases (`tools/make_appcast.py`). Tested locally end to end
+      (test key, local feed): 0.12.1 → 0.12.9 installed; a wrong signature refused.
+- [ ] The real key pair (docs/RELEASING.md) and a first update in the wild (0.12.2 → 0.12.3).
 
 ## 12. Features from iPod Enhanced (iPod Video 5G and 5.5G)
 
