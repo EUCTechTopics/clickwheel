@@ -131,6 +131,10 @@ What still blocks a public release:
 
 ## Phase 5: Beta, then 1.0
 
+- [x] Before the beta (2026-12-06): "Beta" / "Not tested yet" badges on switches not proven on that
+      model, an extra note before an Apply that moves the images (Now Playing menu), the music order,
+      the Now Playing rows and the extension in Copy Diagnostics, an "It worked" issue form, a beta
+      line and the update check in the README and on the site.
 - [ ] Closed beta: about 5–10 testers from iPod communities (r/ipod, iFlash and modding forums),
       covering every model and both Intel and Apple Silicon Macs.
 - [ ] Fix what comes back; release 1.0; announce it.
@@ -247,7 +251,14 @@ Other iPod Video firmware builds and later models (the 5.5G and nano 1G are done
 find the offsets on a copy (`docs/REVERSE_ENGINEERING.md`), add them to `MODELS` in `patch.py` with
 enough context to reject other builds, test on copies, then on a device.
 
-## 11. Update check (backlog)
+## 11. Update check (built 2026-12-06, for the public beta)
+
+- [x] At launch the app asks GitHub's releases API (pre-releases included) and, when a newer version
+      exists, shows "Version X is available" in the toolbar, linking to its release page
+      (`UpdateCheck.swift`). Off in Settings ("Check for new versions"); never in demo mode.
+      `CLICKWHEEL_UPDATE_AS=0.1.0` pretends to be an older version, to see the notice.
+
+Original note:
 
 A "new version available" notice in the app, checked against the GitHub Releases API (latest
 release tag vs `CFBundleShortVersionString`), with a link to the download page. Sparkle (automatic
@@ -325,7 +336,7 @@ In the order we plan to build them:
   `tests/test_extension.py` (round trips, refusals, layout writes, an interrupted write) and the
   real-dump round trips with every switch. The extension uses about 110 KB of the free memory after
   the image (as in iPod Enhanced's build).
-- **Stage 2, the menu (built 2026-12-05; device-tested on the 5G 2026-12-05: every action, Browse Producer, with all other tweaks; switching the catalog order off and on with the menu on wrote 4 sectors. The 5.5G: still to test):** `--npmenu` and the app
+- **Stage 2, the menu (built 2026-12-05; device-tested on the 5G 2026-12-05: every action, Browse Producer, with all other tweaks; switching the catalog order off and on with the menu on wrote 4 sectors. The 5.5G: device-tested 2026-12-06):** `--npmenu` and the app
   switch "Hold Center on Now Playing for a menu". `scripts/nowplaying.py` + `nowplaying/actions.c`
   (ported; its output is byte-identical to iPod Enhanced's except the added Browse Composer row,
   script 5100 and two strings). Browse Composer: track field `+0x3C`, query filter `+0x428`, mode 7,
@@ -348,17 +359,41 @@ In the order we plan to build them:
       of 4617; a nano behind a hub would have read as a 5G): it now takes the deepest Apple USB device
       that isn't a hub, in the app and in `scripts/usb_product.py` (`tests/test_usb_product.py`).
 
-### 12f. Now Playing menu: names as titles and Options… (built 2026-12-05; Options… checked in the app)
+### 12f. Now Playing menu: names as titles and Options… (built 2026-12-05; device-tested on the 5G and the 5.5G 2026-12-06)
 - An extension built by an older Clickwheel no longer fails the check (the 5G showed every switch off
   after the menu code changed): intact (header, payload checksum, words) means 'outdated', and
   Apply rebuilds it; only a damaged one is refused.
-- [ ] Browse Album / Artist / Composer title the screen with the name itself (Apple's own title
+- [x] Browse Album / Artist / Composer title the screen with the name itself (Apple's own title
       properties, with the name's row in Apple's list), else the fixed title.
-- [ ] Options… in the app (`--npmenu ROWS`): choose which rows the menu shows (at least one).
+- [x] Options… in the app (`--npmenu ROWS`): choose which rows the menu shows (at least one).
       Changing them only rewrites the extension (no images move).
 - Tests: 38 emulator tests (the title each browse asks for, with and without the row; the row is the
   name in Apple's list; a menu without Browse Artist and On-The-Go), real-dump round trips with
   chosen rows.
+
+### 12h. Browse Label in the Now Playing menu (built 2026-12-05, device-tested on the 5G and the 5.5G 2026-12-06)
+- [x] **Browse Label** (Browse Genre without the Labels rename) in the hold-Center menu. It opens what
+      picking the playing song's label opens, following the label switches: Artists, Composers or
+      the label's albums (in catalog order with that switch). The title is the label's name. A new
+      row in Options…; an iPod with the menu from an earlier version reads as outdated and gets
+      the row with the next Apply (no images move).
+- Code: the genre select method (record `0x4FCD80`) points at `actions_genre`; script 5101; strings
+  `0x7111`/`0x7112`; hide bit 15. Tests: 42 emulator tests, including Browse Label against Apple's
+  own label pick for each of the three switches.
+
+### 12g. Reorder the Music menu (built 2026-12-05, device-tested on the 5G and the 5.5G 2026-12-06)
+- [x] `--musicorder [ORDER]` and the app switch "Reorder the Music menu" with Options… (drag the
+      rows). The Music menu is Menu resource `0x5F78`: 10 rows of 40 bytes, each with its own label,
+      command and visibility condition, so any order works in place (no extension). Default: Composers
+      where Artists is. The app's preview follows the order.
+- [x] The main menu follows the order (built 2026-12-06): the music items turned on in Settings ›
+      Main Menu (Menu `0x5E1E`, rows 3–11) are rearranged the same way; Radio keeps its place after
+      Speakers. Each row is shown by its string id (scripts 3995 → 3993: the setting for that id, then
+      the renderer finds the row by id), so the settings stay with their items. An iPod ordered by the
+      previous build reads as outdated; Apply adds the main menu. Device-tested 2026-12-06.
+- [x] Settings › Main Menu follows too (built and device-tested 2026-12-06): Menu `0x6018` rows 1–10, all ten music
+      items (Radio included; Apple's own order there has Audiobooks before Genres). Each row toggles
+      the setting of its own id (command 4320 reads the selected row), so rows move whole.
 
 ### 12e. Disc headings and numbered Quick Scroll (to decide)
 - [ ] In an album with several discs (songs tagged *disc 1 of 2*, *2 of 2*), the song list gets

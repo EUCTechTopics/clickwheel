@@ -4,13 +4,16 @@ import SwiftUI
 struct ClickwheelApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var state = AppState()
+    @State private var updates = UpdateCheck()
 
     var body: some Scene {
         Window("Clickwheel", id: "main") {
             MainView()
                 .environment(state)
+                .environment(updates)
                 .frame(minWidth: 860, minHeight: 600)
                 .task { await Snapshotter.runIfRequested(state) }
+                .task { await updates.run() }
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: 940, height: 680)

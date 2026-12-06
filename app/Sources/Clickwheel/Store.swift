@@ -318,7 +318,7 @@ final class AppState {
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
                 if otherIPod { authCache = nil }
-                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil
+                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil
                     music = nil; songs = nil; musicFrom = nil }
                 lastIdentity = dev.identity; lastModel = dev.model
                 adoptSharedFolder(dev)
@@ -415,7 +415,7 @@ final class AppState {
         firmwareFile = url
         fileLibrary = folder
         check = nil; plan = nil; built = nil; flashed = nil
-        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil
+        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil
         device = Device(disk: "file", partition: "file", partitionSize: m.partitionSize,
                         volumeName: url.deletingPathExtension().lastPathComponent, mountPoint: nil, sysInfo: [:], forcedModel: m)
         scannedOnce = true
@@ -789,16 +789,65 @@ final class AppState {
         return x.name
     }
     /// The name a free rename will have after Apply.
+    // MARK: the Music menu's order (patch.py --musicorder ORDER)
+
+    /// The Music menu's rows in Apple's order (patch.py MUSIC_ROWS).
+    static let musicRowIDs = ["playlists", "artists", "albums", "compilations", "songs", "podcasts", "radio",
+                              "genres", "composers", "audiobooks"]
+    /// What turning the switch on gives: Composers (Producers) where Artists is.
+    static let defaultMusicOrder = ["playlists", "composers", "albums", "compilations", "songs", "podcasts", "radio",
+                                    "genres", "artists", "audiobooks"]
+    /// An order chosen in Options… and not yet on the iPod.
+    var musicOrderChosen: [String]?
+    /// The order on the iPod now (nil: Apple's).
+    var musicOrderOnIPod: [String]? {
+        guard let p = check?.patches?[PatchID.musicorder.rawValue], ["applied", "outdated"].contains(p.state) else { return nil }
+        return p.order
+    }
+    /// Apply switches the Now Playing menu on or off: the images after osos move (about a minute).
+    var movesLayout: Bool {
+        let on = ["applied", "outdated"].contains(check?.patches?[PatchID.npmenu.rawValue]?.state)
+        return check != nil && on != selected.contains(.npmenu)
+    }
+    /// The order Apply puts on the iPod.
+    var musicOrder: [String] { musicOrderChosen ?? musicOrderOnIPod ?? Self.defaultMusicOrder }
+    /// What a row is called, with the renames that are switched on.
+    func musicRowLabel(_ id: String) -> String {
+        switch id {
+        case "playlists": return "Playlists"
+        case "artists": return "Artists"
+        case "albums": return "Albums"
+        case "compilations": return "Compilations"
+        case "songs": return "Songs"
+        case "podcasts": return selected.contains(.mixes) ? chosenName(.mixes) : "Podcasts"
+        case "radio": return "Radio"
+        case "genres": return selected.contains(.labels) ? "Labels" : "Genres"
+        case "composers": return selected.contains(.producers) ? "Producers" : "Composers"
+        default: return selected.contains(.audiobooks) ? chosenName(.audiobooks) : "Audiobooks"
+        }
+    }
+    /// Drag in Options…; back to Apple's order switches the change off.
+    func moveMusicRows(from: IndexSet, to: Int) {
+        var order = musicOrder
+        order.move(fromOffsets: from, toOffset: to)
+        musicOrderChosen = order
+        if order == Self.musicRowIDs { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
+        flashed = nil
+        schedulePlan()
+    }
+
     // MARK: the Now Playing menu's rows (patch.py --npmenu ROWS)
 
     /// Every row of the Now Playing menu, in its order (scripts/nowplaying.py ROWS).
-    static let npRowIDs = ["album", "artist", "composer", "shuffle", "repeat", "sleep", "otg"]
-    /// What a row says on the iPod (Browse Producer with the Composers → Producers rename).
+    static let npRowIDs = ["album", "artist", "composer", "label", "shuffle", "repeat", "sleep", "otg"]
+    /// What a row says on the iPod (Browse Producer with the Composers → Producers rename, Browse Label
+    /// with Genres → Labels).
     func npRowLabel(_ id: String) -> String {
         switch id {
         case "album": return "Browse Album"
         case "artist": return "Browse Artist"
         case "composer": return selected.contains(.producers) ? "Browse Producer" : "Browse Composer"
+        case "label": return selected.contains(.labels) ? "Browse Label" : "Browse Genre"
         case "shuffle": return "Shuffle"
         case "repeat": return "Repeat"
         case "sleep": return "Sleep Timer"
@@ -930,6 +979,7 @@ final class AppState {
         + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
             if p.freeName { return [p.flag, chosenName(p)] }
             if p == .npmenu { return [p.flag, npRows.joined(separator: ",")] }
+            if p == .musicorder { return [p.flag, musicOrder.joined(separator: ",")] }
             guard p.takesPicture || ownPicture.contains(p) else { return [p.flag] }
             // a newly chosen file, or keep the custom picture that's already on the iPod
             return [p.pictureFlag, customPictures[p]?.path ?? (mirrored.contains(p) ? "mirror" : "keep")]
@@ -1198,7 +1248,7 @@ final class AppState {
             if to != p { remove(p) }
             customPictures = [:]
             customNames = [:]
-            npRowsChosen = nil
+            npRowsChosen = nil; musicOrderChosen = nil
             mirrored = []
             check = nil
             await runCheck()
@@ -1312,6 +1362,7 @@ final class AppState {
         if patchIDs.contains(where: { $0.freeName && selected.contains($0) && nameOnIPod($0) != chosenName($0) }) { return false }
         // the Now Playing menu with other rows than the ones on the iPod still has to be written
         if selected.contains(.npmenu), let onIPod = npRowsOnIPod, onIPod != npRows { return false }
+        if selected.contains(.musicorder), let onIPod = musicOrderOnIPod, onIPod != musicOrder { return false }
         return patchIDs.allSatisfy { d.patches[$0.rawValue] == selectionStates[$0.rawValue] }
     }
 
@@ -1396,6 +1447,9 @@ final class AppState {
             r.append("check: ok \(c.ok), patchable \(c.patchable.map { "\($0)" } ?? "-"), osos stock \(c.osos?.stock.map { "\($0)" } ?? "-")"
                      + (c.error.map { ", error: \($0)" } ?? ""))
             if let p = c.patches { r.append("patches: " + p.keys.sorted().map { "\($0)=\(p[$0]!.state)" }.joined(separator: ", ")) }
+            if let o = c.patches?[PatchID.musicorder.rawValue]?.order { r.append("music order: " + o.joined(separator: ", ")) }
+            if let rows = c.npmenu_rows { r.append("now playing rows: " + rows.joined(separator: ", ")) }
+            if let e = c.extension, !e.isEmpty { r.append("extension: " + e.joined(separator: ", ")) }
         }
         r.append("")
         r.append("recent log:")

@@ -29,7 +29,7 @@ Patches:
                characters; 4 strings, "Video Podcasts" stays)
   --volume     remove the built-in (European) volume limit (2 bytes)
   --clicker    iPod Video: Settings > Clicker also offers Speaker and Headphones (9 instructions)
-  --npmenu [ROWS]  iPod Video: hold Center on Now Playing: Browse Album / Artist / Composer, Shuffle, Repeat,
+  --npmenu [ROWS]  iPod Video: hold Center on Now Playing: Browse Album / Artist / Composer / Label, Shuffle, Repeat,
                Sleep Timer, On-The-Go (in the extension: osos 256 KiB longer, the images after it moved);
                ROWS chooses the rows, e.g. album,composer,shuffle,repeat,sleep,otg
   --dnd FILE   iPod photo and iPod Video: your own "Do not disconnect" picture (100x100 BMP; "keep" = keep the current one)
@@ -52,6 +52,75 @@ import extension                # noqa: E402  (the iPod Video's extension: scrip
 
 ENTRY = 0x4200                  # first image-directory entry (format v3: dir_off 0x4000 + 0x200)
 CHK_OFF = ENTRY + 28            # osos checksum field (partition offset 0x421C)
+
+# The iPod Video's Music menu (Menu resource 0x5F78, osos 0x4AF348): a count (10), then 10 rows of 40 bytes,
+# each with its own label, command and visibility condition, so any order of them works. Apple's order:
+MUSIC_ROWS = ('playlists', 'artists', 'albums', 'compilations', 'songs', 'podcasts', 'radio', 'genres',
+              'composers', 'audiobooks')
+_MUSIC_MENU = bytes.fromhex(
+    '2400000024000000b23e0000b2400000000000000000000083ff08030000017a83ff000000000000'    # Playlists (4140)
+    '2400000024000000b23e0000a2410000000000000000000082ff09030000017a82ff000000000000'    # Artists (4200)
+    '2400000024000000b23e00005a410000000000000000000081ff0a030000017a81ff000000000000'    # Albums (4182)
+    '2400000024000000b23e00005e41000000000000000000007a5f0b030000017a7a5f000000000000'    # Compilations (4183)
+    '2400000024000000b23e000006410000000000000000000080ff0c030000017a80ff000000000000'    # Songs (4161)
+    '2400000024000000b23e00007a4100000000000000000000075a0d030000017a075a000000000000'    # Podcasts (4190)
+    '2400000024000000b23e00001a4c0000000000000000000011580e030000017a1158000000000000'    # Radio (4870)
+    '2400000024000000b23e0000be41000000000000000000007fff0f030000017a7fff000000000000'    # Genres (4207)
+    '2400000024000000b23e00003641000000000000000000007eff10030000017a7eff000000000000'    # Composers (4173)
+    '2400000020000000b23e0000e24000000000000000000000406400000000017a4064000000000000'    # Audiobooks (4152)
+)
+
+
+# The main menu (Menu 0x5E1E, osos 0x4AEC5C: 31 rows) holds the same categories for Settings > Main
+# Menu: Music, Photos, Videos, then these nine rows (osos 0x4AECD8), then Extras, Speakers and Radio.
+# Each is shown or hidden by its own string id (scripts 3995/3993: the setting for that id, then the
+# renderer finds the row by id), not by position, so they too can be rearranged. They follow the
+# Music order; Radio keeps Apple's place, after Speakers.
+MAIN_ROWS = ('playlists', 'artists', 'albums', 'compilations', 'songs', 'podcasts', 'genres', 'composers',
+             'audiobooks')
+_MAIN_MENU = bytes.fromhex(
+    '2400000026000000ae3e0000b24000000000000002000000965f0b03cc5e0800965f000000000000'    # Playlists (4140)
+    '2400000026000000ae3e00009e41000000000000020000007c5f0c03cc5e08007c5f000000000000'    # Artists (4199)
+    '2400000026000000ae3e00004a4100000000000002000000805f0d03cc5e0800805f000000000000'    # Albums (4178)
+    '2400000026000000ae3e00004e4100000000000002000000815f0e03cc5e0800815f000000000000'    # Compilations (4179)
+    '2400000026000000ae3e00000641000000000000020000007d5f0f03cc5e08007d5f000000000000'    # Songs (4161)
+    '2400000026000000ae3e00007641000000000000020000009f5f1003cc5e08009f5f000000000000'    # Podcasts (4189)
+    '2400000022000000ae3e0000ba4100000000000002000000825f0000cc5e0800825f000000000000'    # Genres (4206)
+    '2400000022000000ae3e00002e4100000000000002000000835f0000cc5e0800835f000000000000'    # Composers (4171)
+    '2400000022000000ae3e0000e24000000000000002000000975f0000cc5e0800975f000000000000'    # Audiobooks (4152)
+)
+
+
+# Settings > Main Menu (Menu 0x6018, osos 0x4AF804: 28 rows), the switches for the main menu: after
+# Music, all ten music items (osos 0x4AF82C, Apple's order differs: Audiobooks before Genres, Radio
+# last), then Search. Each row toggles the setting of its own string id (command 4320 reads the
+# selected row's property), so they too follow the Music order (all ten, Radio included).
+SETTINGS_ROWS = ('playlists', 'artists', 'albums', 'compilations', 'songs', 'podcasts', 'audiobooks', 'genres',
+                 'composers', 'radio')
+_SETTINGS_MENU = bytes.fromhex(
+    '2400000026000000b23e00008243000000000000000000005fff0903965f00605fff000000000000'    # Playlists
+    '2400000026000000b23e00008243000000000000000000005eff0a037c5f00605eff000000000000'    # Artists
+    '2400000026000000b23e00008243000000000000000000005dff0b03805f00605dff000000000000'    # Albums
+    '2400000026000000b23e00008243000000000000000000005cff0c03815f00605cff000000000000'    # Compilations
+    '2400000026000000b23e00008243000000000000000000005bff0d037d5f00605bff000000000000'    # Songs
+    '2400000026000000b23e00008243000000000000000000005aff0e039f5f00605aff000000000000'    # Podcasts
+    '2400000026000000b23e000082430000000000000000000059ff0f03975f006059ff000000000000'    # Audiobooks
+    '2400000026000000b23e000082430000000000000000000058ff1003825f006058ff000000000000'    # Genres
+    '2400000022000000b23e000082430000000000000000000057ff0000835f006057ff000000000000'    # Composers
+    '2400000022000000b23e000082430000000000000000000056ff0000985f006056ff000000000000'    # Radio
+)
+
+
+def rows_in_order(apple, names, order, row=40):
+    """Apple's rows (`apple`, one per name in `names`) in `order` (names not in `names` left out)."""
+    return b''.join(apple[names.index(x) * row:(names.index(x) + 1) * row] for x in order if x in names)
+
+
+def music_menu(names):
+    """The Music menu's rows in this order (MUSIC_ROWS names; all ten)."""
+    rows = {n: _MUSIC_MENU[40 * i:40 * (i + 1)] for i, n in enumerate(MUSIC_ROWS)}
+    return b''.join(rows[n] for n in names)
+
 
 MODELS = {
     '4g': {
@@ -229,6 +298,36 @@ MODELS = {
                 'edits': [(0xA4950, b'\x01\x00', b'\x00\x01')],
                 'context': [(0xA4948, bytes.fromhex('08009fe5' '940090e5'), 0xA4952, bytes.fromhex('00e2' '1eff2fe1' 'dc108710'))],
             },
+            'musicorder': {
+                # The Music menu (Menu 0x5F78, osos 0x4AF348): its 10 rows rearranged in place (same size).
+                # Any order of Apple's own rows is 'applied'; without a list: Composers where Artists is.
+                'desc': 'The Music menu in your own order (its 10 rows rearranged in place)',
+                # The main menu's music rows follow (the 'also' region: the same order without Radio).
+                'permute': {'names': MUSIC_ROWS, 'row': 40, 'apple': _MUSIC_MENU,
+                            'also': [{'offset': 0x4B32D8, 'names': MAIN_ROWS, 'apple': _MAIN_MENU},
+                                     {'offset': 0x4B3E30, 'names': SETTINGS_ROWS, 'apple': _SETTINGS_MENU}]},
+                'edits': [(0x4B394C, _MUSIC_MENU,
+                           music_menu(('playlists', 'composers', 'albums', 'compilations', 'songs', 'podcasts', 'radio',
+                                       'genres', 'artists', 'audiobooks'))),
+                          (0x4B32D8, _MAIN_MENU,
+                           rows_in_order(_MAIN_MENU, MAIN_ROWS, ('playlists', 'composers', 'albums', 'compilations',
+                                                                 'songs', 'podcasts', 'genres', 'artists', 'audiobooks'))),
+                          (0x4B3E30, _SETTINGS_MENU,
+                           rows_in_order(_SETTINGS_MENU, SETTINGS_ROWS, ('playlists', 'composers', 'albums', 'compilations',
+                                                                         'songs', 'podcasts', 'radio', 'genres', 'artists',
+                                                                         'audiobooks')))],
+                # the menu before it (ends with 0x30FF, 0), its count (10) and the menu after it (2 rows);
+                # the main menu: its count (31), the Videos row before the music rows, Extras after them
+                'context': [(0x4B3940, bytes.fromhex('30ff0000' '00000000' '0a000000'),
+                             0x4B3ADC, bytes.fromhex('02000000' '24000000')),
+                            (0x4B325C, bytes.fromhex('1f000000'),
+                             0x4B32B0, bytes.fromhex('2400000026000000ae3e00003a4b00000000000002000000995f0a03cc5e0800995f000000000000')),
+                            (0x4B3440, bytes.fromhex('2400000022000000ae3e0000ba3f0000'),
+                             0x4B3440, b''),
+                            # Settings > Main Menu: its count (28) and Music row before, Search after
+                            (0x4B3E04, bytes.fromhex('1c000000' '2400000026000000b23e000082430000000000000000000060ff08037e5f006060ff000000000000'),
+                             0x4B3FC0, bytes.fromhex('2400000022000000b23e00008243000000000000000000004c6000008b5f00604c60000000000000'))],
+            },
             'clicker': {
                 # Settings > Clicker: Apple's code has four choices (On, Off, Speaker, Headphones; byte
                 # Settings+0x4a = 0..3) but the cycle wraps after Off, and the two hidden ones have their
@@ -373,6 +472,8 @@ def _shifted(base, name, part_size, osos_len, files, osos_delta, aupd_delta):
         p['context'] = [(a + osos_delta, pre, b + osos_delta, post) for a, pre, b, post in p.get('context', [])]
         if 'earlier' in p:
             p['earlier'] = [[(o + osos_delta, old, new) for o, old, new in e] for e in p['earlier']]
+        for x in p.get('permute', {}).get('also', []):
+            x['offset'] += osos_delta
         if 'picture' in p:
             p['picture']['header'] += osos_delta
         if 'cipher' in p:
@@ -810,8 +911,45 @@ def nowplaying_rows():
     """The Now Playing menu's rows (scripts/nowplaying.py ROWS)."""
     return [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
 
+def permutation(buf, p):
+    """The order of a 'permute' patch's rows (names), or None when they aren't Apple's rows."""
+    o = p['edits'][0][0]
+    old = p['permute']['apple']          # (not edits: a build replaces those with current -> new)
+    n = p['permute']['row']
+    rows = [old[i:i + n] for i in range(0, len(old), n)]
+    cur = bytes(buf[o:o + len(old)])
+    out = []
+    for i in range(0, len(cur), n):
+        if cur[i:i + n] not in rows:
+            return None
+        out.append(p['permute']['names'][rows.index(cur[i:i + n])])
+    return out if len(set(out)) == len(out) else None
+
 def state(buf, p):
     """'original', 'applied' or 'mismatch' for one patch."""
+    if 'permute' in p:       # any order of Apple's own rows (each once)
+        for a, pre, b, post in p['context']:
+            if buf[a:a + len(pre)] != pre or buf[b:b + len(post)] != post:
+                return 'mismatch'
+        order = permutation(buf, p)
+        if order is None:
+            return 'mismatch'
+        # Regions that follow the order: Apple's rows in any order; in the order -> as wanted, in
+        # Apple's -> 'outdated' (built before they followed), anything else 'mismatch'
+        # (Apple's order is each menu's own Apple order: Settings > Main Menu has its own)
+        if order == list(p['permute']['names']):
+            return 'original' if all(bytes(buf[x['offset']:x['offset'] + len(x['apple'])]) == x['apple']
+                                     for x in p['permute'].get('also', [])) else 'mismatch'
+        follows = True
+        for x in p['permute'].get('also', []):
+            o, apple, names = x['offset'], x['apple'], x['names']
+            cur = bytes(buf[o:o + len(apple)])
+            if cur == rows_in_order(apple, names, order):
+                continue
+            if cur != apple:
+                return 'mismatch'
+            follows = False
+        return 'applied' if follows else 'outdated'
     if 'rename' in p:        # a free name: the original, or any valid name in every slot
         n = rename_name(buf, p)
         return 'mismatch' if n is None else 'original' if n == p['rename']['old'] else 'applied'
@@ -897,9 +1035,12 @@ def main():
                     help='iPod 4G and iPod Video: English "Podcasts" -> NAME (default "Mixes", at most 8 characters)')
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
+    ap.add_argument('--musicorder', nargs='?', const='', metavar='ORDER',
+                    help='iPod Video: the Music menu in this order, comma-separated: ' + ','.join(MUSIC_ROWS) +
+                         ' (all ten; default: Composers where Artists is)')
     ap.add_argument('--npmenu', nargs='?', const='', metavar='ROWS',
                     help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move); '
-                         'ROWS: the rows to show, comma-separated, from album,artist,composer,shuffle,repeat,sleep,otg '
+                         'ROWS: the rows to show, comma-separated, from album,artist,composer,label,shuffle,repeat,sleep,otg '
                          '(default: the ones on the iPod now, or all)')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
@@ -996,7 +1137,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu', 'musicorder'):
         if getattr(a, n) not in (None, False) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
@@ -1030,6 +1171,7 @@ def main():
                              if 'npmenu' in ext_have else None,
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
+                              **({'order': permutation(orig, p)} if 'permute' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}
@@ -1057,6 +1199,33 @@ def main():
         for r in patches[n].get('replaces', []):
             if r in wanted:
                 fail(f'--{n} and --{r} change the same bytes: choose one')
+    for n in wanted + removed:
+        p = patches[n]
+        if 'permute' not in p:
+            continue
+        o, _, default = p['edits'][0]
+        old = p['permute']['apple']
+        names, row = p['permute']['names'], p['permute']['row']
+        cur = bytes(orig[o:o + len(old)])
+        also = p['permute'].get('also', [])
+        if n in wanted:
+            arg = getattr(a, n)
+            order = [x.strip() for x in arg.split(',') if x.strip()] if arg else None
+            if order is None:
+                new = default
+                order = [names[old.index(new[i:i + row]) // row] for i in range(0, len(new), row)]
+            else:
+                if sorted(order) != sorted(names):
+                    fail(f'--{n}: give all of {",".join(names)} once, in your order')
+                if order == list(names):
+                    fail(f'--{n}: that is Apple\'s order; switch the change off instead')
+                new = rows_in_order(old, names, order, row)
+            p['edits'] = [(o, cur, new)] + [
+                (x['offset'], bytes(orig[x['offset']:x['offset'] + len(x['apple'])]),
+                 rows_in_order(x['apple'], x['names'], order, row)) for x in also]
+        else:                                          # removals write Apple's order back
+            p['edits'] = [(o, old, cur)] + [
+                (x['offset'], x['apple'], bytes(orig[x['offset']:x['offset'] + len(x['apple'])])) for x in also]
     for n in wanted + removed:
         p = patches[n]
         if 'rename' not in p:

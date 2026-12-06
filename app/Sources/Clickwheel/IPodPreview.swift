@@ -17,6 +17,8 @@ struct IPodPreview: View {
     /// The main menu's title ("iPod", or your own with the title patch).
     var rootTitle = "iPod"
     var audiobooksName = "Audiobooks"
+    /// The Music menu's order (AppState.musicRowIDs names; Apple's by default).
+    var musicOrder: [String] = AppState.musicRowIDs
     var mixies: [AppState.MixScan.Series]?
 
     /// Where the user is: the menus from the main menu down (MENU pops, the centre button pushes).
@@ -182,13 +184,29 @@ struct IPodPreview: View {
     /// The Podcasts menu (Mixes, or the name on the iPod) where the iPod has it, right after Songs, on the
     /// iPods Mixes works on. (The other models leave it out, so Genres and Composers fit on one screen.)
     private var showsMixies: Bool { model != nil && model != .nano && model != .g1 }
-    private var mixiesRow: Int? { showsMixies ? 4 : nil }
+    /// The Music menu's rows as the preview shows them (Compilations and Radio, which the iPod shows only
+    /// when it has them, are left out), in the chosen order.
+    private var musicIDs: [String] {
+        musicOrder.filter { ["playlists", "artists", "albums", "songs", "genres", "composers", "audiobooks"].contains($0)
+                            || ($0 == "podcasts" && showsMixies) } + (model?.isVideo == true ? ["search"] : [])
+    }
     private var musicItems: [String] {
-        ["Playlists", "Artists", "Albums", "Songs"] + (showsMixies ? [mixiesName] : [])
-            + [genre, composer, audiobooksName] + (model?.isVideo == true ? ["Search"] : [])
+        musicIDs.map { id in
+            switch id {
+            case "playlists": return "Playlists"
+            case "artists": return "Artists"
+            case "albums": return "Albums"
+            case "songs": return "Songs"
+            case "podcasts": return mixiesName
+            case "genres": return genre
+            case "composers": return composer
+            case "audiobooks": return audiobooksName
+            default: return "Search"
+            }
+        }
     }
     /// Genres (Labels): where the autoplay starts in the Music menu.
-    private var genreRow: Int { showsMixies ? 5 : 4 }
+    private var genreRow: Int { musicIDs.firstIndex(of: "genres") ?? 0 }
 
     /// What a menu shows; `sel` is where the highlight starts (along the browse path the autoplay shows).
     private func screen(_ n: Node) -> Screen {
@@ -234,14 +252,15 @@ struct IPodPreview: View {
         case .root:
             switch rootItems[i] { case "Music": return .music; case "Extras": return .extras; case "Settings": return .settings; default: return nil }
         case .music:
-            switch i {
-            case 0: return .playlists
-            case 1: return .people(composers: false)
-            case 2: return .allAlbums
-            case 3: return songs?.isEmpty == false ? .songs(SongFilter()) : nil
-            case mixiesRow: return .mixies
-            case genreRow: return .labels
-            case genreRow + 1: return .people(composers: true)
+            guard musicIDs.indices.contains(i) else { return nil }
+            switch musicIDs[i] {
+            case "playlists": return .playlists
+            case "artists": return .people(composers: false)
+            case "albums": return .allAlbums
+            case "songs": return songs?.isEmpty == false ? .songs(SongFilter()) : nil
+            case "podcasts": return .mixies
+            case "genres": return .labels
+            case "composers": return .people(composers: true)
             default: return nil
             }
         case .mixies: return (mixies ?? []).indices.contains(i) ? .mixSeries(i) : nil
@@ -572,6 +591,7 @@ struct PreviewColumn: View {
                         mixiesName: state.selected.contains(.mixes) ? state.chosenName(.mixes) : "Podcasts",
                         rootTitle: state.selected.contains(.title) ? state.chosenName(.title) : "iPod",
                         audiobooksName: state.selected.contains(.audiobooks) ? state.chosenName(.audiobooks) : "Audiobooks",
+                        musicOrder: state.selected.contains(.musicorder) ? state.musicOrder : AppState.musicRowIDs,
                         mixies: state.mixesEnabled ? state.mixScan?.series : nil)
                 .help(state.previewMode == .menus
                       ? "Try it: drag around the wheel, click the centre button, press MENU to go back."

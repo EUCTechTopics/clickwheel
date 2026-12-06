@@ -2,12 +2,14 @@
  *
  * Ported from iPod Enhanced (github.com/sd-zhang/ipod-enhanced, targets/ipod55g/actions.c),
  * Copyright (c) 2026 sd-zhang, MIT License (see THIRD_PARTY_NOTICES.txt). Clickwheel adds Browse
- * Composer: the composer of the playing track (record field +0x3C, getter 0x9F9D4), the query's
+ * Label (genre: field +0x40, getter 0x9FB8C, filter +0x28, mode 3; select 0x1E8E80, setter 0xB2810)
+ * and Browse Composer: the composer of the playing track (record field +0x3C, getter 0x9F9D4), the query's
  * composer filter (+0x428) and mode 7, next to artist (+0x2C, 0x9F8F0, +0x228, 5) and album
  * (+0x34, 0x9F8A4, +0x628, 9); found in the track filter at 0x1142A8 and the select handlers
  * 0x1E969C / 0x1EA5EC / 0x1E8E04 (docs/REVERSE_ENGINEERING.md).
  *
- * The three music-screen select methods (selectors 0x10F artist, 0x110 composer, 0x111 album) are
+ * The four music-screen select methods (selectors 0x10F artist, 0x110 composer, 0x111 album, 0x112
+ * genre) are
  * pointed here. Ordinary (non-negative) rows go straight to Apple's methods. Negative "operations"
  * come only from the added scripts:
  *   -2 is there a name to browse to (nothing changes), -3 browse to it, -8 did that browse find the
@@ -24,16 +26,17 @@ typedef unsigned int u32;
 #define H(p,o) (*(u16 *)((u8 *)(p)+(o)))
 #define F(a,t) ((t)(a))
 
-enum { ARTIST, COMPOSER, ALBUM };
+enum { ARTIST, COMPOSER, ALBUM, GENRE };
 
 /* Per category: the track field (a name id), its getter, Apple's count function (builds the list of
  * name ids), the list's array and count in the query, the selected row in the music screen (its title
  * property shows that row's name), the query's name filter and the mode. */
 struct kind { u32 field, getter, count, array, size, name_at, row, filter, mode; };
-static const struct kind KIND[3] = {
+static const struct kind KIND[4] = {
     {0x2c, 0x9f8f0, 0x9dec4, 0xc48, 0xc50, 0x9cabc, 0x3f0, 0x228, 5},     /* artist */
     {0x3c, 0x9f9d4, 0x9df68, 0xc54, 0xc5c, 0x9ccc4, 0x3f4, 0x428, 7},     /* composer */
     {0x34, 0x9f8a4, 0x9de88, 0xc60, 0xc6c, 0x9c9fc, 0x3f8, 0x628, 9},     /* album */
+    {0x40, 0x9fb8c, 0x9df94, 0xc3c, 0xc44, 0x9ce04, 0x3fc, 0x28, 3},      /* genre (label) */
 };
 
 /* The row of `name` (length-prefixed UTF-16) in Apple's list for this category, 0 (All) if absent.
@@ -88,14 +91,25 @@ static int browse(u8 *ui, int operation, int kind) {
     u16 scratch[256];
     int row=find_row(query,k,W(track,k->field),name,scratch);   /* row 0 is All: not found */
     if (!row) row=-1;
-    u16 *filter=(u16 *)(query+k->filter);
-    for (u32 i=0;i<=name[0];++i) filter[i]=name[i];
-    /* After a new filter, Apple's setters (0xB2620 artist, 0xB26CC composer, 0xB25A8 album) drop the
-     * lists and caches built without it: the same calls, so the album/song lists use the filter. */
-    if (kind!=ALBUM) F(0xa3450,void (*)(u8 *))(query);
-    F(0xa36b4,void (*)(u8 *))(query);
-    F(0xa376c,void (*)(u8 *))(query);
-    F(0xa37a8,void (*)(u8 *))(query);
+    if (kind==GENRE && row>0) {
+        /* Found: Apple's own genre setter, as when the label is picked from its list (it copies the
+         * row's name into the filter, records the row and drops the lists built without it). */
+        if (F(0xb2810,int (*)(u8 *,int))(query,row-1)) return 0;
+    } else {
+        u16 *filter=(u16 *)(query+k->filter);
+        for (u32 i=0;i<=name[0];++i) filter[i]=name[i];
+        /* After a new filter, Apple's setters (0xB2620 artist, 0xB26CC composer, 0xB25A8 album,
+         * 0xB2810 genre) drop the lists and caches built without it: the same calls, so the
+         * album/song lists use the filter. The genre setter also drops the artist and composer lists. */
+        if (kind==GENRE) {
+            F(0xa34b8,void (*)(u8 *))(query);
+            F(0xa3504,void (*)(u8 *))(query);
+        }
+        if (kind!=ALBUM) F(0xa3450,void (*)(u8 *))(query);
+        F(0xa36b4,void (*)(u8 *))(query);
+        F(0xa376c,void (*)(u8 *))(query);
+        F(0xa37a8,void (*)(u8 *))(query);
+    }
     for (u32 o=0xc0;o<=0xd0;o+=4) W(ui,o)=~0u;
     for (u32 o=0x3ec;o<=0x404;o+=4) W(ui,o)=~0u;
     W(ui,k->row)=(u32)row;
@@ -163,6 +177,10 @@ int actions_artist(u8 *ui,int operation) {
 int actions_composer(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,COMPOSER);
     return F(0x1ea5ec,int (*)(u8 *,int))(ui,operation);
+}
+int actions_genre(u8 *ui,int operation) {
+    if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,GENRE);
+    return F(0x1e8e80,int (*)(u8 *,int))(ui,operation);
 }
 int actions_album(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ALBUM);

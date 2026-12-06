@@ -147,6 +147,67 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(got, want)
         self.assertNotIn('clicker', patch.MODELS['4g']['patches'])
 
+    def test_music_order(self):
+        """The iPod Video's Music menu: any order of Apple's rows, reported back; anything else refused."""
+        for model in ('5g', '55g'):
+            with self.subTest(model=model):
+                src = write(self.path(f'{model}.bin'), synth(model))
+                order = 'genres,composers,albums,playlists,songs,podcasts,radio,compilations,artists,audiobooks'
+                out = self.path(f'{model}-order.bin')
+                code, rep = run('--model', model, '-i', src, '-o', out, '--musicorder', order, '--json')
+                self.assertEqual(code, 0, rep)
+                code, rep = run('--model', model, '-i', out, '--check', '--json')
+                self.assertEqual(rep['patches']['musicorder']['state'], 'applied')
+                self.assertEqual(rep['patches']['musicorder']['order'], order.split(','))
+                # the main menu's music rows follow, without Radio (it keeps Apple's place)
+                also = patch.MODELS[model]['patches']['musicorder']['permute']['also'][0]
+                o, apple = also['offset'], also['apple']
+                main = read(out)[o:o + len(apple)]
+                ids = [main[i + 24:i + 26] for i in range(0, len(main), 40)]
+                want = [w for w in order.split(',') if w != 'radio']
+                self.assertEqual(ids, [apple[patch.MAIN_ROWS.index(w) * 40 + 24:patch.MAIN_ROWS.index(w) * 40 + 26] for w in want])
+                # Settings > Main Menu follows too: all ten, Radio included
+                st = patch.MODELS[model]['patches']['musicorder']['permute']['also'][1]
+                got = read(out)[st['offset']:st['offset'] + len(st['apple'])]
+                self.assertEqual(got, patch.rows_in_order(st['apple'], patch.SETTINGS_ROWS, order.split(',')))
+                self.assertEqual([got[i + 26 - 2:i + 26] for i in range(0, 400, 40)],
+                                 [st['apple'][patch.SETTINGS_ROWS.index(w) * 40 + 24:patch.SETTINGS_ROWS.index(w) * 40 + 26]
+                                  for w in order.split(',')])
+                # built before the main menu followed (only the Music menu reordered): 'outdated', with
+                # its order; Apply brings the main menu along
+                old = bytearray(read(out))
+                old[o:o + len(apple)] = apple
+                old[st['offset']:st['offset'] + len(st['apple'])] = st['apple']
+                fix_checksum(old, model)
+                older = write(self.path(f'{model}-older.bin'), old)
+                code, rep = run('--model', model, '-i', older, '--check', '--json')
+                self.assertEqual(rep['patches']['musicorder']['state'], 'outdated')
+                self.assertEqual(rep['patches']['musicorder']['order'], order.split(','))
+                again = self.path(f'{model}-again.bin')
+                code, rep = run('--model', model, '-i', older, '-o', again, '--musicorder', order, '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual(read(again), read(out))
+                # a main menu row that isn't Apple's, or a main menu reordered on its own: refused
+                for bad in (bytes([main[0] ^ 1]) + main[1:], apple[40:80] + apple[:40] + apple[80:]):
+                    x = bytearray(read(src))
+                    x[o:o + len(apple)] = bad
+                    fix_checksum(x, model)
+                    code, rep = run('--model', model, '-i', write(self.path('m.bin'), x), '--check', '--json')
+                    self.assertEqual(rep['patches']['musicorder']['state'], 'mismatch')
+                for bad in ('genres,composers', order.replace('radio', 'genres'),
+                            ','.join(patch.MUSIC_ROWS)):                 # incomplete, twice, Apple's own
+                    code, rep = run('--model', model, '-i', out, '-o', self.path('bad.bin'), '--musicorder', bad, '--json')
+                    self.assertFalse(rep['ok'], bad)
+                off = self.path(f'{model}-order-off.bin')
+                code, rep = run('--model', model, '-i', out, '-o', off, '--exact', '--json')
+                self.assertEqual(read(off), read(src))
+                buf = bytearray(read(out))                               # a row that isn't Apple's: refused
+                o = patch.MODELS[model]['patches']['musicorder']['edits'][0][0]
+                buf[o + 5] ^= 1
+                fix_checksum(buf, model)
+                code, rep = run('--model', model, '-i', write(self.path('x.bin'), buf), '--check', '--json')
+                self.assertEqual(rep['patches']['musicorder']['state'], 'mismatch')
+
     def test_sector_size(self):
         self.assertEqual(patch.sector(bytes(patch.MODELS['55g']['part_size'])), 0x800)
         self.assertEqual(patch.sector(bytes(patch.MODELS['5g']['part_size'])), 0x200)

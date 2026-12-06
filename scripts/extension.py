@@ -54,8 +54,8 @@ APPLE_WORDS = {
     ROOT + 12 + 16 * 4 + 4: 991, ROOT + 12 + 16 * 4 + 12: 0x1568,
     ROOT + 12 + 16 * 5 + 4: 1, ROOT + 12 + 16 * 5 + 12: 0x43DC,
     ROOT + 12 + 16 * 7 + 4: 619, ROOT + 12 + 16 * 7 + 12: 0x4B50,
-    # the music screen's select methods (artist, composer, album): the Now Playing menu's code
-    0x4FCD68: 0x1E969C, 0x4FCD70: 0x1EA5EC, 0x4FCD78: 0x1E8E04,
+    # the music screen's select methods (artist, composer, album, genre): the Now Playing menu's code
+    0x4FCD68: 0x1E969C, 0x4FCD70: 0x1EA5EC, 0x4FCD78: 0x1E8E04, 0x4FCD80: 0x1E8E80,
 }
 
 # Features (bits in the header). exp-layout: no new behaviour, only the new layout and relocated
@@ -63,10 +63,12 @@ APPLE_WORDS = {
 # the extension): the device test of the layout before real features use it.
 # npmenu: the Now Playing menu (hold Center), scripts/nowplaying.py and nowplaying/actions.bin.
 FEATURES = {'exp-layout': 1, 'npmenu': 2}
-# The Now Playing menu's rows that don't show (bits 8..14; none set, as in older headers: all show)
+# The Now Playing menu's rows that don't show (none set, as in older headers: all show), in the
+# menu's order; each row keeps its bit (label came later: bit 15).
 NP_HIDE = 'np-hide-'
-for _i, _row in enumerate(('album', 'artist', 'composer', 'shuffle', 'repeat', 'sleep', 'otg')):
-    FEATURES[NP_HIDE + _row] = 1 << (8 + _i)
+for _row, _bit in (('album', 8), ('artist', 9), ('composer', 10), ('label', 15), ('shuffle', 11),
+                   ('repeat', 12), ('sleep', 13), ('otg', 14)):
+    FEATURES[NP_HIDE + _row] = 1 << _bit
 
 
 class ExtensionError(Exception):
@@ -112,7 +114,9 @@ def layout(buf):
     an iPod Video partition this module can handle (else ExtensionError)."""
     sec = sector_of(buf)
     d = directory(buf)
-    if [t for t, *_ in d] != ['osos', 'rsrc', 'aupd', 'hibe']:
+    # (a freshly restored iPod has no hibernation image yet: it makes one when it first sleeps deeply,
+    # after the last image)
+    if [t for t, *_ in d] not in (['osos', 'rsrc', 'aupd', 'hibe'], ['osos', 'rsrc', 'aupd']):
         raise ExtensionError(f'unexpected image directory {[t for t, *_ in d]}')
     _, _, devoff, length = d[0]
     start = devoff + sec
@@ -331,6 +335,21 @@ def extend(base, features):
     return bytes(out)
 
 
+def extended_block_end(buf, lay, h):
+    """End of the moved block in an extended partition: the length the header recorded, or further if
+    the iPod made its hibernation image after the extension went on (it puts it after the last image,
+    so after the moved aupd): then that image moves back too."""
+    sec = lay['sector']
+    blen = h['block_len']
+    if blen % sec or not blen or lay['osos_end'] + blen > len(buf):
+        raise ExtensionError('damaged extension header (moved block)')
+    t, e, devoff, length = lay['dir'][-1]
+    last = -(-(devoff + sec + length) // sec) * sec
+    if last > len(buf):
+        raise ExtensionError('images beyond the partition')
+    return max(lay['osos_end'] + blen, last)
+
+
 def strip(buf):
     """Partition with the extension -> the same partition without it (exact; a new bytes object).
     A partition without an extension is returned unchanged."""
@@ -348,11 +367,7 @@ def strip(buf):
     shift = OSOS_LEN - apple_len
     new_end = lay['osos_end']
     old_end = new_end - shift
-    blen = h['block_len']
-    t, e, devoff, length = lay['dir'][-1]
-    if blen % sec or old_end + blen < devoff + sec + length - shift or new_end + blen > len(buf):
-        raise ExtensionError('damaged extension header (moved block)')
-    bend = new_end + blen               # in the extended layout
+    bend = extended_block_end(buf, lay, h)     # in the extended layout
     out = bytearray(buf)
     base_osos = bytearray(osos[:apple_len])
     for o, apple, new in h['words']:
@@ -402,6 +417,6 @@ def moved_block(buf):
     shift = OSOS_LEN - lay['apple_len']
     if lay['extended']:
         h = read_header(bytes(buf[lay['start']:lay['start'] + OSOS_LEN]))
-        return lay['osos_end'], h['block_len'], shift
+        return lay['osos_end'], extended_block_end(buf, lay, h) - lay['osos_end'], shift
     bend = block_end(buf, lay, shift)
     return lay['osos_end'], None if bend is None else bend - lay['osos_end'], shift

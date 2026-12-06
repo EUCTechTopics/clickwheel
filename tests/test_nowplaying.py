@@ -13,7 +13,7 @@ class NowPlayingCode(unittest.TestCase):
     def test_committed_code_matches_its_metadata(self):
         blob, meta = nowplaying.code()
         self.assertEqual(meta['address'], extension.PAYLOAD)
-        self.assertEqual(sorted(meta['symbols']), ['actions_album', 'actions_artist', 'actions_composer'])
+        self.assertEqual(sorted(meta['symbols']), ['actions_album', 'actions_artist', 'actions_composer', 'actions_genre'])
         for name, at in meta['symbols'].items():
             self.assertTrue(extension.PAYLOAD <= at < extension.PAYLOAD + len(blob), name)
             self.assertEqual(at % 4, 0, name)

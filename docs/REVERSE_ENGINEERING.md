@@ -172,6 +172,17 @@ Apple's own composer path is script 4175: selector `0x110` with the row, then sc
 Composer opens the Albums screen (4184) directly, like iPod Enhanced's Browse Artist. Checked in the
 emulator (`tests/native/`): the filter, mode and album list for a composer, then the songs.
 
+Browse Label (genre) uses the fourth record, `0x4FCD80` (`0x1E8E80`). The genre field is `+0x40`
+(getter `0x9FB8C`, string pool `+0x190`), the list count `0x9DF94` (array `+0xC3C`, count `+0xC44`;
+name at a row `0x9CE04`). Apple's setter `0xB2810` copies the row's name into `+0x28`, stores the
+index at `+0x0C` and drops the artist (`0xA34B8`), composer (`0xA3504`) and album/song lists. When
+the label's row is found, Browse Label calls that setter itself; otherwise it sets the filter and
+makes the same calls. It then runs what script 4209 (a label picked) does after its selection, so
+it follows the label switches: Artists (4201), Composers (4172, `--composers`) or the label's
+albums (4180 with the title arguments, `--albums`; its `0x108` reset before the selection is done by
+the browse's source reset). In the emulator, Browse Label leaves the same filters, indexes, row, mode
+and matching tracks as Apple's own pick from the Labels list, for all three.
+
 ## Browse lists and sort order (iPod Video)
 
 Found for the catalog patch (`--catalog`), 2026-12. Offsets are `osos` offsets; the code runs at

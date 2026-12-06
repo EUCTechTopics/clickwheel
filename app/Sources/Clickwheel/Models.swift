@@ -86,7 +86,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, albums, producers, mixes, audiobooks, catalog, title, logo, dnd, volume, clicker, npmenu
+    case labels, composers, albums, producers, mixes, audiobooks, catalog, title, logo, dnd, volume, clicker, npmenu, musicorder
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
@@ -94,13 +94,22 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
-        case .catalog, .clicker, .npmenu: return model?.isVideo == true
+        case .catalog, .clicker, .npmenu, .musicorder: return model?.isVideo == true
         case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
         }
     }
     /// Changes the same bytes as another switch, with another behaviour: turning one on turns the other off.
     var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
+    /// Not yet proven on this model: a badge next to the switch (the README and the site say the same).
+    func caution(on model: IPodModel?) -> String? {
+        switch self {
+        case .npmenu: return "Beta"
+        case .dnd: return "Not tested on an iPod yet"
+        case .volume: return model == .photo ? "Not tested on an iPod yet" : nil
+        default: return nil
+        }
+    }
     /// A rename with a name the user picks (Option-click asks for it; the default is "Mixes").
     var freeName: Bool { self == .mixes || self == .title || self == .audiobooks }
     /// A free name's original text, its longest name, and the name it gets without one picked (nil: ask).
@@ -136,6 +145,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .volume: return "No volume limit"
         case .clicker: return "Clicker: Speaker / Headphones"
         case .npmenu: return "Now Playing menu"
+        case .musicorder: return "Music menu order"
         }
     }
     var flag: String { "--\(rawValue)" }
@@ -154,6 +164,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .volume: return "speaker.wave.3"
         case .clicker: return "hifispeaker"
         case .npmenu: return "list.bullet.circle"
+        case .musicorder: return "arrow.up.arrow.down"
         }
     }
     /// Plain-language wording for the main window.
@@ -172,6 +183,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .volume: return "Remove the volume limit"
         case .clicker: return "Choose where the clicker sounds"
         case .npmenu: return "Hold Center on Now Playing for a menu"
+        case .musicorder: return "Reorder the Music menu"
         }
     }
     var plainBlurb: String {
@@ -188,7 +200,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return "Shown while the iPod is connected to the Mac. Turn it on to choose a 100×100 BMP picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
         case .clicker: return "Settings → Clicker also offers Speaker (only the iPod's own speaker, not in your headphones) and Headphones."
-        case .npmenu: return "Browse the song's album, artist or composer, change Shuffle or Repeat, set the Sleep Timer, or add the song to On-The-Go. Switching it on or off takes about a minute: Clickwheel makes room on the iPod."
+        case .musicorder: return "Put the Music menu's items in your own order, for example Composers (or Producers) where Artists is. Items you've added to the main menu, and their list in Settings › Main Menu, follow the same order."
+        case .npmenu: return "Browse the song's album, artist, composer or label, change Shuffle or Repeat, set the Sleep Timer, or add the song to On-The-Go. Switching it on or off takes about a minute: Clickwheel makes room on the iPod."
         }
     }
     var shortName: String {
@@ -206,6 +219,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .volume: return "No volume limit"
         case .clicker: return "Clicker choices"
         case .npmenu: return "Now Playing menu"
+        case .musicorder: return "Music menu order"
         }
     }
     var blurb: String {
@@ -221,7 +235,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return "Flips the boot logo, or puts your own BMP there, in the encrypted aupd image (same size); the iPod copies it into its boot ROM at the next start."
         case .dnd: return "Replaces the 100×100 picture (iPodWizard index 97 on the iPod photo, 372 on the iPod Video) with your BMP; Apple's original is saved first so it can be put back."
         case .volume: return "The volume-cap check (which sets the maximum to 216 instead of 256) always answers no: and r0, r0, #1 becomes #0 (2 bytes, checksum unchanged)."
-        case .npmenu: return "Holding Center on Now Playing opens Browse Album / Artist / Composer (Producer with that rename), Shuffle, Repeat, Sleep Timer and Add to (or Remove from) On-The-Go. New code, menus and scripts live in the extension: osos 256 KiB longer, the images after it moved (from the iPod Enhanced project, MIT)."
+        case .musicorder: return "The Music menu's 10 rows (Menu 0x5F78) rearranged in place, and the main menu's music rows (Menu 0x5E1E; Radio stays) and Settings › Main Menu's (Menu 0x6018) in the same order; each row keeps its label, command and condition."
+        case .npmenu: return "Holding Center on Now Playing opens Browse Album / Artist / Composer (Producer with that rename) / Genre (Label with that rename), Shuffle, Repeat, Sleep Timer and Add to (or Remove from) On-The-Go. New code, menus and scripts live in the extension: osos 256 KiB longer, the images after it moved (from the iPod Enhanced project, MIT)."
         case .clicker: return "Apple's four Clicker choices (On, Off, Speaker, Headphones) are all in the firmware, but the cycle stops after Off and the hidden two have their outputs swapped: 9 instructions fix both (found by the iPod Enhanced project)."
         }
     }
@@ -309,7 +324,9 @@ struct LibraryReport: Decodable {
 struct PatchReport: Decodable {
     struct Osos: Decodable { let offset: Int; let length: Int; let checksum: UInt32; let stock: Bool? }
     struct Edit: Decodable { let offset: Int; let old: String; let new: String }
-    struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit]; let name: String?; let experimental: Bool? }
+    struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit]; let name: String?; let experimental: Bool?
+                              /// The Music menu's order on the iPod (musicorder).
+                              let order: [String]? }
     struct Image: Decodable { let type: String; let offset: Int; let length: Int }
     struct Change: Decodable { let offset: Int; let old: UInt8; let new: UInt8 }
 
@@ -327,6 +344,8 @@ struct PatchReport: Decodable {
     let patchable: Bool?
     /// The Now Playing menu's rows on the iPod (nil: the menu isn't on it).
     let npmenu_rows: [String]?
+    /// The extension's feature names on the iPod (empty: Apple's layout).
+    let `extension`: [String]?
     // plan / build
     let applied: [String]?
     let removed: [String]?

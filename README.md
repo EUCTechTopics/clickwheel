@@ -7,6 +7,10 @@ no iPodWizard, no command line.
 **[⬇ Download Clickwheel for Mac](https://github.com/EUCTechTopics/clickwheel/releases)**
 (beta: take the newest version at the top)
 
+**Public beta:** please tell us how it went, also when everything worked:
+[report it here](https://github.com/EUCTechTopics/clickwheel/issues/new/choose) with Help ▸ Copy
+Diagnostics pasted in. Clickwheel tells you when a newer version is out.
+
 macOS 14 or later · Apple Silicon and Intel · signed and notarized by Apple · free and open source ·
 **[Website](https://euctechtopics.github.io/clickwheel/)**
 
@@ -30,7 +34,8 @@ everything off and press Apply to put Apple's original software back.
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
 | **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
 | **Remove the volume limit** | Lifts the maximum volume of European iPods. *Loud music can damage your hearing.* |
-| **Now Playing menu** | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist or composer's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod Video (tested on a 5th generation).* |
+| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
+| **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod Video.* |
 | **Choose where the clicker sounds** | Settings → Clicker also offers **Speaker** (the click only from the iPod's own speaker, not in your headphones) and **Headphones**. Apple built these choices in but hid them. *iPod Video.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **Your own "Do not disconnect" picture** | Shown while the iPod is connected to your Mac. *Not yet tested on a real iPod.* |
@@ -64,6 +69,9 @@ The iPod needs:
 Clickwheel checks your iPod's software byte for byte before it changes anything, and won't touch
 an iPod or software version it doesn't know. iPods with an iFlash memory card work too (tested on
 the 4th generation).
+
+**Not tested on a real iPod yet** (beta reports welcome): the "Do not disconnect" picture (iPod
+photo and Video) and the volume limit on a European iPod photo.
 
 ## How to use it
 
@@ -146,6 +154,10 @@ playlists or settings.
 
 **Can I go back?** Yes. Switch everything off and press Apply. Restoring the iPod in Finder also
 removes the changes (and erases the music).
+
+**Does it go online?** Only to check for a newer version when it opens: it asks GitHub for the list
+of Clickwheel releases, and sends nothing about you or your iPod. Turn it off in Clickwheel ▸
+Settings.
 
 **Why does it ask for my password?** macOS only lets apps reach the iPod's software with your
 permission. Clickwheel never sees your password; macOS handles it.

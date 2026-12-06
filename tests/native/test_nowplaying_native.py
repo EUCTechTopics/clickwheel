@@ -32,8 +32,10 @@ KINDS = {
     'album': (N.ALBUM, 4164, 0x9f8a4, 0x111, 'actions_album', 0x628, 9, 0x1e8e04, 0x5fa3),
     'artist': (N.ARTIST, 4184, 0x9f8f0, 0x10f, 'actions_artist', 0x228, 5, 0x1e969c, 0x5fa4),
     'composer': (N.COMPOSER, 4184, 0x9f9d4, 0x110, 'actions_composer', 0x428, 7, 0x1ea5ec, 0x5fa4),
+    # Browse Label opens what picking the label opens: Apple's Artists list (4201 -> screen 4202) here
+    'label': (N.LABEL, 4202, 0x9fb8c, 0x112, 'actions_genre', 0x28, 3, 0x1e8e80, 0x5fa6),
 }
-LABELS = ['Browse Album', 'Browse Artist', 'Browse Composer', 'Shuffle', 'Repeat', 'Sleep Timer']
+LABELS = ['Browse Album', 'Browse Artist', 'Browse Composer', 'Browse Genre', 'Shuffle', 'Repeat', 'Sleep Timer']
 
 
 def seed(m, removing=False):
@@ -75,11 +77,11 @@ def metadata(m, text='Track Name'):
     def get():
         m.cpu.mem_write(m.reg(1), struct.pack('<H', len(text)) + text.encode('utf-16le'))
         return 0
-    for getter in (0x9f8a4, 0x9f8f0, 0x9f9d4):
+    for getter in (0x9f8a4, 0x9f8f0, 0x9f9d4, 0x9fb8c):
         m.hook(getter, get)
     # No library behind this track: Apple's list builders (artist, composer, album count) find nothing,
     # so the browse keeps the fixed title. The library tests below build real lists.
-    for count in (0x9dec4, 0x9df68, 0x9de88):
+    for count in (0x9dec4, 0x9df68, 0x9de88, 0x9df94):
         m.hook(count, lambda: 0)
 
 
@@ -121,7 +123,8 @@ class NowPlayingNative(unittest.TestCase):
     def test_methods_point_at_the_code_and_apple_resources_are_unchanged(self):
         m = H.Machine(self.image)
         m.call(0x25aea0)               # the firmware's own member-table initialiser
-        for selector, name in ((0x10f, 'actions_artist'), (0x110, 'actions_composer'), (0x111, 'actions_album')):
+        for selector, name in ((0x10f, 'actions_artist'), (0x110, 'actions_composer'), (0x111, 'actions_album'),
+                               (0x112, 'actions_genre')):
             self.assertEqual(m.member(33, selector), (self.symbols[name], 0))
         for selector, apple in ((0x108, 0x1e7b98), (0x117, 0x1eee48), (0x119, 0x1ee56c), (0x124, 0x1e7628)):
             self.assertEqual(m.member(33, selector), (apple, 0))
@@ -133,8 +136,8 @@ class NowPlayingNative(unittest.TestCase):
                 self.assertEqual(self.resource(tag, key), self.stock[o:o + s], (tag, hex(key)))
 
     def test_resource_tree_links_all_contexts(self):
-        for view, child, menu, count in ((0x7100, 0x7101, 0x7102, 7), (0x7107, 0x7108, 0x7109, 7),
-                                         (0x710a, 0x710b, 0x710c, 6)):
+        for view, child, menu, count in ((0x7100, 0x7101, 0x7102, 8), (0x7107, 0x7108, 0x7109, 8),
+                                         (0x710a, 0x710b, 0x710c, 7)):
             parent = N.records(self.resource('View', view))
             listing = N.records(self.resource('View', child))
             self.assertEqual((word(parent[0], 0x64), word(parent[1], 0xc), word(parent[1], 0x14)), (child,) * 3)
@@ -146,7 +149,7 @@ class NowPlayingNative(unittest.TestCase):
 
     def test_stock_toggle_rows_keep_native_cycle_command(self):
         rows = N.records(self.resource('Menu', 0x7102))
-        for row, prop in ((rows[3], 0x6057), (rows[4], 0x605b)):
+        for row, prop in ((rows[4], 0x6057), (rows[5], 0x605b)):
             self.assertEqual(word(row, 12), 4320 * 4 + 2)
             self.assertEqual(word(row, 28), 0x60000000 | prop)
             self.assertEqual(word(row, 4), 0x22)
@@ -159,7 +162,7 @@ class NowPlayingNative(unittest.TestCase):
         for name, (_, _, _, _, sym, _, _, original, _) in KINDS.items():
             m.hook(original, lambda original=original: seen.append((original, m.reg(0), m.reg(1))) or 37)
             self.assertEqual(m.call(self.symbols[sym], UI, 7), 37)
-        self.assertEqual(seen, [(0x1e8e04, UI, 7), (0x1e969c, UI, 7), (0x1ea5ec, UI, 7)])
+        self.assertEqual(seen, [(0x1e8e04, UI, 7), (0x1e969c, UI, 7), (0x1ea5ec, UI, 7), (0x1e8e80, UI, 7)])
 
     def test_browse_missing_and_empty_metadata_has_no_mutation(self):
         for name, (_, _, _, _, sym, _, _, _, _) in KINDS.items():
@@ -337,7 +340,7 @@ class NowPlayingNative(unittest.TestCase):
             except AssertionError:
                 pass
         for selector in range(0x107, 0x196):
-            if selector not in (0x10f, 0x110, 0x111):
+            if selector not in (0x10f, 0x110, 0x111, 0x112):
                 self.selector_hook(m, 33, selector, lambda: 0)
         m.write(m.globals + 4 * (0x13a5 - 5010), 0x5fdd * 2 + 1)
         for atom in range(0x1398, 0x13a4):
@@ -615,7 +618,7 @@ class NowPlayingNative(unittest.TestCase):
         shown = [l for l in LABELS if l != 'Browse Artist']
         for view in (0x7100, 0x7107, 0x710a):           # no On-The-Go row in any of them
             self.assertEqual(self.captions(image, view), shown)
-        # Shuffle and Repeat are rows 2 and 3 now: Apple's cycle command still reads them from the row
+        # Shuffle and Repeat are rows 3 and 4 now: Apple's cycle command still reads them from the row
         m = H.VMWidgets(image)
         o, size = H.resources(image)['View'][0x5e15]
         record = next(r for r in N.records(image[o:o + size]) if word(r, 12) == 0x7100)
@@ -627,7 +630,7 @@ class NowPlayingNative(unittest.TestCase):
         m.bind(0x13b3, 35, H.WIDGET_SETTINGS)
         calls = []
         m.hook(0x156ef4, lambda: calls.append(tuple(m.reg(i) for i in range(4))) or 0)
-        for index, key in ((2, 0x6057), (3, 0x605b)):
+        for index, key in ((3, 0x6057), (4, 0x605b)):
             m.write(m.read(menu + 0xa8) + 0xa4, index)
             self.assertEqual(m.run(4320, 0), TRUE)
             self.assertEqual(calls[-1], (H.WIDGET_SETTINGS, key, 0x6000, 0x60be))
@@ -635,6 +638,14 @@ class NowPlayingNative(unittest.TestCase):
     def test_every_row_hidden_is_refused(self):
         with self.assertRaises(H.extension.ExtensionError):
             H.extension.build_osos(self.stock, {'npmenu'} | {H.extension.NP_HIDE + r for r in N.ROWS})
+
+    def test_captions_follow_the_labels_rename(self):
+        osos = bytearray(self.stock)
+        osos[N.GENRES_STRING:N.GENRES_STRING + 6] = b'Labels'
+        image, _ = H.extension.build_osos(bytes(osos), {'npmenu'})
+        self.assertEqual(self.captions(image, 0x710a), [l.replace('Genre', 'Label') for l in LABELS])
+        o, s = H.resources(image)['Str '][N.S_LABEL_TITLE]
+        self.assertEqual(image[o:o + s], b'Labels\0')
 
     def test_captions_follow_the_producers_rename(self):
         _, image, _ = H.built(producers=True)
@@ -651,7 +662,7 @@ class NowPlayingNative(unittest.TestCase):
         m.bind(0x13b3, 35, H.WIDGET_SETTINGS)
         calls = []
         m.hook(0x156ef4, lambda: calls.append(tuple(m.reg(i) for i in range(4))) or 0)
-        for index, key in ((3, 0x6057), (4, 0x605b)):         # Shuffle, Repeat
+        for index, key in ((4, 0x6057), (5, 0x605b)):         # Shuffle, Repeat
             m.write(m.read(menu + 0xa8) + 0xa4, index)
             self.assertEqual(m.run(4320, 0), TRUE)
             self.assertEqual(calls[-1], (H.WIDGET_SETTINGS, key, 0x6000, 0x60be))
@@ -672,7 +683,7 @@ class NowPlayingNative(unittest.TestCase):
                 m.bind(0x1393, 3, RENDERER)
                 m.bind(0x1392, 2, APP)
                 m.bind(0x13b3, 35, H.WIDGET_SETTINGS)
-                m.write(m.read(menu + 0xa8) + 0xa4, 5)            # Sleep Timer
+                m.write(m.read(menu + 0xa8) + 0xa4, 6)            # Sleep Timer
                 calls = []
                 m.hook(0x156ec4, lambda: calls.append((m.reg(1), m.reg(2))) or 0)
                 self.assertEqual(m.run(4326, 0), TRUE)
@@ -688,6 +699,7 @@ class NowPlayingNative(unittest.TestCase):
 # -- the real query and album index (Apple's predicate 0x1142A8 and album list) -------------------
 
 PERSON = 'Café 🎵'
+LABEL = 'Ninja Tune ✓'
 
 
 @unittest.skipUnless(BUILT, 'needs unicorn (.venv-dev) and a 5G/5.5G firmware dump')
@@ -701,18 +713,20 @@ class NowPlayingQueryNative(unittest.TestCase):
     history_chain = NowPlayingNative.history_chain
 
     def library(self, m, rows, current=0):
-        """rows: (artist, album, composer). Artists and composers share the database's name pool
-        (+0xE0), albums have their own (+0x138)."""
+        """rows: (artist, album, composer[, genre]). Artists and composers share the database's name
+        pool (+0xE0), albums (+0x138) and genres (+0x190) have their own. The genre is Pop if not given."""
+        rows = [tuple(r) + ('Pop',) * (4 - len(r)) for r in rows]
         entries, records = [], []
-        pools = {DB + 0xe0: {}, DB + 0x138: {}}
+        pools = {DB + 0xe0: {}, DB + 0x138: {}, DB + 0x190: {}}
         string_at = 0x100e0000
-        for index, (artist, album, composer) in enumerate(rows):
+        for index, (artist, album, composer, genre) in enumerate(rows):
             record = 0x100d3000 + index * 0x200
             entry = 0x100d9000 + index * 0x40
             m.write(record, DB)
             for field, pool, name, ident in ((0x2c, DB + 0xe0, artist, 2 * index + 1),
                                              (0x3c, DB + 0xe0, composer, 2 * index + 2),
-                                             (0x34, DB + 0x138, album, index + 1)):
+                                             (0x34, DB + 0x138, album, index + 1),
+                                             (0x40, DB + 0x190, genre, index + 1)):
                 m.write(record + field, ident)
                 data = name.encode('utf-16le')
                 m.cpu.mem_write(string_at, data)
@@ -728,9 +742,11 @@ class NowPlayingQueryNative(unittest.TestCase):
         album_order = sorted(range(len(rows)), key=lambda i: rows[i][1])
         m.write(QUEUE + 0x314, ORDER + 0x200)
         m.write(ORDER + 0x210, *(entries[i] for i in album_order))
-        # Apple's list builders read the library sorted by album (sort 6), artist (7) or composer (24)
+        # Apple's list builders read the library sorted by album (sort 6), artist (7), composer (24) or
+        # genre (9)
         orders = {6: album_order, 7: sorted(range(len(rows)), key=lambda i: rows[i][0]),
-                  24: sorted(range(len(rows)), key=lambda i: rows[i][2])}
+                  24: sorted(range(len(rows)), key=lambda i: rows[i][2]),
+                  9: sorted(range(len(rows)), key=lambda i: rows[i][3])}
         m.cpu.mem_write(HEADER + 0x32, struct.pack('<H', len(entries)))
         m.write(UI + 0x28, 0x676608, records[current], QUERY, 1)
         m.hook(0x255c60, lambda: 1)
@@ -791,8 +807,8 @@ class NowPlayingQueryNative(unittest.TestCase):
             names.append(self.text(m, TEXT))
         return names
 
-    ROWS = [(PERSON, 'Alpha', 'Other'), ('Other', 'Beta', PERSON), ('Other', 'Gamma', 'Someone'),
-            (PERSON, 'Delta', PERSON)]
+    ROWS = [(PERSON, 'Alpha', 'Other', LABEL), ('Other', 'Beta', PERSON, 'Jazz'), ('Other', 'Gamma', 'Someone', 'Jazz'),
+            (PERSON, 'Delta', PERSON, LABEL)]
 
     def test_artist_and_composer_show_their_own_albums(self):
         for command, filt, mode, albums, matches in ((N.ARTIST, 0x228, 5, ['Alpha', 'Delta'], [1, 0, 0, 1]),
@@ -857,15 +873,15 @@ class NowPlayingQueryNative(unittest.TestCase):
     def test_title_is_the_name_when_its_row_is_found(self):
         titles = self.titles(lambda m: None)
         self.assertEqual(titles, {'album': (0x6380, 0x63af), 'artist': (0x6380, 0x63ad),
-                                  'composer': (0x6380, 0x63ae)})
+                                  'composer': (0x6380, 0x63ae), 'label': (0x6380, 0x63b0)})
 
     def test_title_falls_back_to_the_fixed_heading(self):
         def no_lists(m):
-            for count in (0x9dec4, 0x9df68, 0x9de88):
+            for count in (0x9dec4, 0x9df68, 0x9de88, 0x9df94):
                 m.hook(count, lambda: 0)
         titles = self.titles(no_lists)
         self.assertEqual(titles, {'album': (0x80, N.S_ALBUM_TITLE), 'artist': (0x80, N.S_ARTIST_TITLE),
-                                  'composer': (0x80, N.S_COMPOSER_TITLE)})
+                                  'composer': (0x80, N.S_COMPOSER_TITLE), 'label': (0x80, N.S_LABEL_TITLE)})
 
     def test_browsed_row_is_the_name_in_apples_list(self):
         # Delta is playing: artist and composer Café 🎵, album Delta
@@ -881,6 +897,91 @@ class NowPlayingQueryNative(unittest.TestCase):
                 self.assertEqual(m.call(self.symbols[sym], UI, -8), 1)
                 self.assertEqual(m.call(name_at, QUERY, row - 1, TEXT), 0)   # Apple's name at that row
                 self.assertEqual(self.text(m, TEXT), expected)
+
+    def label_image(self, form):
+        """The Now Playing menu built on Apple's osos with the label list opening `form`: artists
+        (Apple's), composers or albums (patch.py's 'composers' / 'albums' on the 5G; osos offsets)."""
+        osos = bytearray(self.stock)
+        if form != 'artists':
+            import patch
+            for o, old, new in patch.MODELS['5g']['patches'][form]['edits']:
+                o -= 0x4600
+                self.assertEqual(bytes(osos[o:o + len(old)]), old)
+                osos[o:o + len(new)] = new
+        image, _ = H.extension.build_osos(bytes(osos), {'npmenu'})
+        return image
+
+    def label_state(self, m, entries):
+        """What a label pick leaves behind: filters, the genre row and index, mode, matching tracks."""
+        return {'filters': [self.text(m, QUERY + o) for o in (0x28, 0x228, 0x428, 0x628)],
+                'indexes': [m.read(QUERY + o) for o in (0xc, 0x10, 0x14)],
+                'row': m.read(UI + 0x3fc),
+                'mode': m.cpu.mem_read(UI + 0x48d, 1)[0],
+                'tracks': [m.call(0x1142a8, QUERY, e, 0) for e in entries]}
+
+    def test_browse_label_opens_what_picking_the_label_opens(self):
+        # Delta is playing (label LABEL, also on Alpha); Apple's own pick: 4209 with LABEL's row in the
+        # label list (row 0 is All; the list is sorted: Jazz, LABEL)
+        for form, leaf, lists in (('artists', 4202, (0x9dec4, 0x9cabc, [PERSON])),
+                                  ('composers', 4174, (0x9df68, 0x9ccc4, ['Other', PERSON])),
+                                  ('albums', 4184, (0x9de88, 0x9c9fc, ['Alpha', 'Delta']))):
+            with self.subTest(form):
+                self.image = self.label_image(form)
+                states = []
+                for how in ('browse', 'apple'):
+                    m, history, entries = self.query_vm(self.ROWS)
+                    m.write(UI + 0x28, 0x676608, 0x100d3000 + 3 * 0x200, QUERY, 1)
+                    playing = bytes(m.cpu.mem_read(PLAYING, 0x30))
+                    if how == 'browse':
+                        self.assertEqual(m.run(N.LABEL, 0), TRUE)
+                        self.assertEqual(self.history_chain(m, history), [leaf, N.SCREEN, 4244, 4002])
+                        self.assertEqual(m.call(self.symbols['actions_genre'], UI, -8), 1)
+                    else:
+                        # Music (the library source), Labels (4207, Apple's list builder 0x12B), the row
+                        m.call(0xb29b0, QUERY, 0)
+                        m.call(0xb2894, QUERY, 1, 3)
+                        m.hooks.pop(m.member(33, 0x12b)[0])
+                        self.assertEqual(m.run(4207, 0), TRUE)
+                        self.assertEqual(self.history_chain(m, history)[0], 4208)
+                        self.selector_hook(m, 3, 0xc7, lambda: 2)
+                        self.assertEqual(m.run(N.PICKED, 0), TRUE)
+                        self.assertEqual(self.history_chain(m, history)[:2], [leaf, 4208])
+                    self.assertEqual(bytes(m.cpu.mem_read(PLAYING, 0x30)), playing)
+                    count, name_at, names = lists
+                    found = []
+                    for index in range(m.call(count, QUERY)):
+                        self.assertEqual(m.call(name_at, QUERY, index, TEXT), 0)
+                        found.append(self.text(m, TEXT))
+                    self.assertEqual(sorted(found), sorted(names))
+                    states.append(self.label_state(m, entries))
+                browse, apple = states
+                self.assertEqual(browse['filters'], [LABEL, '', '', ''])
+                self.assertEqual(browse['tracks'], [1, 0, 0, 1])
+                self.assertEqual(browse['mode'], 3)
+                self.assertEqual(browse['row'], 2)
+                self.assertEqual(browse['indexes'][0], 1)
+                self.assertEqual(browse, apple)
+
+    def test_browse_label_without_its_row_still_filters(self):
+        # The label's row isn't found (no list): its name is the filter, Apple's lists are dropped and
+        # the title is the fixed heading (operation -8 says not found)
+        m, history, entries = self.query_vm(self.ROWS)
+        m.write(UI + 0x28, 0x676608, 0x100d3000 + 3 * 0x200, QUERY, 1)
+        m.hook(0x9df94, lambda: 0)
+        self.assertEqual(m.run(N.LABEL, 0), TRUE)
+        self.assertEqual(self.history_chain(m, history), [4202, N.SCREEN, 4244, 4002])
+        self.assertEqual(self.text(m, QUERY + 0x28), LABEL)
+        self.assertEqual([m.call(0x1142a8, QUERY, e, 0) for e in entries], [1, 0, 0, 1])
+        self.assertEqual(m.read(UI + 0x3fc), 0xffffffff)
+        self.assertEqual(m.call(self.symbols['actions_genre'], UI, -8), 0)
+
+    def test_label_script_follows_the_label_switches(self):
+        for form in ('artists', 'composers', 'albums'):
+            with self.subTest(form):
+                image = self.label_image(form)
+                o, s = H.resources(image)['TCmd'][0x2380]
+                code = N.script_functions(image[o:o + s])[N.LABEL]
+                self.assertIn(N.PICKED_FORMS[form][2][:-2], code)
 
     def test_composer_with_one_album_stays_on_albums(self):
         m, history, _ = self.query_vm([(PERSON, 'Alpha', 'Solo'), ('Solo', 'Gamma', 'Other')])

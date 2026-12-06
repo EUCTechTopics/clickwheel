@@ -15,8 +15,9 @@ LAYOUTS = {   # model: partition size, sector, osos devoffset, Apple's osos leng
 STOCK_ROWS = {'Menu': 40, 'Str ': 991, 'TCmd': 1, 'View': 619}
 
 
-def synthetic(model, unlisted=0, seed=1):
-    """A partition the extension accepts. unlisted: bytes of data after hibe (the 5G has ~17 MB)."""
+def synthetic(model, unlisted=0, seed=1, hibe=True):
+    """A partition the extension accepts. unlisted: bytes of data after hibe (the 5G has ~17 MB); hibe:
+    False as on a freshly restored iPod (no hibernation image yet)."""
     size, sec, devoff, olen, lens = LAYOUTS[model]
     rnd = random.Random(seed)
     buf = bytearray(size)
@@ -42,7 +43,7 @@ def synthetic(model, unlisted=0, seed=1):
     buf[start:start + olen] = osos
     pos = start + olen                      # rsrc's directory offset
     entries = [('osos', devoff, olen)]
-    for typ, ln in zip(('rsrc', 'aupd', 'hibe'), lens):
+    for typ, ln in zip(('rsrc', 'aupd', 'hibe') if hibe else ('rsrc', 'aupd'), lens):
         buf[pos + sec:pos + sec + ln] = rnd.randbytes(ln)
         entries.append((typ, pos, ln))
         pos = -(-(pos + sec + ln) // sec) * sec + sec
@@ -96,6 +97,45 @@ class Extension(unittest.TestCase):
         ext = X.extend(base, {'exp-layout'})
         self.assertEqual(ext[far:], base[far:])
         self.assertEqual(X.strip(ext), base)
+
+    def test_without_hibernation_image(self):
+        for model in ('5g', '55g'):
+            with self.subTest(model=model):
+                base = synthetic(model, hibe=False)
+                ext = X.extend(base, {'exp-layout'})
+                self.assertEqual(X.strip(ext), base)
+                self.assertTrue(X.is_current(ext))
+                self.assertEqual([t for t, *_ in X.directory(ext)], ['osos', 'rsrc', 'aupd'])
+
+    def test_hibernation_image_made_after_the_extension(self):
+        """A fresh iPod with the extension makes its hibernation image later, after the (moved) aupd:
+        taking the extension off moves it back with everything else, contents unchanged."""
+        size, sec, devoff, olen, lens = LAYOUTS['55g']
+        base = synthetic('55g', hibe=False)
+        ext = bytearray(X.extend(base, {'exp-layout'}))
+        d = X.directory(ext)
+        _, _, a_dev, a_len = d[2]
+        h_dev = -(-(a_dev + sec + a_len) // sec) * sec + sec            # right after aupd, as the iPod does
+        hibe = random.Random(9).randbytes(lens[2])
+        ext[h_dev + sec:h_dev + sec + len(hibe)] = hibe
+        e = X.ENTRY + 40 * 3
+        ext[e:e + 4] = b'!ATA'
+        ext[e + 4:e + 8] = b'ebih'
+        struct.pack_into('<II', ext, e + 12, h_dev, len(hibe))
+        ext = bytes(ext)
+        self.assertEqual(X.verify(ext), {'exp-layout'})                 # intact
+        self.assertFalse(X.is_current(ext))                             # header older than the image
+        plain = X.strip(ext)
+        dd = X.directory(plain)
+        self.assertEqual([t for t, *_ in dd], ['osos', 'rsrc', 'aupd', 'hibe'])
+        shift = X.OSOS_LEN - olen
+        self.assertEqual(dd[3][2], h_dev - shift)
+        self.assertEqual(plain[dd[3][2] + sec:dd[3][2] + sec + len(hibe)], hibe)
+        e3 = X.ENTRY + 40 * 3                                           # (except hibe's new directory entry)
+        self.assertEqual(plain[:e3] + plain[e3 + 40:dd[3][2]], base[:e3] + base[e3 + 40:dd[3][2]])
+        again = X.extend(plain, {'exp-layout'})                         # Apply: a current header again
+        self.assertTrue(X.is_current(again))
+        self.assertEqual(X.strip(again), plain)
 
     def test_build_is_deterministic(self):
         base = synthetic('5g')

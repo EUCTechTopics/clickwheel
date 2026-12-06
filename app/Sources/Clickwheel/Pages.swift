@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 
 struct MainView: View {
     @Environment(AppState.self) private var state
+    @Environment(UpdateCheck.self) private var updates
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -26,6 +27,11 @@ struct MainView: View {
         .animation(.snappy, value: state.phase)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                if let n = updates.newer {
+                    Link(destination: n.url) { Label("Version \(n.version) is available", systemImage: "arrow.down.circle") }
+                        .labelStyle(.titleAndIcon)
+                        .help("Open the download page of Clickwheel \(n.version)")
+                }
                 if state.firmwareFile != nil {
                     Button("Close File", systemImage: "xmark.circle") { state.closeFirmwareFile() }
                         .disabled(state.working)
@@ -289,7 +295,14 @@ struct ChangeRow: View {
                 .frame(width: 32, height: 32)
                 .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(patch.plainTitle).font(.headline)
+                HStack(spacing: 6) {
+                    Text(patch.plainTitle).font(.headline)
+                    if let c = patch.caution(on: state.model) {
+                        Text(c).font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
+                }
                 Text(state.isCustom(patch)
                      ? "Your iPod has its own picture here, put on with another tool (such as iPodWizard). Clickwheel leaves it as it is."
                      : patch.plainBlurb)
@@ -309,6 +322,13 @@ struct ChangeRow: View {
                          ? "Now “\(state.nameOnIPod(patch)!)” on the iPod: Apply renames it to “\(state.chosenName(patch))”. Option-click the switch to choose another name."
                          : "Called “\(state.chosenName(patch))” on the iPod. Option-click the switch to choose another name.")
                         .font(.caption).foregroundStyle(.tertiary)
+                } else if patch == .musicorder && on {
+                    HStack(spacing: 8) {
+                        Text("Your order is set.").font(.callout).foregroundStyle(.secondary)
+                        Button("Options…") { showRows = true }
+                            .controlSize(.small)
+                            .popover(isPresented: $showRows, arrowEdge: .bottom) { MusicOrder() }
+                    }
                 } else if patch == .npmenu && on {
                     HStack(spacing: 8) {
                         // (short and the same length, so the button and its panel stay in place)
@@ -484,6 +504,9 @@ struct ActionBar: View {
     private var confirmMessage: String {
         (state.passwordApproved ? "" : "macOS asks for your Mac password. ")
             + "Keep the iPod connected until Clickwheel is done. Your music isn't touched."
+            + (state.movesLayout ? "\n\nThe Now Playing menu is new (beta). Clickwheel makes room on the iPod: this takes about a minute. "
+               + "If the iPod doesn't start afterwards, hold Menu + Select to restart it, then Select + Play for disk mode, "
+               + "and Apply again with the menu off." : "")
     }
 
     // Idle: just the Apply button (a firmware file: Save for Another Mac).
@@ -654,6 +677,46 @@ struct TechnicalView: View {
     }
 }
 
+/// Options… for the Music menu order: drag the rows into place.
+struct MusicOrder: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Music menu").font(.headline)
+            Text("Drag the items into the order you want.")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            List {
+                ForEach(state.musicOrder, id: \.self) { id in
+                    HStack {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                        Text(state.musicRowLabel(id))
+                        if id == "compilations" || id == "radio" {
+                            Text(id == "radio" ? "only with the radio remote" : "only when you have compilations")
+                                .font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .onMove { state.moveMusicRows(from: $0, to: $1) }
+            }
+            .frame(height: 330)
+            HStack {
+                Button("Apple's Order") { state.musicOrderChosen = AppState.musicRowIDs; state.moveMusicRows(from: [], to: 0) }
+                Button("Swap Artists and \(state.musicRowLabel("composers"))") {
+                    state.musicOrderChosen = AppState.defaultMusicOrder; state.moveMusicRows(from: [], to: 0)
+                }
+            }
+            .controlSize(.small)
+            if let onIPod = state.musicOrderOnIPod, onIPod != state.musicOrder, state.selected.contains(.musicorder) {
+                Text("Apply puts this order on the iPod.").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+    }
+}
+
 /// Options… for the Now Playing menu: which rows it shows (at least one).
 struct NowPlayingRows: View {
     @Environment(AppState.self) private var state
@@ -812,12 +875,21 @@ extension View {
 /// Clickwheel ▸ Settings: which playlists become Mixes.
 struct MixSettings: View {
     @Environment(AppState.self) private var state
+    @AppStorage(UpdateCheck.enabledKey) private var checkForUpdates = true
     @State private var prefix = ""
     @State private var askOff = false
 
     var body: some View {
         @Bindable var state = state
         Form {
+            Section {
+                Toggle("Check for new versions when Clickwheel opens", isOn: $checkForUpdates)
+                Text("Asks GitHub for the list of Clickwheel releases. Nothing else is sent, and nothing is installed: a new version shows a link to its download page.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Updates")
+            }
             Section {
                 Toggle("Mixes: for DJ sets and recorded mixes", isOn: Binding(
                     get: { state.mixesEnabled },

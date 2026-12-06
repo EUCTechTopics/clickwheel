@@ -2,8 +2,9 @@
 
 Ported from iPod Enhanced (github.com/sd-zhang/ipod-enhanced, targets/ipod55g/actions.py and
 scripts.py), Copyright (c) 2026 sd-zhang, MIT License (see THIRD_PARTY_NOTICES.txt). Clickwheel adds
-Browse Composer (shown as Browse Producer when the Composers menu is renamed Producers) and checks
-every Apple record it reuses. The native helpers are scripts/nowplaying/actions.c (actions.bin).
+Browse Composer (shown as Browse Producer when the Composers menu is renamed Producers), Browse Label
+(Browse Genre without the Labels rename; it opens what picking the label opens) and checks every
+Apple record it reuses. The native helpers are scripts/nowplaying/actions.c (actions.bin).
 
 extension.py calls changes() with Apple's osos (with any byte patches) and puts the result in the
 extension: resources are added or replaced (Apple's own payloads stay where they are), the script
@@ -20,7 +21,7 @@ import struct
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Added script functions (Apple's highest id is 5092)
-OPEN, SCREEN, ALBUM, ARTIST, PARENTS, ADD, REMOVE, COMPOSER = 5093, 5094, 5095, 5096, 5097, 5098, 5099, 5100
+OPEN, SCREEN, ALBUM, ARTIST, PARENTS, ADD, REMOVE, COMPOSER, LABEL = 5093, 5094, 5095, 5096, 5097, 5098, 5099, 5100, 5101
 # Added views / lists / menus (one each for: Add to On-The-Go, Remove from On-The-Go, neither)
 VIEW, LIST, MENU = 0x7100, 0x7101, 0x7102
 REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU = 0x7107, 0x7108, 0x7109
@@ -28,19 +29,35 @@ EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU = 0x710A, 0x710B, 0x710C
 # Added strings
 S_ALBUM, S_ARTIST, S_ALBUM_TITLE, S_ARTIST_TITLE, S_ADD, S_REMOVE = 0x7103, 0x7104, 0x7105, 0x7106, 0x710D, 0x710E
 S_COMPOSER, S_COMPOSER_TITLE = 0x710F, 0x7110
+S_LABEL, S_LABEL_TITLE = 0x7111, 0x7112
 
 # The menu's rows, in this order; patch.py --npmenu ROWS chooses which ones show (the others are left
 # out; the header records them as np-hide-<row>).
-ROWS = ('album', 'artist', 'composer', 'shuffle', 'repeat', 'sleep', 'otg')
+ROWS = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep', 'otg')
 
 # Script globals and selectors (iPod Enhanced's targets/ipod55g/README.md)
 APP, RENDERER, MUSIC = 0x1392, 0x1393, 0x13A4
-SEL_ARTIST, SEL_COMPOSER, SEL_ALBUM = 0x10F, 0x110, 0x111
+SEL_ARTIST, SEL_COMPOSER, SEL_ALBUM, SEL_GENRE = 0x10F, 0x110, 0x111, 0x112
 # The music screen's member-pointer records of those selectors: Apple's targets, and the code's
 METHODS = {0x4FCD68: (0x1E969C, 'actions_artist'), 0x4FCD70: (0x1EA5EC, 'actions_composer'),
-           0x4FCD78: (0x1E8E04, 'actions_album')}
+           0x4FCD78: (0x1E8E04, 'actions_album'), 0x4FCD80: (0x1E8E80, 'actions_genre')}
 # The English "Composers" string Clickwheel's Producers rename changes (osos offset; 5G partition 0x4B5A0C)
 COMPOSERS_STRING = 0x4B140C
+# The English "Genres" string the Labels rename changes (5G partition 0x4B5A04)
+GENRES_STRING = 0x4B1404
+# Picking a genre (label) in its list: script 4209 (stock, or as patch.py's 'composers' / 'albums'
+# change it). Browse Label runs what follows the selection, so it opens the same screen. Each form:
+# (the code before the selection, the selection and title, what follows).
+PICKED = 4209
+_PICK_HEAD = bytes.fromhex('3b13933500c7393a0000570000515600003c00011307002a')
+_PICK_SELECT = bytes.fromhex('3b13a4350112395600003a000102')
+_PICK_TITLE = bytes.fromhex('3b0fb4395863805863b03a000202')
+PICKED_FORMS = {
+    'artists': (_PICK_HEAD, _PICK_SELECT + _PICK_TITLE, bytes.fromhex('3b1069395400003a0001024305')),
+    'composers': (_PICK_HEAD, _PICK_SELECT + _PICK_TITLE, bytes.fromhex('3b104c395400003a0001024305')),
+    'albums': (_PICK_HEAD + bytes.fromhex('3b13a4350108393a000002'), _PICK_SELECT,
+               bytes.fromhex('3b1054395863805863b03a0002024305')),
+}
 
 
 def code():
@@ -173,6 +190,10 @@ def changes(osos, resource, keys, hidden=frozenset()):
     if name not in (b'Composers', b'Producers'):
         raise ValueError(f'unexpected English Composers string {name!r}')
     person = 'Producer' if name == b'Producers' else 'Composer'
+    genres = bytes(osos[GENRES_STRING:GENRES_STRING + 6])
+    if genres not in (b'Genres', b'Labels'):
+        raise ValueError(f'unexpected English Genres string {genres!r}')
+    label = 'Label' if genres == b'Labels' else 'Genre'
 
     def title(key):
         return call(4020, integer(0x80), integer(key))
@@ -192,10 +213,13 @@ def changes(osos, resource, keys, hidden=frozenset()):
         # The title: the name itself when the browse found its row in Apple's list (operation -8): Apple's
         # own title property of the music screen (group 0x6380), as when the name is picked from that
         # list; else the fixed heading. 07 = branch if false, 06 = jump (offsets count from the op).
-        named = call(4020, integer(0x6380), integer(prop))
-        fixed = title(heading)
-        heading_code = (method(selector, integer(-8), owner=MUSIC, keep=True) + op(0x07, 3 + len(named) + 3)
-                        + named + op(0x06, 3 + len(fixed)) + fixed)
+        # (heading None: the destination sets the title itself.)
+        heading_code = b''
+        if heading is not None:
+            named = call(4020, integer(0x6380), integer(prop))
+            fixed = title(heading)
+            heading_code = (method(selector, integer(-8), owner=MUSIC, keep=True) + op(0x07, 3 + len(named) + 3)
+                            + named + op(0x06, 3 + len(fixed)) + fixed)
         show = heading_code + destination
         # 3986(PARENTS, true): rebuild the history with drawing suppressed (global 0x1394 true).
         normalize = call(3986, symbol(PARENTS), b'\x43')
@@ -226,6 +250,28 @@ def changes(osos, resource, keys, hidden=frozenset()):
     original = script_functions(resource('TCmd', 0x2380))
     if max(original) >= OPEN:
         raise ValueError('script ids already in use')
+    # Browse Label: the genre browse, then what picking the label does after its selection (Artists,
+    # Composers or the label's albums). The title: its name when found (as picking it shows), else
+    # the fixed heading; in the albums form 4180 takes the title as arguments.
+    picked = original[PICKED]
+    size = struct.unpack_from('<H', picked, 8)[0]
+    code_ = picked[10:10 + size].rstrip(b'\0')
+    form = [f for f, (head, mid, tail) in PICKED_FORMS.items() if code_ == head + mid + tail]
+    if len(form) != 1 or struct.unpack_from('<2H', picked, 2) != (1, 1):
+        raise ValueError('unexpected label "item picked" script (4209)')
+    tail = PICKED_FORMS[form[0]][2]
+    if form[0] == 'albums':
+        # (Apple's 0x108 before the selection resets the selections: the browse has done that.)
+        named = tail[:-2]                                   # 4180(0x6380, 0x63B0): the label's name
+        fixed = call(4180, integer(0x80), integer(S_LABEL_TITLE))
+        if named != call(4180, integer(0x6380), integer(0x63B0)):
+            raise ValueError('unexpected label albums call')
+        destination = (method(SEL_GENRE, integer(-8), owner=MUSIC, keep=True) + op(0x07, 3 + len(named) + 3)
+                       + named + op(0x06, 3 + len(fixed)) + fixed)
+        label_script = browse(SEL_GENRE, None, None, destination)
+    else:
+        label_script = browse(SEL_GENRE, S_LABEL_TITLE, 0x63B0, tail[:-2])
+    scripts[LABEL] = make_record(LABEL, label_script, parameters=1)
     # Now Playing's activation (4244) registers hold Center; the shared cleanup (4239) removes it.
     for atom, prefix in ((4244, method(0x7C, integer(2), integer(0x6F), symbol(OPEN))),
                          (4239, method(0x7D, integer(2), integer(0x6F)))):
@@ -262,7 +308,8 @@ def changes(osos, resource, keys, hidden=frozenset()):
         return bytes(r)
 
     settings = records(resource('Menu', 0x6016))
-    built = {'album': row(ALBUM, S_ALBUM), 'artist': row(ARTIST, S_ARTIST), 'composer': row(COMPOSER, S_COMPOSER)}
+    built = {'album': row(ALBUM, S_ALBUM), 'artist': row(ARTIST, S_ARTIST), 'composer': row(COMPOSER, S_COMPOSER),
+             'label': row(LABEL, S_LABEL)}
     # Shuffle and Repeat: Apple's own Settings rows (property 0x6057 / 0x605B, group 0x6000), toggled
     # in place by command 4320.
     for name, index, prop in (('shuffle', 2, 0x6057), ('repeat', 3, 0x605B)):
@@ -297,7 +344,8 @@ def changes(osos, resource, keys, hidden=frozenset()):
         root.append(bytes(r))
     updates['View'][0x5E15] = struct.pack('<I', len(root)) + b''.join(root)
     for key, text in ((VIEW, 'Now Playing'), (S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'),
-                      (S_COMPOSER, f'Browse {person}'), (S_ALBUM_TITLE, 'Album Songs'),
+                      (S_COMPOSER, f'Browse {person}'), (S_LABEL, f'Browse {label}'),
+                      (S_LABEL_TITLE, f'{label}s'), (S_ALBUM_TITLE, 'Album Songs'),
                       (S_ARTIST_TITLE, 'Artist Albums'), (S_COMPOSER_TITLE, f'{person} Albums'),
                       (S_ADD, 'Add to On-The-Go'), (S_REMOVE, 'Remove from On-The-Go')):
         updates['Str '][key] = text.encode() + b'\0'

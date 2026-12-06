@@ -13,7 +13,7 @@ import hashlib, json, os, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'scripts', 'nowplaying')
 ADDRESS = 0x736400                  # extension.PAYLOAD
-SYMBOLS = ('actions_artist', 'actions_composer', 'actions_album')
+SYMBOLS = ('actions_artist', 'actions_composer', 'actions_album', 'actions_genre')
 
 
 def build():
