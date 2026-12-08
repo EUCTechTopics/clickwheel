@@ -286,11 +286,6 @@ def build_osos(base_osos, features, block_len=0):
         # (the other recoloured pictures are in Apple's place: patch.py writes them, dm.INPLACE)
         updates[BMAP_TAG].update(dm.pictures(lambda k: resource(base_osos, BMAP_TAG, k),
                                              dm.accent_on(base_osos) or 'blue', only=dm.EXTENSION_PICTURES))
-        # the scrub screen on its own (light) track picture, which only the extension has
-        try:
-            updates['View'][dm.SCRUB_VIEW] = dm.scrub_view(resource(base_osos, 'View', dm.SCRUB_VIEW))
-        except ValueError as e:
-            raise ExtensionError(str(e))
     for tag in tags:
         count, _, rows = dirs[tag]
         if tag == BMAP_TAG:
@@ -303,12 +298,6 @@ def build_osos(base_osos, features, block_len=0):
             rows = [(k, put(updates[tag][k]) if k in updates[tag] else o,
                      len(updates[tag][k]) if k in updates[tag] else sz) for k, o, sz in rows]
             rows += [(k, put(updates[tag][k]), len(updates[tag][k])) for k in sorted(updates[tag]) if k not in keys]
-            if 'exp-darkbg' in features:        # new numbers for Apple's own pictures (no copy)
-                apple_rows = {k: (o, sz) for k, o, sz in dirs[tag][2]}
-                for k, src in _darkmode().ALIASES.items():
-                    if k in keys or k in updates[tag] or src not in apple_rows:
-                        raise ExtensionError(f'picture {k}: unexpected directory')
-                    rows.append((k, *apple_rows[src]))
             rows.sort(key=lambda r: r[0])           # (stable: the duplicate rows keep their order)
             rows = [(k, o - base, sz) for k, o, sz in rows]
             at = put(b''.join(struct.pack('<III', *r) for r in rows))

@@ -58,6 +58,9 @@ def run(model, fw_path, mac, ipod=None, write=True):
         have = {k: d is not None and patch.saved_original([d], model, n, p) is not None for k, d in folders.items()}
         in_fw = patch.apple_picture(buf, p)
         data = in_fw
+        if 'pictures' in p:             # a set: each picture from the firmware or a saved (older) file
+            pics = patch.set_originals(buf, p, [d for d in (ipod, mac) if d is not None], model, n)
+            data = None if pics is None else patch.pack_pictures(pics)
         for k in ('ipod', 'mac'):
             if data is None and have[k]:
                 data = patch.saved_original([folders[k]], model, n, p)

@@ -206,6 +206,45 @@ class InPlace(unittest.TestCase):
             for k in darkmode.INPLACE:
                 self.assertEqual((len(new[k]), new[k][:28]), (len(apple[k]), apple[k][:28]), f'{accent} {k}')
 
+    def test_bar_rows(self):
+        # Apple's fill: the bar (blue) in rows 0-14, a grey shadow below; the diamond as high as the bar
+        p = self.X.resource(self.osos, 'BMap', 24343)
+        _, row, _, _, _, h, w, _ = struct.unpack_from('<IHHIIIII', p)
+        def sat(y):
+            v = struct.unpack_from('<H', p, 28 + y * row + w)[0]
+            c = ((v >> 11) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31)
+            return max(c) - min(c)
+        self.assertEqual([sat(y) > 60 for y in range(h)], [True] * darkmode.BAR_ROWS + [False] * (h - darkmode.BAR_ROWS))
+        self.assertEqual(struct.unpack_from('<I', self.X.resource(self.osos, 'BMap', 24355), 16)[0], darkmode.BAR_ROWS)
+        new = darkmode.pictures(lambda k: self.X.resource(self.osos, 'BMap', k), 'green', only=darkmode.BAR_PICTURES)
+        for k, pic in new.items():
+            self.assertEqual(pic[28 + darkmode.BAR_ROWS * row:], bytes((h - darkmode.BAR_ROWS) * row), k)
+            self.assertNotEqual(pic[28 + (darkmode.BAR_ROWS - 1) * row:28 + darkmode.BAR_ROWS * row], bytes(row), k)
+
+    def test_scrub_layout_bytes_are_apples(self):
+        for o, old, new in darkmode.SCRUB_EDITS:
+            self.assertEqual(self.osos[o:o + len(old)], old, f'0x{o:x}')
+        # the scrub control's record: class 0x3080, the diamond 24355 and the track and fill pictures
+        rec = darkmode.SCRUB_RECORD
+        self.assertEqual(struct.unpack_from('<I', self.osos, rec + 4)[0], 0x3080)
+        self.assertEqual(struct.unpack_from('<4H', self.osos, rec + 4 + 0x60), (24355, 25542, 24342, 24343))
+
+    def test_originals_from_the_firmware_and_an_older_file(self):
+        # an iPod whose firmware has Apple's pictures except one, and a saved file (an earlier, smaller
+        # set) that has just that one: together they are every one of Apple's
+        import tempfile, patch
+        p = {'pictures': darkmode.APPLE_SHA256}
+        lay = self.X.layout(self.stock)
+        o, n = self.X.picture_rows(self.osos, [24342])[24342]
+        buf = bytearray(self.stock)
+        buf[lay['start'] + o + 28:lay['start'] + o + n] = bytes(n - 28)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(patch.set_originals(bytes(buf), p, [tmp], '55g', 'exp-darkbg'))
+            with open(patch.original_file(tmp, '55g', 'exp-darkbg'), 'wb') as f:
+                f.write(patch.pack_pictures({24342: self.X.resource(self.osos, 'BMap', 24342)}))
+            got = patch.set_originals(bytes(buf), p, [tmp], '55g', 'exp-darkbg')
+        self.assertEqual(got, {k: self.X.resource(self.osos, 'BMap', k) for k in darkmode.INPLACE})
+
     def test_on_off_and_room(self):
         import tempfile
         import write_fd

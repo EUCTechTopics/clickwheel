@@ -26,16 +26,27 @@ APPLE_GRADIENT = bytes.fromhex('2864d0ff5898e8ff')
 # Accent colours (the gradient pair, RGBA as stored), from the theme's colour versions.
 ACCENTS = {
     'blue': bytes.fromhex('0f30a0ff1f30b0ff'),
-    'gray': bytes.fromhex('252525ff343434ff'),
     'red': bytes.fromhex('9f0f0aff9f0f0aff'),
     'darkred': bytes.fromhex('701010ff701010ff'),
     'purple': bytes.fromhex('bf00ffffc828ffff'),   # electric purple #BF00FF (user, 2026-12-07; 50148c looked blue)
+    'green': bytes.fromhex('108c2cff18a038ff'),    # (user, 2026-12-08)
+    'orange': bytes.fromhex('e0680cfff0781cff'),
 }
 # Earlier colours of an accent (an iPod may still have them): read as that accent, and Apply brings
 # them up to date.
 EARLIER_ACCENTS = {
     'purple': [bytes.fromhex('50148cff5a23aaff'), bytes.fromhex('781896ff8824aaff')],   # until 2026-12-07
 }
+# Accents no longer offered (an iPod may still have them): the dark mode reads as outdated, and Apply
+# gives it an accent from ACCENTS (the one chosen, else blue).
+RETIRED_ACCENTS = [
+    bytes.fromhex('252525ff343434ff'),      # gray, until 2026-12-08 (user)
+]
+
+
+def earlier_colours():
+    """Every accent colour an iPod may still have that isn't a current one."""
+    return [c for cs in EARLIER_ACCENTS.values() for c in cs] + RETIRED_ACCENTS
 
 
 def accent_on(buf, osos_start=0):
@@ -438,12 +449,12 @@ BACKGROUND_LEVEL = 15
 # 2026-12-07: on a shaded title bar their squares showed); 'accent': the accent colour with the
 # picture's shading. All are RGB565 (format 0x565). The iPod's screen shows dark greys much lighter
 # than a computer screen does, so the greys are darker than looks right on a Mac.
-FLAT = 0x20
+FLAT = 34        # (a neutral grey in RGB565 too: 4, 8, 4; and the 4-bit FLAT_LEVEL's grey)
 FLAT_LEVEL = 13  # FLAT as a 4-bit level (255 - 17 * 13 = 34), for one-grey pictures
 ICON_BRIGHT = 210     # the brightest channel of an accent-coloured icon (play state, scrub diamond)
 RECOLOUR = {
     24379: 'dark',      # the title bar (320x24)
-    24342: ('grey', None, 24342),   # the progress bar's track (316x20): FLAT, as a 4-bit picture
+    24342: 'flat',      # the progress bar's track (316x20), also the scrub screen's (SCRUB_EDITS)
     24343: 'accent',    # the progress bar's fill (316x20)
     24375: 'accent',    # a light-blue fill (222x23)
     24350: 'dark',      # the scroll bar's track (11x157)
@@ -479,29 +490,35 @@ RECOLOUR[25565] = ('spinner', 24379, ICON_TOP[25565])   # (Apple's is pale and b
 # "Do not disconnect" (the user's own picture or Apple's) and "OK to disconnect": light on dark (DND_COPY)
 RECOLOUR[25561] = 'negative-grey'
 RECOLOUR[25562] = 'negative-grey'
-# The scrub diamond (only on the scrub screen, layout 24547). The iPod multiplies it with the track
-# under it (device test 2026-12-07: over a white track it showed red, over the dark one black), so
-# its surroundings stay white (they vanish) and it shows in the accent only on a light track: the
-# scrub screen gets its own track picture number, SCRUB_TRACK (one Apple's firmware doesn't use),
-# that shows Apple's own light track (as the stock scrub screen, user's wish 2026-12-07; its pixels
-# stay where they are in Apple's part of the firmware: ALIASES), and the normal progress bar stays dark.
-RECOLOUR[24355] = ('accent-solid', 'white')
-SCRUB_TRACK = 24352
+# The scrub diamond (only on the scrub screen, layout 24547). Apple's scrub control (class 0x3080, paint
+# 0x1CF8DC) draws the diamond in 0x1CF208 with the blend mode the layout gives it (the record's byte
+# +0x68, copied to the object's +0x154 by the constructor 0x1CFCDC, set with 0x210290): Apple's 1
+# multiplies it with the track (device test 2026-12-07: over a white track it showed red, over a dark
+# one black; until 2026-12-08 the scrub screen therefore kept Apple's light track). SCRUB_EDITS: mode
+# 0 (copy, as the album art and "Do not disconnect"), and the fill on the dark track picture too, so the
+# bar is one dark grey (FLAT) under the diamond, which is the accent on exactly that grey.
+RECOLOUR[24355] = ('accent-alpha', 'flat')
+# Apple's track and fill are 20 rows: the bar itself (rows 0-14, as high as the diamond) and a grey
+# shadow under it for a white background (rows 15-19). On black the shadow rows are black (device test
+# 2026-12-08: as dark grey they made the bar look taller, the diamond too high in it).
+BAR_PICTURES, BAR_ROWS = (24342, 24343), 15
+SCRUB_RECORD = 0x4DF538     # osos offset of that control's record (ID 0x63C2) in View 24547
+SCRUB_EDITS = [(SCRUB_RECORD + 4 + 0x66, bytes.fromhex('175f'), bytes.fromhex('165f')),  # fill: 24343 -> 24342
+               (SCRUB_RECORD + 4 + 0x68, bytes.fromhex('01'), bytes.fromhex('00'))]       # diamond: copy
 # Black icons drawn on white, on the (black) background: shuffle, repeat (all, one) in Now Playing and
 # the two speakers next to the volume bar. 'negative': inverted, so they are white lines and their
 # white square becomes the background's black exactly (soft edges become the greys between).
 for _k in (24265, 24266, 24267, 24282, 24283):
     RECOLOUR[_k] = 'negative'
-ALIASES = {SCRUB_TRACK: 24342}   # new picture number: Apple's picture of that number, unchanged
 
 # Where the recoloured pictures go (2026-12-08: the extension was 99% full). INPLACE: over Apple's own
 # pictures, at Apple's place (each is exactly as long as Apple's, with the same header: only pixels
 # change), so they take no room in the extension. Apple's pictures are saved first, on the iPod
 # (.clickwheel/originals, scripts/originals.py) and the Mac, so switching dark mode off puts them back.
-# EXTENSION_PICTURES stay in the extension: the progress bar's track (24342), because the scrub screen
-# still shows Apple's light one (SCRUB_TRACK, ALIASES), and "Do not disconnect" (25561), because the
-# dnd patch puts the user's own picture in that place (the extension recolours whichever is there).
-EXTENSION_PICTURES = (24342, 25561)
+# EXTENSION_PICTURES stay in the extension: "Do not disconnect" (25561), because the dnd patch puts the
+# user's own picture in that place (the extension recolours whichever is there). (Until 2026-12-08
+# also the progress bar's track, while the scrub screen showed Apple's light one.)
+EXTENSION_PICTURES = (25561,)
 INPLACE = sorted(k for k in RECOLOUR if k not in EXTENSION_PICTURES)
 # sha256 of Apple's INPLACE pictures (header included; iPod Video 1.3, the same on the 5G and 5.5G):
 # tells Apple's from recoloured ones, and checks saved originals.
@@ -542,6 +559,7 @@ APPLE_SHA256 = {
     24334: '6bad4143a2b223b68aec06d739ee8596a5b7d3ea96bb4d0b5ecf24e2bd774642',
     24335: '17af5439fa723b074dc1939442893e3aa101413bc9662150121e508cf10ec451',
     24336: 'ec3d1ec99477df1ad39d2169c4a6868a2b8d32605b53c86c978ade33ab9798f6',
+    24342: '4e071cc5df16ef3a713db967fa8fb98f0da1f1424ffbbd5050bf54cd4f06cd9b',
     24343: '78859e79c640b14c9728f96acbacac93b99a109c97dc6681c465ac0b82e30a25',
     24350: 'bd03120e2de5587484bb60ef32e13412aca76dc8a969ca3a0015aa7a8cf21957',
     24351: '03d6d5a0a75b6cef8fe1613991e607d808d0edecc864741ec9d7c058cd496b02',
@@ -561,19 +579,6 @@ APPLE_SHA256 = {
     25562: '4b71712c38f969a024d6a212d6d17465fc7c9b0c393c2978163a397f68f6af55',
     25565: '65fd370bfdcd8d9107785bc901359a6e2110088591c1e4e82610c70ee360046f',
 }
-SCRUB_VIEW = 24547
-# its scroll control's pictures: the diamond and a word Apple's own (25542), then the track and the fill
-SCRUB_WORDS = bytes.fromhex('235fc663165f175f')
-
-
-def scrub_view(view):
-    """Apple's scrub screen layout (24547) -> the same with the scrub control on SCRUB_TRACK."""
-    if view.count(SCRUB_WORDS) != 1:
-        raise ValueError('scrub layout: unexpected control')
-    at = view.index(SCRUB_WORDS) + 4
-    return view[:at] + SCRUB_TRACK.to_bytes(2, 'little') + view[at + 2:]
-
-
 def _row(picture, y):
     """The colour in the middle of row y of a picture: (r, g, b, its RGB565 value)."""
     import struct
@@ -705,8 +710,9 @@ def pictures(apple, accent='blue', only=None):
             # one grey: a 4-bit picture (as the background), a quarter of the room of Apple's 16-bit
             _, _, _, _, _, h, w, _ = struct.unpack_from('<IHHIIIII', apple(mode[2]))
             out[k] = grey_picture(w, h, FLAT_LEVEL)
-        elif isinstance(mode, tuple) and mode[1] in ('white', 'black'):
-            under = (255, 255, 255, 0xFFFF) if mode[1] == 'white' else (0, 0, 0, 0)
+        elif isinstance(mode, tuple) and mode[1] in ('white', 'black', 'flat'):
+            under = {'white': (255, 255, 255, 0xFFFF), 'black': (0, 0, 0, 0),
+                     'flat': (FLAT, FLAT, FLAT, rgb565(FLAT, FLAT, FLAT))}[mode[1]]
             out[k] = recolour(apple(k), mode[0], accent, under)
         elif isinstance(mode, tuple) and mode[0] == 'spinner':
             base = recolour(apple(mode[1]), RECOLOUR[mode[1]], accent)
@@ -720,6 +726,9 @@ def pictures(apple, accent='blue', only=None):
             out[k] = recolour(apple(k), mode[0], accent, under)
         else:
             out[k] = recolour(apple(k), mode, accent)
+        if k in BAR_PICTURES:                  # the shadow under the bar: black, as the background
+            _, row, _, _, _, h, _, _ = struct.unpack_from('<IHHIIIII', out[k])
+            out[k] = out[k][:28 + BAR_ROWS * row] + bytes((h - BAR_ROWS) * row)
     return out
 
 
@@ -753,6 +762,11 @@ def spinner(picture, under, spokes=8):
             v = und[3] if a == 0 else (r * 31 // 255) << 11 | (g * 63 // 255) << 5 | b * 31 // 255
             struct.pack_into('<H', out, 28 + y * row + 2 * x, v)
     return bytes(out)
+
+
+def rgb565(r, g, b):
+    """As recolour() stores a pixel."""
+    return (r * 31 // 255) << 11 | (g * 63 // 255) << 5 | b * 31 // 255
 
 
 def grey_picture(w, h, level):

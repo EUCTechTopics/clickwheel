@@ -748,9 +748,9 @@ def original_sha256(p):
 def pack_pictures(pics):
     return b''.join(struct.pack('<HI', k, len(v)) + v for k, v in sorted(pics.items()))
 
-def unpack_pictures(data, p):
+def unpack_pictures(data, p, partial=False):
     """{ID: Apple's picture} from a record file when it holds every picture of the set p, each Apple's
-    (by sha256; a damaged or unknown record is skipped), else None."""
+    (by sha256; a damaged or unknown record is skipped), else None (partial: the ones it has)."""
     out, at = {}, 0
     while at + 6 <= len(data):
         k, n = struct.unpack_from('<HI', data, at)
@@ -758,6 +758,19 @@ def unpack_pictures(data, p):
         at += 6 + n
         if len(pic) == n and hashlib.sha256(pic).hexdigest() == p['pictures'].get(k):
             out[k] = pic
+    return out if partial or set(out) == set(p['pictures']) else None
+
+def set_originals(buf, p, folders, model, n):
+    """{ID: Apple's picture} of a set patch, each from the firmware while it still has Apple's, else from
+    a saved record file (also one of an earlier, smaller set); None unless every one is found."""
+    out = {k: v for k, v in (picture_set(buf, p) or {}).items() if hashlib.sha256(v).hexdigest() == p['pictures'][k]}
+    for d in folders:
+        try:
+            with open(original_file(d, model, n), 'rb') as f:
+                saved = unpack_pictures(f.read(), p, partial=True)
+        except OSError:
+            continue
+        out = {**saved, **out}
     return out if set(out) == set(p['pictures']) else None
 
 def is_original(p, data):
@@ -1194,7 +1207,7 @@ def main():
     ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
                     help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
     ap.add_argument('--dark-accent', metavar='NAME',
-                    help='development only: the accent colour of experiment exp-dark (blue, gray, red, darkred, purple)')
+                    help='development only: the accent colour of experiment exp-dark (blue, red, darkred, purple, green, orange)')
     a = ap.parse_args()
     JSON = a.json
     if a.detect:
@@ -1249,10 +1262,9 @@ def main():
             accent = a.dark_accent or dark_accent or 'blue'
             p['edits'] = darkmode.edits(accent, start)
             p['earlier'] = ([darkmode.edits(x, start) for x in darkmode.ACCENTS if x != accent]
-                            + [darkmode.edits(c, start) for cs in darkmode.EARLIER_ACCENTS.values() for c in cs]
+                            + [darkmode.edits(c, start) for c in darkmode.earlier_colours()]
                             + [darkmode.edits(x, start, v) for v in (3, 4, 5, 6, 7) for x in darkmode.ACCENTS]
-                            + [darkmode.edits(c, start, v) for v in (3, 4, 5, 6, 7)
-                               for cs in darkmode.EARLIER_ACCENTS.values() for c in cs]
+                            + [darkmode.edits(c, start, v) for v in (3, 4, 5, 6, 7) for c in darkmode.earlier_colours()]
                             + [darkmode.edits('blue', start, 2)])
         if state(orig, p) != 'mismatch':
             experimental[n] = p
@@ -1311,10 +1323,16 @@ def main():
     originals = [a.originals or os.path.join(os.path.dirname(os.path.abspath(a.input)), 'originals')] + a.originals_also
     for n in ext_names:          # an extension from another Clickwheel version: Apply brings it up to date
         states[n] = ('applied' if ext_current else 'outdated') if n in ext_have else 'original'
-    if states.get('exp-darkbg') == 'applied':   # its pictures in Apple's place (an earlier Clickwheel kept
-        pics = picture_set(orig, patches['exp-darkbg'])     # them all in the extension): else outdated
-        if pics is None or any(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in pics.items()):
+    if states.get('exp-darkbg') == 'applied':   # its pictures and scrub screen in Apple's place (an earlier
+        pics = picture_set(orig, patches['exp-darkbg'])     # Clickwheel kept them in the extension): else outdated
+        if pics is None or any(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in pics.items()) \
+                or any(bytes(orig[start + o:start + o + len(new)]) != new for o, old, new in darkmode.SCRUB_EDITS):
             states['exp-darkbg'] = 'outdated'
+        else:                                   # and what this version makes of Apple's (when they are saved)
+            apple_pics = set_originals(orig, patches['exp-darkbg'], originals, model, 'exp-darkbg')
+            if apple_pics and darkmode.pictures(apple_pics.get, darkmode.accent_on(orig, start) or 'blue',
+                                                only=darkmode.INPLACE) != pics:
+                states['exp-darkbg'] = 'outdated'
     for n, s in states.items():
         say(f'patch {n:10s}: {s}')
     report = {'ok': True, 'model': model, 'name': m['name'], 'input': a.input, 'sha256': sha_in,
@@ -1328,9 +1346,11 @@ def main():
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
                               **({'order': permutation(orig, p)} if 'permute' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
-                              **({'original_available': apple_picture(orig, p) is not None
+                              **({'original_available': set_originals(orig, p, originals, model, n) is not None}
+                                 if 'pictures' in p else
+                                 {'original_available': apple_picture(orig, p) is not None
                                   or saved_original(originals, model, n, p) is not None}
-                                 if 'picture' in p or 'cipher' in p or 'pictures' in p else {}),
+                                 if 'picture' in p or 'cipher' in p else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}
     bad = [n for n, s in states.items() if s == 'mismatch']
@@ -1506,13 +1526,11 @@ def main():
         cur = picture_set(buf, p)
         if cur is None:
             fail('exp-darkbg: the pictures are not where this firmware keeps them')
-        if all(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in cur.items()):
-            apple_pics = cur
-            if dark_on:
-                save_originals.append(('exp-darkbg', pack_pictures(cur)))
-        else:
-            saved = saved_original(originals, model, 'exp-darkbg', p)
-            apple_pics = saved and unpack_pictures(saved, p)
+        apple_pics = set_originals(buf, p, originals, model, 'exp-darkbg')
+        if apple_pics and dark_on:          # (kept before any of them is replaced; a no-op once saved)
+            save_originals.append(('exp-darkbg', pack_pictures(apple_pics)))
+        if apple_pics == cur:
+            apple_pics = cur                # (all still Apple's, in place)
         if dark_on and apple_pics:
             target = darkmode.pictures(lambda k: apple_pics[k], darkmode.accent_on(buf, start) or 'blue',
                                        only=darkmode.INPLACE)
@@ -1533,6 +1551,12 @@ def main():
                     fail(f'exp-darkbg: picture {k} would change its size or header')
                 buf[start + o:start + o + size] = target[k]
                 allowed |= set(range(start + o, start + o + size))
+        for o, old, new in darkmode.SCRUB_EDITS:    # the scrub screen: dark bar, diamond drawn as it is
+            at = start + o
+            if bytes(buf[at:at + len(old)]) not in (old, new):
+                fail(f'exp-darkbg: unexpected scrub layout at 0x{at:x}')
+            buf[at:at + len(old)] = new if dark_on else old
+            allowed |= set(range(at, at + len(old)))
     # A changed aupd only takes effect after the iPod flashes it into its boot ROM: reset its flag.
     flag = m.get('aupd_flashed')
     aupd_img = imgs.get('aupd')

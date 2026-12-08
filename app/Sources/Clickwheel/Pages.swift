@@ -347,10 +347,11 @@ struct DarkAccentPicker: View {
     static func colour(_ name: String) -> Color {
         switch name {
         case "blue": return Color(red: 15 / 255, green: 48 / 255, blue: 160 / 255)
-        case "gray": return Color(red: 37 / 255, green: 37 / 255, blue: 37 / 255)
         case "red": return Color(red: 159 / 255, green: 15 / 255, blue: 10 / 255)
         case "darkred": return Color(red: 112 / 255, green: 16 / 255, blue: 16 / 255)
         case "purple": return Color(red: 191 / 255, green: 0, blue: 1)
+        case "green": return Color(red: 16 / 255, green: 140 / 255, blue: 44 / 255)
+        case "orange": return Color(red: 224 / 255, green: 104 / 255, blue: 12 / 255)
         default: return .secondary
         }
     }

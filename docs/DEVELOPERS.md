@@ -510,8 +510,9 @@ colours of a community iPodWizard theme ("Dark Blue", made for firmware 1.2.1), 
 keep their size (in place in osos); `darkmode.VERSION` (now 8) numbers the versions, and earlier ones
 are still recognised so Apply brings them up to date.
 
-- Every layout element's gradient (Apple's blue) becomes the accent (`ACCENTS`: blue, gray, red, dark
-  red, purple; the app's picker passes `patch.py --dark-accent`), text elements' flags become 0x0C and
+- Every layout element's gradient (Apple's blue) becomes the accent (`ACCENTS`: blue, red, dark red,
+  purple, green, orange; the app's picker passes `patch.py --dark-accent`; gray until 2026-12-08, still
+  recognised: `RETIRED_ACCENTS`), text elements' flags become 0x0C and
   font colours become white.
 - The menus' background is a full-screen *Draw* element with fill style 1 (the firmware's black) in
   layout 24506: a plain fill, quicker than the theme's 320×240 picture.
@@ -525,22 +526,26 @@ Apple's own (`darkmode.RECOLOUR`): title bar, progress and scroll bars, battery,
 shuffle, repeat, volume, rating, the scrub diamond, the "Do not disconnect" pictures and a new sync
 spinner.
 
-- **In Apple's place** (`darkmode.INPLACE`, 54 pictures, 100,528 bytes): each recoloured picture is
+- **In Apple's place** (`darkmode.INPLACE`, 55 pictures, about 113 KB): each recoloured picture is
   exactly as long as Apple's with the same header, so `patch.py` writes it over Apple's (since
   2026-12-08; before, all were copies in the extension, which left 1.8 KB of it free). Apple's are
   saved first, as one record file `<model>-exp-darkbg.bin` (u16 ID, u32 length, the picture; each
-  checked against `darkmode.APPLE_SHA256`), on the iPod and the Mac: see
+  checked against `darkmode.APPLE_SHA256`; Apple's set is put together from the firmware and saved
+  files, also of an earlier, smaller set), on the iPod and the Mac: see
   [Apple's original pictures](#apples-original-pictures-on-the-ipod). An accent change rewrites them
-  from those originals. The check reports `exp-darkbg` as `outdated` while its pictures are still
-  Apple's (an extension built by an earlier Clickwheel), so Apply moves them.
-- **In the extension** (`darkmode.EXTENSION_PICTURES`): the progress bar's track (24342, a 4-bit grey
-  picture), because the scrub diamond is multiplied with its track and the scrub layout (24547) points
-  at a new picture number (24352, `ALIASES`) that is a second directory row for Apple's own light
-  track; and "Do not disconnect" (25561), the place the `--dnd` picture also goes (the extension
-  recolours whichever is on the iPod).
+  from those originals. The check reports `exp-darkbg` as `outdated` while any of them is still Apple's
+  (an extension built by an earlier Clickwheel), so Apply moves them.
+- **The scrub screen** (layout 24547): its control (class `0x3080`, paint `0x1CF8DC`) draws the diamond
+  in `0x1CF208` with the blend mode its layout record gives (byte `+0x68`, copied by the constructor
+  `0x1CFCDC` to the object's `+0x154`, set with `0x210290`). Apple's `1` multiplies the diamond with the
+  track, so until 2026-12-08 the scrub screen kept Apple's light track. `darkmode.SCRUB_EDITS` (in
+  place, with `exp-darkbg`): mode `0` (copy) and the fill on the track picture too, so the bar is one
+  dark grey (`FLAT`, also the track's) under the diamond, which is the accent on exactly that grey.
+- **In the extension** (`darkmode.EXTENSION_PICTURES`): "Do not disconnect" (25561), the place the
+  `--dnd` picture also goes (the extension recolours whichever is on the iPod).
 - The extension's picture directory is rebuilt only with this feature (Apple's lists 24360 twice).
   `write_fd.py` lets a same-layout write change the sectors of the in-place pictures too.
-- With `npmenu` and `exp-darkbg`, about 100 KB of the extension is free (159 KB used).
+- With `npmenu` and `exp-darkbg`, about 104 KB of the extension is free.
 
 ## Apple's original pictures on the iPod
 
