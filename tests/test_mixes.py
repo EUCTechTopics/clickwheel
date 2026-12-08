@@ -216,6 +216,30 @@ class MixesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             m.restore_finder(self.ipod, self.backup)
 
+    def test_stopped_between_record_and_database(self):
+        # the record of what is written comes first, so wherever Clickwheel stops, Finder's version can be
+        # put back: before the database is replaced the iPod is as it was (an unused record does no
+        # harm); right after, the record is already there
+        from unittest import mock
+        finder = open(self.db, 'rb').read()
+        real = os.replace
+        with mock.patch.object(m.os, 'replace', side_effect=OSError(5, 'Input/output error')):
+            with self.assertRaises(OSError):
+                quiet(m.convert, self.ipod, 'mix_', self.backup)
+        self.assertEqual(open(self.db, 'rb').read(), finder)
+        self.assertIsNone(m.finder_version(self.ipod, self.backup))
+
+        def replace_then_stop(a, b):
+            real(a, b)
+            raise KeyboardInterrupt                     # (stopped right after the database was replaced)
+        with mock.patch.object(m.os, 'replace', side_effect=replace_then_stop):
+            with self.assertRaises(KeyboardInterrupt):
+                quiet(m.convert, self.ipod, 'mix_', self.backup)
+        self.assertNotEqual(open(self.db, 'rb').read(), finder)
+        self.assertIsNotNone(m.finder_version(self.ipod, self.backup))
+        quiet(m.restore_finder, self.ipod, self.backup)
+        self.assertEqual(open(self.db, 'rb').read(), finder)
+
     def test_no_restore_after_a_sync(self):
         quiet(m.convert, self.ipod, 'mix_', self.backup)
         d = bytearray(open(self.db, 'rb').read())

@@ -491,8 +491,10 @@ def backup_dir(ipod, backup=None):
 def write_db(dbpath, root, backup, added_files=()):
     """Write the database back (after a full read-back check), keeping a copy of the old one. Next to the
     copy, <copy>.after records what was written (its sha256, and files copied onto the iPod), so `undo`
-    can put the copy back only while the iPod still holds exactly this database."""
-    import json
+    can put the copy back only while the iPod still holds exactly this database. The record is written
+    before the database: if Clickwheel stops in between, an unused record is harmless (pruned later),
+    while a database without its record could never be put back to Finder's."""
+    import hashlib, json
     new = serialize(root)
     load_bytes(new)
     copy = None
@@ -505,6 +507,12 @@ def write_db(dbpath, root, backup, added_files=()):
         try:
             os.makedirs(backup, exist_ok=True)
             shutil.copy2(dbpath, copy)
+            with open(copy, 'rb+') as f:           # (Finder's version: on the disk before anything changes)
+                os.fsync(f.fileno())
+            with open(copy + '.after', 'w') as f:
+                json.dump({'sha256': hashlib.sha256(new).hexdigest(), 'files': list(added_files)}, f)
+                f.flush()
+                os.fsync(f.fileno())
         except OSError as e:
             raise SystemExit(f'ERROR: could not keep a copy of the database in {backup} ({e.strerror}); not changing it')
     tmp = dbpath + '.clickwheel'
@@ -515,10 +523,6 @@ def write_db(dbpath, root, backup, added_files=()):
     os.replace(tmp, dbpath)
     if open(dbpath, 'rb').read() != new:
         raise SystemExit('ERROR: the database on the iPod does not match what was written')
-    if copy:
-        import hashlib
-        with open(copy + '.after', 'w') as f:
-            json.dump({'sha256': hashlib.sha256(new).hexdigest(), 'files': list(added_files)}, f)
 
 
 def finder_version(ipod, backup=None, also=()):

@@ -75,6 +75,50 @@ class WriteSectors(unittest.TestCase):
         code, out, after = self.apply(self.a, self.a, self.a)
         self.assertIn('identical', str(code))
 
+    def test_io_error_while_writing_is_a_partial_write(self):
+        # an I/O error (e.g. the cable) after the first sector: reported as WRITE FAILED, never a traceback
+        from unittest import mock
+        real, calls = os.pwrite, []
+
+        def failing(fd, data, off):
+            calls.append(off)
+            if len(calls) > 1:
+                raise OSError(5, 'Input/output error')
+            return real(fd, data, off)
+        with mock.patch.object(write_sectors.os, 'pwrite', failing):
+            code, out, after = self.apply(self.a, self.a, self.b)
+        self.assertIn('WRITE FAILED at 0x1200 (Input/output error)', str(code))
+        self.assertIn(' to write:', out)              # (what the app looks for: the target is kept)
+        self.assertEqual(after[512:1024], self.b[512:1024])
+        # the next run finishes it
+        code, out, after = self.apply(after, self.a, self.b)
+        self.assertEqual(code, 0, code)
+        self.assertEqual(after, self.b)
+
+    def test_read_errors_before_and_after_writing(self):
+        from unittest import mock
+        real = os.pread
+        state = {'writes': 0}
+        real_write = os.pwrite
+
+        def counting_write(fd, data, off):
+            state['writes'] += 1
+            return real_write(fd, data, off)
+
+        def failing_read(fd, n, off):
+            if state['writes'] or state.get('before'):
+                raise OSError(5, 'Input/output error')
+            return real(fd, n, off)
+        with mock.patch.object(write_sectors.os, 'pwrite', counting_write), \
+                mock.patch.object(write_sectors.os, 'pread', failing_read):
+            code, out, after = self.apply(self.a, self.a, self.b)
+            self.assertIn('READBACK FAILED at 0x0 (Input/output error)', str(code))
+            self.assertEqual(after, self.b)
+            state.update(writes=0, before=True)
+            code, out, after = self.apply(self.a, self.a, self.b)
+            self.assertIn('ABORT: Input/output error at 0x0; nothing written', str(code))
+            self.assertEqual((after, state['writes']), (self.a, 0))
+
     def test_2048_byte_sectors(self):
         code, out, after = self.apply(self.a, self.a, self.b, sec=2048)
         self.assertEqual(code, 0, code)

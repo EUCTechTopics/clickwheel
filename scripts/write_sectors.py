@@ -18,14 +18,23 @@ import os, sys
 SEC = 512
 CHUNK = 1 << 20
 
-def read_region(fd, limit):
+def read_region(fd, limit, after_write=False):
+    """The device's bytes [0, limit). A failed or short read before writing aborts (nothing written);
+    after writing it is a READBACK FAILED, which the app treats as a partial write (keeps the target)."""
     out = bytearray()
     pos = 0
     while pos < limit:
         n = min(CHUNK, limit - pos)
-        b = os.pread(fd, n, pos)
+        try:
+            b = os.pread(fd, n, pos)
+        except OSError as e:
+            b, why = b'', e.strerror or str(e)
+        else:
+            why = 'short read'
         if len(b) != n:
-            sys.exit(f'ABORT: short read at 0x{pos:x}')
+            if after_write:
+                sys.exit(f'READBACK FAILED at 0x{pos:x} ({why}) - do not unplug; press Apply again')
+            sys.exit(f'ABORT: {why} at 0x{pos:x}; nothing written')
         out += b
         pos += n
     return bytes(out)
@@ -74,16 +83,20 @@ def apply(fd, a, b, limit, src_name, dst_name, sec=512, cap=160, last=()):
                 runs.append([s, s + SEC])
     first_late = late[0] if late else None
     done, step = 0, max(SEC, len(todo) * SEC // 100)
-    for lo, hi in runs:
-        if lo == first_late:
-            os.fsync(fd)                # everything else is on the disk before the directory changes
-        if os.pwrite(fd, b[lo:hi], lo) != hi - lo:
-            sys.exit(f'WRITE FAILED at 0x{lo:x} - do not unplug; press Apply again')
-        if len(todo) > 200 and (done + hi - lo) // step != done // step:
-            print(f'writing: {(done + hi - lo) // SEC}/{len(todo)}', flush=True)
-        done += hi - lo
-    os.fsync(fd)
-    back = read_region(fd, limit)
+    lo = runs[0][0] if runs else 0
+    try:
+        for lo, hi in runs:
+            if lo == first_late:
+                os.fsync(fd)            # everything else is on the disk before the directory changes
+            if os.pwrite(fd, b[lo:hi], lo) != hi - lo:
+                sys.exit(f'WRITE FAILED at 0x{lo:x} (short write) - do not unplug; press Apply again')
+            if len(todo) > 200 and (done + hi - lo) // step != done // step:
+                print(f'writing: {(done + hi - lo) // SEC}/{len(todo)}', flush=True)
+            done += hi - lo
+        os.fsync(fd)
+    except OSError as e:                # (an I/O error: part of the new image may be on the iPod)
+        sys.exit(f'WRITE FAILED at 0x{lo:x} ({e.strerror or e}) - do not unplug; press Apply again')
+    back = read_region(fd, limit, after_write=True)
     if back != b[:limit]:
         bad = [s for s in range(0, limit, SEC) if back[s:s + SEC] != b[s:s + SEC]]
         sys.exit(f'READBACK MISMATCH at {len(bad)} sector(s), first 0x{bad[0]:x} - do not unplug; press Apply again')

@@ -190,7 +190,7 @@ final class AppState {
         for l in s.split(separator: "\n", omittingEmptySubsequences: true) {
             let t = String(l)
             let kind: LogLine.Kind = t.hasPrefix("OK") ? .ok
-                : (t.hasPrefix("ABORT") || t.hasPrefix("ERROR") || t.contains("MISMATCH") || t.contains("execution error")) ? .err : .out
+                : (t.hasPrefix("ABORT") || t.hasPrefix("ERROR") || t.contains("MISMATCH") || t.contains("FAILED") || t.contains("execution error")) ? .err : .out
             append(LogLine(kind: kind, text: t))
         }
     }
@@ -1283,13 +1283,16 @@ final class AppState {
             ok("firmware written and verified")
             return
         }
-        let mismatch = r.combined.contains("MISMATCH") || r.combined.contains("WRITE FAILED")
+        // once write_sectors.py listed the sectors to write ("N to write:"), any failure (also an
+        // unexpected one: a crash, an I/O error) may have left part of the new software on the iPod
+        let mismatch = r.stdout.contains(" to write:") || r.combined.contains("MISMATCH")
+            || r.combined.contains("WRITE FAILED") || r.combined.contains("READBACK FAILED")
         if mismatch {
             // Part of it may be on the iPod: keep the target so the next Apply finishes it.
             if to != p { remove(p); try? FileManager.default.moveItem(at: to, to: p)
                 try? FileManager.default.moveItem(at: to.appendingPathExtension("sha256"), to: p.appendingPathExtension("sha256")) }
             alert = AlertInfo(title: "Do not unplug the iPod",
-                              message: "Checking the iPod after writing found a difference. Leave it connected and press Apply again: Clickwheel then finishes the install.",
+                              message: "Writing to the iPod didn't complete, or checking it afterwards found a difference. Leave it connected and press Apply again: Clickwheel then finishes the install.",
                               critical: true)
         } else {
             if to != p { remove(to) }

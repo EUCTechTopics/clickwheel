@@ -9,6 +9,11 @@ struct RunResult {
     var combined: String { [stdout, stderr].filter { !$0.isEmpty }.joined(separator: "\n") }
 }
 
+/// One pipe's output, filled on another thread (read only after DispatchGroup.wait()).
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}
+
 enum Runner {
     /// Run a program without a shell. Never used for anything that writes to a device.
     static func run(_ exe: String, _ args: [String], cwd: URL? = nil) async -> RunResult {
@@ -24,13 +29,21 @@ enum Runner {
                     cont.resume(returning: RunResult(status: -1, stdout: "", stderr: "\(error)"))
                     return
                 }
-                // Read before waiting so large outputs can't fill the pipe and block.
+                // Read both pipes at once and before waiting: a program that fills one pipe (e.g. 64 KB
+                // of warnings on stderr) would otherwise block while we wait for the other to close.
+                let errors = DataBox()
+                let group = DispatchGroup()
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    errors.data = err.fileHandleForReading.readDataToEndOfFile()
+                    group.leave()
+                }
                 let o = out.fileHandleForReading.readDataToEndOfFile()
-                let e = err.fileHandleForReading.readDataToEndOfFile()
+                group.wait()
                 p.waitUntilExit()
                 cont.resume(returning: RunResult(status: p.terminationStatus,
                                                  stdout: String(decoding: o, as: UTF8.self),
-                                                 stderr: String(decoding: e, as: UTF8.self)))
+                                                 stderr: String(decoding: errors.data, as: UTF8.self)))
             }
         }
     }
