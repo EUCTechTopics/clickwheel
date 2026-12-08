@@ -349,13 +349,33 @@ struct DarkAccentPicker: View {
         case "blue": return Color(red: 15 / 255, green: 48 / 255, blue: 160 / 255)
         case "red": return Color(red: 159 / 255, green: 15 / 255, blue: 10 / 255)
         case "darkred": return Color(red: 112 / 255, green: 16 / 255, blue: 16 / 255)
-        case "purple": return Color(red: 191 / 255, green: 0, blue: 1)
+        case "purple": return Color(red: 180 / 255, green: 52 / 255, blue: 222 / 255)
+        case "violet": return Color(red: 168 / 255, green: 0, blue: 232 / 255)
+        case "magenta": return Color(red: 208 / 255, green: 0, blue: 216 / 255)
         case "green": return Color(red: 16 / 255, green: 140 / 255, blue: 44 / 255)
         case "orange": return Color(red: 224 / 255, green: 104 / 255, blue: 12 / 255)
         default: return .secondary
         }
     }
     static func title(_ name: String) -> String { name == "darkred" ? "Dark red" : name.capitalized }
+
+    /// The accent's gradient as the iPod draws the selection bar (scripts/darkmode.py ACCENTS: the
+    /// second colour at the top, the first at the bottom, as Apple's light blue over its darker blue).
+    static func gradient(_ name: String) -> [Color] {
+        func c(_ hex: UInt32) -> Color {
+            Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+        }
+        switch name {
+        case "red": return [c(0x9F0F0A), c(0x9F0F0A)]
+        case "darkred": return [c(0x701010), c(0x701010)]
+        case "purple": return [c(0xBD34E6), c(0xB434DE)]
+        case "violet": return [c(0xB414F0), c(0xA800E8)]
+        case "magenta": return [c(0xDC14E4), c(0xD000D8)]
+        case "green": return [c(0x18A038), c(0x108C2C)]
+        case "orange": return [c(0xF0781C), c(0xE0680C)]
+        default: return [c(0x1F30B0), c(0x0F30A0)]          // blue
+        }
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -426,6 +446,7 @@ struct ChangeRow: View {
                         .font(.caption).foregroundStyle(.tertiary)
                 } else if patch == .musicorder && on {
                     HStack(spacing: 8) {
+                        // (always the same text, so the button and its panel stay in place)
                         Text("Your order is set.").font(.callout).foregroundStyle(.secondary)
                         Button("Options…") { showRows = true }
                             .controlSize(.small)
@@ -786,23 +807,21 @@ struct MusicOrder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Music menu").font(.headline)
-            Text("Drag the items into the order you want.")
+            Text("Drag the items into the order you want. Untick an item to hide it.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             List {
                 ForEach(state.musicOrder, id: \.self) { id in
-                    HStack {
-                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                        Text(state.musicRowLabel(id))
-                        if id == "compilations" || id == "radio" {
-                            Text(id == "radio" ? "only with the radio remote" : "only when you have compilations")
-                                .font(.caption).foregroundStyle(.tertiary)
-                        }
-                    }
+                    row(id, shown: true)
                 }
                 .onMove { state.moveMusicRows(from: $0, to: $1) }
+                if !state.musicHidden.isEmpty {
+                    Section("Hidden") {
+                        ForEach(state.musicHidden, id: \.self) { id in row(id, shown: false) }
+                    }
+                }
             }
-            .frame(height: 330)
+            .frame(height: 360)
             HStack {
                 Button("Apple's Order") { state.musicOrderChosen = AppState.musicRowIDs; state.moveMusicRows(from: [], to: 0) }
                 Button("Swap Artists and \(state.musicRowLabel("composers"))") {
@@ -810,12 +829,29 @@ struct MusicOrder: View {
                 }
             }
             .controlSize(.small)
-            if let onIPod = state.musicOrderOnIPod, onIPod != state.musicOrder, state.selected.contains(.musicorder) {
-                Text("Apply puts this order on the iPod.").font(.caption).foregroundStyle(.tertiary)
-            }
+            // always there (invisible when it doesn't apply): the panel keeps its size, so macOS doesn't move it
+            let pending = state.selected.contains(.musicorder) && (state.musicOrderOnIPod ?? AppState.musicRowIDs) != state.musicOrder
+            Text("Apply puts this order on the iPod.").font(.caption).foregroundStyle(.tertiary)
+                .opacity(pending ? 1 : 0)
         }
         .padding(16)
         .frame(width: 300)
+    }
+
+    private func row(_ id: String, shown: Bool) -> some View {
+        HStack {
+            Toggle("", isOn: Binding(get: { shown }, set: { state.setMusicRow(id, shown: $0) }))
+                .toggleStyle(.checkbox).labelsHidden()
+                .disabled(shown && state.musicOrder.count == 1)          // the last one stays shown
+                .help(shown ? "Hide \(state.musicRowLabel(id)) in the Music menu" : "Show \(state.musicRowLabel(id)) again")
+            Text(state.musicRowLabel(id)).foregroundStyle(shown ? .primary : .secondary)
+            if id == "compilations" || id == "radio" {
+                Text(id == "radio" ? "only with the radio remote" : "only when you have compilations")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }
+            Spacer()
+            if shown { Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary) }
+        }
     }
 }
 
@@ -836,9 +872,9 @@ struct NowPlayingRows: View {
                     set: { state.setNPRow(id, $0) }))
                     .disabled(rows == [id])                 // the last one stays on
             }
-            if let onIPod = state.npRowsOnIPod, onIPod != state.npRows {
-                Text("Apply puts these on the iPod.").font(.caption).foregroundStyle(.tertiary)
-            }
+            // always there (invisible when it doesn't apply): the panel keeps its size, so macOS doesn't move it
+            Text("Apply puts these on the iPod.").font(.caption).foregroundStyle(.tertiary)
+                .opacity(state.npRowsOnIPod.map { $0 != state.npRows } == true ? 1 : 0)
         }
         .padding(16)
         .frame(width: 300)
@@ -1035,7 +1071,7 @@ struct MixSettings: View {
                 Text("Mixes")
             }
             Section {
-                Label("**Episode number:** the mix's place in its playlist. The third song shows as “#3 – Title”; with the same date, the highest number comes first.", systemImage: "number")
+                Label("**Episode number:** by date, the oldest is #1, so the numbers follow the order the iPod lists them in (newest first). Mixes with the same date are numbered in their playlist's order.", systemImage: "number")
                 Label("**Date:** put it in the song's comments in Music (Get Info ▸ Details), as the iPod shows dates: mm/dd/yyyy, for example 10/29/2026. Without it, the date you added the song to Music.", systemImage: "calendar")
                 Label("**Syncing:** press **Prepare for Sync** in Clickwheel first, then sync in Finder, then Make Mixes (or the option above). Without it, Finder copies every mix again. Clickwheel keeps the list Prepare puts back on the iPod itself (a hidden folder), so it works on any Mac.", systemImage: "arrow.triangle.2.circlepath")
                 Label("**Turn off** “Automatically sync when this iPod is connected” in Finder (select the iPod, General), so Finder waits until you've pressed Prepare for Sync.", systemImage: "exclamationmark.triangle")

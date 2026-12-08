@@ -243,10 +243,18 @@ def comment_date(t):
         return None
 
 
+def episode_numbers(tracks, ids):
+    """{track id: episode number} for the mixes of one series (ids in their playlist order): by date,
+    the oldest #1 (episode_date: the date in its comment, else when it was added to Music), so the numbers
+    follow the order the iPod lists them in (newest first). Mixes of the same date: in playlist order."""
+    order = sorted(range(len(ids)), key=lambda k: (episode_date(tracks[ids[k]], 0), k))
+    return {ids[k]: n + 1 for n, k in enumerate(order)}
+
+
 def episode_date(t, n):
     """The release date (UTC) an episode gets: the date in its comment (mm/dd/yyyy), else the date it was
-    added to Music. Plus its number (its place in the mix playlist) in seconds, so mixes of the same date
-    are ordered by it (the iPod lists the newest first, so the highest number comes first)."""
+    added to Music. Plus its number n in seconds, so mixes of the same date are ordered by it (the iPod
+    lists the newest first, so the highest number comes first)."""
     base = comment_date(t)
     if base is None:
         base = t.u32(0x68) - MAC_EPOCH - time.localtime().tm_gmtoff if t.u32(0x68) else int(time.time())
@@ -255,7 +263,7 @@ def episode_date(t, n):
 
 def fix_episode(t, series, n=None, apply=True, source=None):
     """Make t a complete episode of series: podcast flags, the series as its album (the iPod shows it
-    under the title while playing) and, with its number n (its place in the mix playlist), "#n - " in the
+    under the title while playing) and, with its number n (episode_numbers: by date), "#n - " in the
     title and the release date. Without n (a mix whose playlist is already hidden) the number and date stay
     as they are (a date only if it has none). Returns True if anything changes (apply=False: would)."""
     changed = t.u32(0xD0) != 5 or bytes(t.header[0xa5:0xa8]) != b'\1\1\1' or t.header[0x197] != 1
@@ -633,7 +641,7 @@ def scan(root, prefix, ipod=None):
         # a song in two mix playlists becomes an episode of the first one only (as in convert)
         audio = [i for i in ids if i in tracks and tracks[i].u32(0xD0) & 1 and i not in seen]
         seen.update(audio)
-        pos = {tid: k + 1 for k, tid in enumerate(audio)}  # the episode number: the place in the playlist
+        pos = episode_numbers(tracks, audio)            # the episode numbers: by date, the oldest #1
         todo = [i for i in audio if not (tracks[i].u32(0xD0) & 4 and i in in_pod) or fix_episode(tracks[i], series, pos[i], apply=False, source=mixes_source(root))]
         result.append({'series': series, 'tracks': len(audio), 'todo': len(todo)})
     series, cur = [], None                             # what the Podcasts menu shows, for the app's preview
@@ -682,13 +690,17 @@ def convert(ipod, prefix='mix_', backup=None):
             struct.pack_into('<Q', group.header, 0x24, random.getrandbits(64))
             struct.pack_into('<Q', group.header, 0x3c, random.getrandbits(64))
             pod3.children.append(group)
-        place = 0                                      # the episode number: the place in the playlist,
-        for tid in track_ids:                          # counting the songs that become episodes here
+        eps = []                                       # the songs that become episodes here
+        for tid in track_ids:
             t = tracks.get(tid)
             if t is None or tid in seen or not t.u32(0xD0) & 1:
                 continue                               # missing, in two mix playlists, or not audio
             seen.add(tid)
-            place += 1
+            eps.append(tid)
+        number = episode_numbers(tracks, eps)          # the episode numbers: by date, the oldest #1
+        for tid in eps:
+            t = tracks[tid]
+            place = number[tid]
             if t.u32(0xD0) & 4 and tid in in3:
                 if fix_episode(t, series, place, source=src):  # already converted: number, date, series as now
                     done += 1

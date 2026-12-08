@@ -29,7 +29,7 @@ everything off and press Apply to put Apple's original software back.
 | Change | What it does |
 |---|---|
 | **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod Video.* |
-| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
+| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them, and untick the ones you don't use to hide them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **A new "Do not disconnect" picture** | Shown while the iPod is connected to your Mac: a drawing of an iPod with its cable instead of Apple's picture, or your own (Option-click the switch). |
 | **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
@@ -106,7 +106,7 @@ then the app doesn't show it.
    Like Finder's own podcasts, the mixes stay in Songs too, at the end (with titles starting with a number).
 4. Turn on the **Rename Podcasts to Mixes** switch once (Option-click for your own name) and Apply.
 
-A mix's place in its playlist becomes its episode number ("#3 - …"; the newest first). The date comes from the song's
+Mixes are numbered by date ("#3 - …"; the oldest is #1, and the iPod lists the newest first). The date comes from the song's
 comments in Music, written as the iPod shows dates (mm/dd/yyyy, for example `10/29/2026`), else
 the date you added it to Music.
 **Syncing:** before you sync in Finder, connect the iPod to Clickwheel and press **Prepare for

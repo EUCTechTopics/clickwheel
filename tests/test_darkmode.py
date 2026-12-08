@@ -245,6 +245,18 @@ class InPlace(unittest.TestCase):
             got = patch.set_originals(bytes(buf), p, [tmp], '55g', 'exp-darkbg')
         self.assertEqual(got, {k: self.X.resource(self.osos, 'BMap', k) for k in darkmode.INPLACE})
 
+    def test_hidden_music_rows_with_the_now_playing_menu(self):
+        # the Now Playing menu takes a row of the Music menu as its template: with rows hidden after the
+        # menu's count (musicorder), the extension still builds (device report 2026-12-08)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, 'out.bin')
+            self.build('-i', BACKUP_55G, '-o', out, '--originals', os.path.join(tmp, 'o'), '--npmenu', 'album,artist',
+                       '--musicorder', 'albums,composers,playlists')
+            rep = self.build('-i', out, '--originals', os.path.join(tmp, 'o'), '--check')
+            self.assertEqual((rep['patches']['musicorder']['state'], rep['patches']['musicorder']['shown'],
+                              rep['patches']['npmenu']['state']), ('applied', 3, 'applied'))
+
     def test_on_off_and_room(self):
         import tempfile
         import write_fd

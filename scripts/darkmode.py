@@ -28,14 +28,21 @@ ACCENTS = {
     'blue': bytes.fromhex('0f30a0ff1f30b0ff'),
     'red': bytes.fromhex('9f0f0aff9f0f0aff'),
     'darkred': bytes.fromhex('701010ff701010ff'),
-    'purple': bytes.fromhex('bf00ffffc828ffff'),   # electric purple #BF00FF (user, 2026-12-07; 50148c looked blue)
+    'purple': bytes.fromhex('b434deffbd34e6ff'),   # the scroll bar's purple of #D23CFF (user, 2026-12-08:
+                                                   # #BF00FF too dark, #B54CFA bluish, #D23CFF pale on the iPod)
+    # almost no green (as the orange has almost no blue): the iPod 5G's screen shows low values lighter,
+    # which makes a purple with some green pale there (the 5.5G's screen shows them as they are)
+    'violet': bytes.fromhex('a800e8ffb414f0ff'),   # (user, 2026-12-08)
+    'magenta': bytes.fromhex('d000d8ffdc14e4ff'),
     'green': bytes.fromhex('108c2cff18a038ff'),    # (user, 2026-12-08)
     'orange': bytes.fromhex('e0680cfff0781cff'),
 }
 # Earlier colours of an accent (an iPod may still have them): read as that accent, and Apply brings
 # them up to date.
 EARLIER_ACCENTS = {
-    'purple': [bytes.fromhex('50148cff5a23aaff'), bytes.fromhex('781896ff8824aaff')],   # until 2026-12-07
+    'purple': [bytes.fromhex('50148cff5a23aaff'), bytes.fromhex('781896ff8824aaff'),    # until 2026-12-07
+               bytes.fromhex('bf00ffffc828ffff'), bytes.fromhex('b54cfaffc55cffff'),    # until 2026-12-08
+               bytes.fromhex('d23cffffe04cffff')],
 }
 # Accents no longer offered (an iPod may still have them): the dark mode reads as outdated, and Apply
 # gives it an accent from ACCENTS (the one chosen, else blue).
@@ -471,6 +478,9 @@ ICON_TOP = {**{k: 5 for k in range(24310, 24337)}, 24517: 5, 24518: 5,      # th
 ICONS_ON_TITLE = sorted(ICON_TOP)
 for _k in ICONS_ON_TITLE:
     RECOLOUR[_k] = ('icon', 24379, ICON_TOP[_k])
+# The Hold lock (dark grey on white): light on the dark title bar (user, 2026-12-08), its shading kept
+for _k in (24263, 24264):
+    RECOLOUR[_k] = ('negative-icon', 24379, ICON_TOP[_k])
 # The play state icons have soft edges blended into white: 'alpha' takes the white out of every pixel
 # (colour to alpha) and blends what is left onto the dark colour, so the edges stay smooth (device
 # test 2026-12-07: with 'icon' their edges looked jagged); 'accent-alpha' also turns their blue into
@@ -675,7 +685,7 @@ def recolour(picture, mode, accent='blue', under=None):
                         s = ICON_BRIGHT / max(ar, ag, ab, 1)
                         col = [min(255, c * s * (0.7 + 0.6 * cl)) for c in (ar, ag, ab)]
                 r, g, b = (min(255, max(0, round(a * c + (1 - a) * u))) for c, u in zip(col, und[:3]))
-            elif mode in ('icon', 'accent-icon'):
+            elif mode in ('icon', 'accent-icon', 'negative-icon'):
                 if mode == 'accent-icon':       # the icon's own colours: the accent, with its shading
                     sat = (max(r, g, b) - min(r, g, b)) / 255
                     if sat > 0.15:
@@ -689,7 +699,10 @@ def recolour(picture, mode, accent='blue', under=None):
                 if t >= 1:                      # all background: exactly the colour underneath
                     struct.pack_into('<H', out, at, und[3])
                     continue
-                r, g, b = (min(255, max(0, round(c + t * (u - 255)))) for c, u in zip((r, g, b), und[:3]))
+                if mode == 'negative-icon':     # pixel = (1-t) icon + t white -> (1-t) inverted icon + t under
+                    r, g, b = (min(255, max(0, round(255 - c + t * u))) for c, u in zip((r, g, b), und[:3]))
+                else:
+                    r, g, b = (min(255, max(0, round(c + t * (u - 255)))) for c, u in zip((r, g, b), und[:3]))
             else:
                 k = 0.55 + 0.6 * lum
                 r, g, b = (min(255, round(c * k)) for c in (ar, ag, ab))

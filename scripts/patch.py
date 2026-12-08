@@ -299,9 +299,11 @@ MODELS = {
                 'context': [(0xA4948, bytes.fromhex('08009fe5' '940090e5'), 0xA4952, bytes.fromhex('00e2' '1eff2fe1' 'dc108710'))],
             },
             'musicorder': {
-                # The Music menu (Menu 0x5F78, osos 0x4AF348): its 10 rows rearranged in place (same size).
-                # Any order of Apple's own rows is 'applied'; without a list: Composers where Artists is.
-                'desc': 'The Music menu in your own order (its 10 rows rearranged in place)',
+                # The Music menu (Menu 0x5F78, osos 0x4AF348: a u32 row count, then 10 rows of 40 bytes):
+                # its rows rearranged in place (same size). Any order of Apple's own rows is 'applied';
+                # without a list: Composers where Artists is. Hidden rows go after the shown ones and the
+                # count says how many the iPod shows (2026-12-08; Apple's 10).
+                'desc': 'The Music menu in your own order, with the rows you hide left out (rearranged in place)',
                 # The main menu's music rows follow (the 'also' region: the same order without Radio).
                 'permute': {'names': MUSIC_ROWS, 'row': 40, 'apple': _MUSIC_MENU,
                             'also': [{'offset': 0x4B32D8, 'names': MAIN_ROWS, 'apple': _MAIN_MENU},
@@ -315,10 +317,11 @@ MODELS = {
                           (0x4B3E30, _SETTINGS_MENU,
                            rows_in_order(_SETTINGS_MENU, SETTINGS_ROWS, ('playlists', 'composers', 'albums', 'compilations',
                                                                          'songs', 'podcasts', 'radio', 'genres', 'artists',
-                                                                         'audiobooks')))],
-                # the menu before it (ends with 0x30FF, 0), its count (10) and the menu after it (2 rows);
+                                                                         'audiobooks'))),
+                          (0x4B3948, struct.pack('<I', 10), struct.pack('<I', 10))],     # its row count: all shown
+                # the menu before it (ends with 0x30FF, 0) and the menu after it (2 rows);
                 # the main menu: its count (31), the Videos row before the music rows, Extras after them
-                'context': [(0x4B3940, bytes.fromhex('30ff0000' '00000000' '0a000000'),
+                'context': [(0x4B3940, bytes.fromhex('30ff0000' '00000000'),
                              0x4B3ADC, bytes.fromhex('02000000' '24000000')),
                             (0x4B325C, bytes.fromhex('1f000000'),
                              0x4B32B0, bytes.fromhex('2400000026000000ae3e00003a4b00000000000002000000995f0a03cc5e0800995f000000000000')),
@@ -1047,6 +1050,13 @@ def nowplaying_rows():
     """The Now Playing menu's rows (scripts/nowplaying.py ROWS)."""
     return [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
 
+def permute_shown(buf, p):
+    """How many of a 'permute' patch's rows the menu shows (its count, the u32 before the rows: 1 up to
+    all of them), or None."""
+    o = p['edits'][0][0]
+    n = struct.unpack_from('<I', buf, o - 4)[0]
+    return n if 1 <= n <= len(p['permute']['names']) else None
+
 def permutation(buf, p):
     """The order of a 'permute' patch's rows (names), or None when they aren't Apple's rows."""
     o = p['edits'][0][0]
@@ -1068,12 +1078,13 @@ def state(buf, p):
             if buf[a:a + len(pre)] != pre or buf[b:b + len(post)] != post:
                 return 'mismatch'
         order = permutation(buf, p)
-        if order is None:
+        shown = permute_shown(buf, p)
+        if order is None or shown is None:
             return 'mismatch'
         # Regions that follow the order: Apple's rows in any order; in the order -> as wanted, in
         # Apple's -> 'outdated' (built before they followed), anything else 'mismatch'
         # (Apple's order is each menu's own Apple order: Settings > Main Menu has its own)
-        if order == list(p['permute']['names']):
+        if order == list(p['permute']['names']) and shown == len(order):
             return 'original' if all(bytes(buf[x['offset']:x['offset'] + len(x['apple'])]) == x['apple']
                                      for x in p['permute'].get('also', [])) else 'mismatch'
         follows = True
@@ -1173,8 +1184,8 @@ def main():
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
     ap.add_argument('--musicorder', nargs='?', const='', metavar='ORDER',
-                    help='iPod Video: the Music menu in this order, comma-separated: ' + ','.join(MUSIC_ROWS) +
-                         ' (all ten; default: Composers where Artists is)')
+                    help='iPod Video: the Music menu in this order, comma-separated, from ' + ','.join(MUSIC_ROWS) +
+                         ' (rows left out are hidden; default: all ten, Composers where Artists is)')
     ap.add_argument('--npmenu', nargs='?', const='', metavar='ROWS',
                     help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move); '
                          'ROWS: the rows to show, comma-separated, from album,artist,composer,label,shuffle,repeat,sleep,otg '
@@ -1207,7 +1218,7 @@ def main():
     ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
                     help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
     ap.add_argument('--dark-accent', metavar='NAME',
-                    help='development only: the accent colour of experiment exp-dark (blue, red, darkred, purple, green, orange)')
+                    help='development only: the accent colour of experiment exp-dark (blue, red, darkred, purple, violet, magenta, green, orange)')
     a = ap.parse_args()
     JSON = a.json
     if a.detect:
@@ -1344,7 +1355,7 @@ def main():
                              if 'npmenu' in ext_have else None,
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
-                              **({'order': permutation(orig, p)} if 'permute' in p else {}),
+                              **({'order': permutation(orig, p), 'shown': permute_shown(orig, p)} if 'permute' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
                               **({'original_available': set_originals(orig, p, originals, model, n) is not None}
                                  if 'pictures' in p else
@@ -1392,18 +1403,23 @@ def main():
             if order is None:
                 new = default
                 order = [names[old.index(new[i:i + row]) // row] for i in range(0, len(new), row)]
-            else:
-                if sorted(order) != sorted(names):
-                    fail(f'--{n}: give all of {",".join(names)} once, in your order')
-                if order == list(names):
+            shown = len(order)
+            if arg:                                    # the rows to show, in order; the others are hidden
+                if not order or len(set(order)) != len(order) or not set(order) <= set(names):
+                    fail(f'--{n}: give the rows to show once each, in your order, from {",".join(names)} '
+                         f'(at least one; the others are hidden)')
+                order += [x for x in names if x not in order]
+                if order == list(names) and shown == len(names):
                     fail(f'--{n}: that is Apple\'s order; switch the change off instead')
                 new = rows_in_order(old, names, order, row)
             p['edits'] = [(o, cur, new)] + [
                 (x['offset'], bytes(orig[x['offset']:x['offset'] + len(x['apple'])]),
-                 rows_in_order(x['apple'], x['names'], order, row)) for x in also]
-        else:                                          # removals write Apple's order back
+                 rows_in_order(x['apple'], x['names'], order, row)) for x in also] + [
+                (o - 4, bytes(orig[o - 4:o]), struct.pack('<I', shown))]
+        else:                                          # removals write Apple's order back, all shown
             p['edits'] = [(o, old, cur)] + [
-                (x['offset'], x['apple'], bytes(orig[x['offset']:x['offset'] + len(x['apple'])])) for x in also]
+                (x['offset'], x['apple'], bytes(orig[x['offset']:x['offset'] + len(x['apple'])])) for x in also] + [
+                (o - 4, struct.pack('<I', len(names)), bytes(orig[o - 4:o]))]
     for n in wanted + removed:
         p = patches[n]
         if 'rename' not in p:

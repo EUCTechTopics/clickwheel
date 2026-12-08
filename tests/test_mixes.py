@@ -151,8 +151,11 @@ class MixesTest(unittest.TestCase):
         self.assertEqual(tracks[103].u32(0xD0), 1, 'songs outside mix playlists stay songs')
         for tid in (101, 102):
             self.assertEqual(m.strings(tracks[tid])[3], 'Test', 'the series is the album: shown while playing')
-        self.assertEqual(m.strings(tracks[101])[1], '#1 - Mix One', 'numbered by the place in the playlist')
-        self.assertEqual(m.strings(tracks[102])[1], '#2 - Mix Two', 'not by the track number (Mix One has 30)')
+        # numbered by date, the oldest #1 (Mix Two was added to Music first), not by the playlist's order
+        # or the track number (Mix One has 30)
+        self.assertEqual(m.strings(tracks[102])[1], '#1 - Mix Two')
+        self.assertEqual(m.strings(tracks[101])[1], '#2 - Mix One')
+        self.assertGreater(tracks[101].u32(0x8c), tracks[102].u32(0x8c), '#2 is the newer: listed first')
         for typ in (3, 2):
             names = [m.strings(p).get(1) for p in m.section(root, typ).kids(b'mhyp')]
             self.assertEqual(names, ['iPod', 'Podcasts'], 'Podcasts right after the master; mix playlist hidden')
@@ -188,6 +191,21 @@ class MixesTest(unittest.TestCase):
         quiet(m.convert, self.ipod, 'mix_', self.backup)
         ts = {t.u32(16): t for t in m.section(self.root(), 1).kids(b'mhit')}
         self.assertGreater(ts[102].u32(0x8c), ts[101].u32(0x8c), '#2 above #1 (newest first)')
+
+    def test_numbers_follow_the_dates(self):
+        # the dates in the comments decide (mm/dd/yyyy), whatever the playlist's order or the dates added;
+        # the same date: the playlist's order
+        day = m.MAC_EPOCH + 1_780_000_000            # (added to Music in 2026, days apart)
+        tracks = {1: song(1, 'A', ':x', added=day + 5 * 86400), 2: song(2, 'B', ':x', added=day),
+                  3: song(3, 'C', ':x', added=day + 9 * 86400)}
+        self.assertEqual(m.episode_numbers(tracks, [1, 2, 3]), {2: 1, 1: 2, 3: 3})
+        m.set_string(tracks[3], 8, 'recorded 01/02/2020')
+        m.set_string(tracks[1], 8, '10/29/2026')
+        self.assertEqual(m.episode_numbers(tracks, [1, 2, 3]), {3: 1, 2: 2, 1: 3})
+        m.set_string(tracks[2], 8, '10/29/2026')
+        self.assertEqual(m.episode_numbers(tracks, [1, 2, 3]), {3: 1, 1: 2, 2: 3})
+        for typ in (1, 2, 3):
+            self.assertEqual(m.episode_date(tracks[typ], 0) + 1, m.episode_date(tracks[typ], 1))
 
     def test_renumbering(self):
         # a number Clickwheel put there before is replaced, not repeated
@@ -300,7 +318,7 @@ class MixesTest(unittest.TestCase):
             pls = m.section(root, typ).kids(b'mhyp')
             self.assertEqual([m.strings(p).get(1) for p in pls], ['iPod', 'mix_Test'], 'the empty Podcasts playlist goes')
             pl = pls[1]
-            self.assertEqual([ip.u32(24) for ip in pl.kids(b'mhip')], [101, 102], 'in the order of the numbers')
+            self.assertEqual([ip.u32(24) for ip in pl.kids(b'mhip')], [102, 101], 'in the order of the numbers (by date)')
             h = pl.header
             self.assertEqual(h[0x1c:0x24], h[0x44:0x4c], 'the playlist id is stored twice')
             self.assertEqual(bytes(h[0x3c:0x44]), LIBRARY_ID)
@@ -377,7 +395,7 @@ class MixesTest(unittest.TestCase):
         for typ in (2, 3):
             pls = m.section(self.root(), typ).kids(b'mhyp')
             self.assertEqual([m.strings(p).get(1) for p in pls], ['iPod', 'MIX_Test'], 'one playlist, not two')
-            self.assertEqual([ip.u32(24) for ip in pls[1].kids(b'mhip')], [101, 102])
+            self.assertEqual([ip.u32(24) for ip in pls[1].kids(b'mhip')], [102, 101])   # (numbered by date)
 
     def test_rebuild_refuses_unknown_layout(self):
         quiet(m.convert, self.ipod, 'mix_', self.backup)

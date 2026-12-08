@@ -208,7 +208,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return "Shown while the iPod is connected to the Mac: a drawing of an iPod with its cable, instead of Apple's picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
         case .clicker: return "Settings → Clicker also offers Speaker (only the iPod's own speaker, not in your headphones) and Headphones."
-        case .musicorder: return "Put the Music menu's items in your own order, for example Composers (or Producers) where Artists is. Items you've added to the main menu, and their list in Settings › Main Menu, follow the same order."
+        case .musicorder: return "Put the Music menu's items in your own order, for example Composers (or Producers) where Artists is, and hide the ones you don't use. Items you've added to the main menu, and their list in Settings › Main Menu, follow the same order."
         case .npmenu: return "Browse the song's album, artist, composer or label, change Shuffle or Repeat, set the Sleep Timer, or add the song to On-The-Go. Switching it on or off takes about a minute: Clickwheel makes room on the iPod."
         }
     }
@@ -342,8 +342,10 @@ struct PatchReport: Decodable {
     struct Osos: Decodable { let offset: Int; let length: Int; let checksum: UInt32; let stock: Bool? }
     struct Edit: Decodable { let offset: Int; let old: String; let new: String }
     struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit]; let name: String?; let experimental: Bool?
-                              /// The Music menu's order on the iPod (musicorder).
+                              /// The Music menu's order on the iPod (musicorder): the shown rows first, then the hidden ones.
                               let order: [String]?
+                              /// How many of those rows the Music menu shows.
+                              let shown: Int?
                               /// A picture change (dnd, logo): Apple's picture is in the firmware or saved on the
                               /// iPod or this Mac, so it can be put back (nil for other changes).
                               let original_available: Bool? }

@@ -215,8 +215,8 @@ class Synthetic(unittest.TestCase):
                     fix_checksum(x, model)
                     code, rep = run('--model', model, '-i', write(self.path('m.bin'), x), '--check', '--json')
                     self.assertEqual(rep['patches']['musicorder']['state'], 'mismatch')
-                for bad in ('genres,composers', order.replace('radio', 'genres'),
-                            ','.join(patch.MUSIC_ROWS)):                 # incomplete, twice, Apple's own
+                for bad in (order.replace('radio', 'genres'), ','.join(patch.MUSIC_ROWS), 'genres,videos', ','):
+                    # twice, Apple's own, not a Music menu row, none
                     code, rep = run('--model', model, '-i', out, '-o', self.path('bad.bin'), '--musicorder', bad, '--json')
                     self.assertFalse(rep['ok'], bad)
                 off = self.path(f'{model}-order-off.bin')
@@ -228,6 +228,41 @@ class Synthetic(unittest.TestCase):
                 fix_checksum(buf, model)
                 code, rep = run('--model', model, '-i', write(self.path('x.bin'), buf), '--check', '--json')
                 self.assertEqual(rep['patches']['musicorder']['state'], 'mismatch')
+
+    def test_music_menu_hidden_rows(self):
+        """Rows left out of --musicorder are hidden: the shown ones first, the hidden ones after them (in
+        Apple's order) and the menu's count says how many show. Off again: Apple's menu, all ten."""
+        for model in ('5g', '55g'):
+            with self.subTest(model=model):
+                src = write(self.path(f'{model}.bin'), synth(model))
+                o = patch.MODELS[model]['patches']['musicorder']['edits'][0][0]
+                self.assertEqual(read(src)[o - 4:o], struct.pack('<I', 10), "Apple's count")
+                out = self.path(f'{model}-hidden.bin')
+                code, rep = run('--model', model, '-i', src, '-o', out, '--musicorder', 'albums,artists,genres', '--json')
+                self.assertEqual(code, 0, rep)
+                built = read(out)
+                self.assertEqual(built[o - 4:o], struct.pack('<I', 3))
+                code, rep = run('--model', model, '-i', out, '--check', '--json')
+                p = rep['patches']['musicorder']
+                self.assertEqual((p['state'], p['shown']), ('applied', 3))
+                self.assertEqual(p['order'], ['albums', 'artists', 'genres'] +
+                                 [x for x in patch.MUSIC_ROWS if x not in ('albums', 'artists', 'genres')])
+                # Apple's order with the last rows hidden is a change too; all ten again in Apple's order is off
+                code, rep = run('--model', model, '-i', out, '-o', self.path(f'{model}-h2.bin'), '--musicorder',
+                                ','.join(patch.MUSIC_ROWS[:8]), '--json')
+                self.assertEqual(code, 0, rep)
+                code, rep = run('--model', model, '-i', self.path(f'{model}-h2.bin'), '--check', '--json')
+                self.assertEqual((rep['patches']['musicorder']['state'], rep['patches']['musicorder']['shown']), ('applied', 8))
+                off = self.path(f'{model}-hidden-off.bin')
+                code, rep = run('--model', model, '-i', out, '-o', off, '--exact', '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual(read(off), read(src))
+                for count in (0, 11):                              # a count Apple's menu can't have: refused
+                    x = bytearray(built)
+                    x[o - 4:o] = struct.pack('<I', count)
+                    fix_checksum(x, model)
+                    code, rep = run('--model', model, '-i', write(self.path('c.bin'), x), '--check', '--json')
+                    self.assertEqual(rep['patches']['musicorder']['state'], 'mismatch', count)
 
     def test_sector_size(self):
         self.assertEqual(patch.sector(bytes(patch.MODELS['55g']['part_size'])), 0x800)

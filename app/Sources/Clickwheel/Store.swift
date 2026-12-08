@@ -808,20 +808,23 @@ final class AppState {
     /// What turning the switch on gives: Composers (Producers) where Artists is.
     static let defaultMusicOrder = ["playlists", "composers", "albums", "compilations", "songs", "podcasts", "radio",
                                     "genres", "artists", "audiobooks"]
-    /// An order chosen in Options… and not yet on the iPod.
+    /// An order chosen in Options… and not yet on the iPod: the rows the Music menu shows (the others hidden).
     var musicOrderChosen: [String]?
-    /// The order on the iPod now (nil: Apple's).
+    /// The shown rows on the iPod now, in their order (nil: Apple's, all ten).
     var musicOrderOnIPod: [String]? {
-        guard let p = check?.patches?[PatchID.musicorder.rawValue], ["applied", "outdated"].contains(p.state) else { return nil }
-        return p.order
+        guard let p = check?.patches?[PatchID.musicorder.rawValue], ["applied", "outdated"].contains(p.state),
+              let order = p.order else { return nil }
+        return Array(order.prefix(p.shown ?? order.count))
     }
     /// Apply switches the Now Playing menu on or off: the images after osos move (about a minute).
     var movesLayout: Bool {
         let on = ["applied", "outdated"].contains(check?.patches?[PatchID.npmenu.rawValue]?.state)
         return check != nil && on != selected.contains(.npmenu)
     }
-    /// The order Apply puts on the iPod.
+    /// The order Apply puts on the iPod: the rows the Music menu shows (patch.py --musicorder hides the rest).
     var musicOrder: [String] { musicOrderChosen ?? musicOrderOnIPod ?? Self.defaultMusicOrder }
+    /// The rows Apply hides (in Apple's order).
+    var musicHidden: [String] { Self.musicRowIDs.filter { !musicOrder.contains($0) } }
     /// What a row is called, with the renames that are switched on.
     func musicRowLabel(_ id: String) -> String {
         switch id {
@@ -837,6 +840,21 @@ final class AppState {
         default: return selected.contains(.audiobooks) ? chosenName(.audiobooks) : "Audiobooks"
         }
     }
+    /// Show or hide a row in Options… (one stays shown); a shown row comes back at the end.
+    func setMusicRow(_ id: String, shown: Bool) {
+        var order = musicOrder
+        if shown {
+            if !order.contains(id) { order.append(id) }
+        } else {
+            guard order.count > 1 else { return }
+            order.removeAll { $0 == id }
+        }
+        musicOrderChosen = order
+        if order == Self.musicRowIDs { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
+        flashed = nil
+        schedulePlan()
+    }
+
     /// Drag in Options…; back to Apple's order switches the change off.
     func moveMusicRows(from: IndexSet, to: Int) {
         var order = musicOrder

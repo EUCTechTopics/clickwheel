@@ -299,7 +299,11 @@ def changes(osos, resource, keys, hidden=frozenset()):
         updates['View'][menu] = resource('View', 0x6016)       # the row widget (View with the menu's id)
         updates['Menu'][menu] = struct.pack('<I', len(rows)) + b''.join(rows)
 
-    action = records(resource('Menu', 0x5F78))[0]             # a plain command row
+    # a plain command row: the Music menu's first (only its length and the fields set below differ
+    # between its rows); only the first is read, since its rows may be reordered and some hidden after
+    # its count (patch.py musicorder)
+    music = resource('Menu', 0x5F78)
+    action = music[4:4 + struct.unpack_from('<I', music, 4)[0] + 4]
 
     def row(command, label):
         r = bytearray(action)

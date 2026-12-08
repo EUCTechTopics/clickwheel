@@ -20,6 +20,11 @@ struct IPodPreview: View {
     /// The Music menu's order (AppState.musicRowIDs names; Apple's by default).
     var musicOrder: [String] = AppState.musicRowIDs
     var mixies: [AppState.MixScan.Series]?
+    /// The dark mode experiment (exp-dark): black screen, white text, the selection bar in the accent.
+    var darkTheme = false
+    /// With it, the recoloured pictures (exp-darkbg): a dark title bar, the play state in the accent.
+    var darkPictures = false
+    var accent = "blue"
     /// Pictures only (CLICKWHEEL_STILLS): this screen, with the highlight on the row with this text per
     /// depth, without the breadcrumb and the autoplay.
     struct Still { var path: [Node]; var select: [Int: String] = [:] }
@@ -401,7 +406,7 @@ struct IPodPreview: View {
         switch mode {
         case .menus: menuLCD
         case .startup: pictureLCD(background: .black, text: nil)
-        case .connected: pictureLCD(background: .white, text: "Do not disconnect.")
+        case .connected: pictureLCD(background: darkTheme ? .black : .white, text: "Do not disconnect.")
         }
     }
 
@@ -413,12 +418,19 @@ struct IPodPreview: View {
                 background
                 if let img = picture, let rep = img.representations.first {
                     VStack(spacing: 8 * scale) {
-                        Image(nsImage: img)
+                        let shown = Image(nsImage: img)
                             .resizable()
                             .interpolation(.none)
                             .frame(width: CGFloat(rep.pixelsWide) * scale, height: CGFloat(rep.pixelsHigh) * scale)
+                        if text != nil && darkTheme && darkPictures {
+                            // the dark mode's "Do not disconnect": light on dark (its greys inverted, colours kept)
+                            shown.colorInvert().hueRotation(.degrees(180))
+                        } else {
+                            shown
+                        }
                         if let text {
-                            Text(text).font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(.black)
+                            Text(text).font(.system(size: 15 * scale, weight: .semibold))
+                                .foregroundStyle(darkTheme ? .white : .black)
                         }
                     }
                 } else {
@@ -439,16 +451,21 @@ struct IPodPreview: View {
         // the rows share the height under the title bar, so the last one ends at the bottom of the screen
         // (minus the 2-point frame drawn over the screen's edge)
         let rowHeight = (g.size.height - 17 - (color ? 0.5 : 1) - 2) / CGFloat(Self.rows)
+        let dark = color && darkTheme, darkBar = dark && darkPictures
+        let ink: Color = dark ? .white : .black
         ZStack(alignment: .top) {
-            (color ? Color.white : Color(red: 0.70, green: 0.76, blue: 0.70))
+            (dark ? Color.black : color ? Color.white : Color(red: 0.70, green: 0.76, blue: 0.70))
             VStack(spacing: 0) {
-                // title bar
+                // title bar (the dark mode's own with its pictures; else Apple's light one)
                 ZStack {
-                    if color {
+                    if darkBar {
+                        LinearGradient(colors: [Color(white: 0.17), Color(white: 0.09)], startPoint: .top, endPoint: .bottom)
+                    } else if color {
                         LinearGradient(colors: [Color(white: 0.97), Color(white: 0.80)], startPoint: .top, endPoint: .bottom)
                     }
                     HStack {
-                        Image(systemName: "play.fill").font(.system(size: 6)).opacity(0.7)
+                        Image(systemName: "play.fill").font(.system(size: 6))
+                            .foregroundStyle(darkBar ? AnyShapeStyle(DarkAccentPicker.gradient(accent)[0]) : AnyShapeStyle(.black.opacity(0.7)))
                         Spacer()
                         Image(systemName: "battery.75percent").font(.system(size: 9))
                     }
@@ -456,8 +473,8 @@ struct IPodPreview: View {
                     Text(s.title).font(.system(size: 10.5, weight: .bold)).lineLimit(1)
                 }
                 .frame(height: 17)
-                .foregroundStyle(.black)
-                Rectangle().fill(.black.opacity(color ? 0.25 : 0.7)).frame(height: color ? 0.5 : 1)
+                .foregroundStyle(darkBar ? .white : .black)
+                Rectangle().fill(dark ? Color(white: 0.25) : .black.opacity(color ? 0.25 : 0.7)).frame(height: color ? 0.5 : 1)
                 // rows
                 VStack(spacing: 0) {
                     let first = max(0, min(sel(depth) - (Self.rows - 1), s.items.count - Self.rows))
@@ -471,10 +488,12 @@ struct IPodPreview: View {
                         }
                         .padding(.horizontal, 5)
                         .frame(height: rowHeight)
-                        .foregroundStyle(i == sel(depth) ? .white : .black)
+                        .foregroundStyle(i == sel(depth) ? .white : ink)
                         .background {
                             if i == sel(depth) {
-                                if color {
+                                if dark {
+                                    LinearGradient(colors: DarkAccentPicker.gradient(accent), startPoint: .top, endPoint: .bottom)
+                                } else if color {
                                     LinearGradient(colors: [Color(red: 0.35, green: 0.62, blue: 1.0), Color(red: 0.05, green: 0.36, blue: 0.85)],
                                                    startPoint: .top, endPoint: .bottom)
                                 } else {
@@ -603,7 +622,10 @@ struct PreviewColumn: View {
                         rootTitle: state.selected.contains(.title) ? state.chosenName(.title) : "iPod",
                         audiobooksName: state.selected.contains(.audiobooks) ? state.chosenName(.audiobooks) : "Audiobooks",
                         musicOrder: state.selected.contains(.musicorder) ? state.musicOrder : AppState.musicRowIDs,
-                        mixies: state.mixesEnabled ? state.mixScan?.series : nil)
+                        mixies: state.mixesEnabled ? state.mixScan?.series : nil,
+                        darkTheme: state.experimentsEnabled && state.model?.isVideo == true && state.selectedExperiments.contains("exp-dark"),
+                        darkPictures: state.selectedExperiments.contains("exp-darkbg"),
+                        accent: state.darkAccent)
                 .help(state.previewMode == .menus
                       ? "Try it: drag around the wheel, click the centre button, press MENU to go back."
                       : "How the iPod will look after Apply.")
