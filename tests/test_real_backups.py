@@ -6,7 +6,7 @@ is only read; all builds go to a temporary folder. For each distinct dump:
 - every tweak on, then everything off again, gives stock back byte for byte (apart from the aupd
   "flashed" flag, which a changed boot logo resets on purpose);
 - the same for an own boot logo, the mirrored logo and an own "Do not disconnect" picture.
-Run just these: python3 tests/test_real_backups.py (about 8 minutes). CLICKWHEEL_QUICK_TESTS=1 skips them.
+Run just these: python3 tests/test_real_backups.py (about 4 minutes). CLICKWHEEL_QUICK_TESTS=1 skips them.
 """
 import contextlib, glob, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 

@@ -58,6 +58,28 @@ def synthetic(model, unlisted=0, seed=1, hibe=True):
     return bytes(buf)
 
 
+class Sums(unittest.TestCase):
+    def test_byte_sum_equals_sum(self):
+        """byte_sum (zlib.adler32 in 256-byte pieces) is exactly sum() mod 2**32: all 0xFF (the largest
+        piece sums), random data, odd lengths and offsets, more than 2**32 in total, and empty."""
+        rnd = random.Random(7)
+        data = bytes(rnd.randrange(256) for _ in range(70000))
+        for buf in (b'\xff' * 100003, data, bytearray(data), b'', b'\x01'):
+            for start, length in ((0, None), (3, 1000), (255, 257), (1, len(buf) - 2)):
+                want = sum(buf[start:] if length is None else buf[start:start + length]) & 0xFFFFFFFF
+                self.assertEqual(X.byte_sum(buf, start, length), want, (len(buf), start, length))
+        big = b'\xff' * (17 << 20)                   # 17 MiB of 0xFF: over 2**32, wraps
+        self.assertEqual(X.byte_sum(big), (255 * len(big)) & 0xFFFFFFFF)
+
+    def test_xor_bytes(self):
+        rnd = random.Random(8)
+        a = bytes(rnd.randrange(256) for _ in range(5000))
+        b = bytes(rnd.randrange(256) for _ in range(4000)) + b'\0' * 3
+        self.assertEqual(X.xor_bytes(a, b), bytes(x ^ y for x, y in zip(a, b)))
+        self.assertEqual(X.xor_bytes(b'\x00\xff', b'\xff\xff'), b'\xff\x00')   # leading/trailing zeros kept
+        self.assertEqual(X.xor_bytes(b'', b'ab'), b'')
+
+
 class Extension(unittest.TestCase):
     def test_round_trip(self):
         for model, unlisted in (('5g', 0), ('5g', 0x10C0000), ('55g', 0)):

@@ -51,7 +51,12 @@ class Synthetic(unittest.TestCase):
                 for n in names:
                     for o, old, new in patch.MODELS[model]['patches'][n]['edits']:
                         allowed |= set(range(o, o + len(new)))
-                self.assertLessEqual({c['offset'] for c in rep['changes']}, allowed)
+                changed = {c['offset'] + i for c in rep['changes'] for i in range(len(c['new']) // 2)}
+                self.assertLessEqual(changed, allowed)
+                self.assertEqual(len(changed), rep['changed_bytes'])
+                for c in rep['changes']:            # each run: the input's bytes -> the build's
+                    o, n = c['offset'], len(c['new']) // 2
+                    self.assertEqual((orig[o:o + n].hex(), built[o:o + n].hex()), (c['old'], c['new']))
                 off = self.path(f'{model}-off.bin')
                 code, rep = run('--model', model, '-i', on, '-o', off, '--exact', '--json')
                 self.assertEqual(code, 0, rep)

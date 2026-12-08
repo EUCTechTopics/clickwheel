@@ -190,15 +190,7 @@ struct HexDiff: View {
     }
 
     var runs: [Run] {
-        var out: [Run] = []
-        for c in changes.sorted(by: { $0.offset < $1.offset }) {
-            if var last = out.last, last.id + last.old.count == c.offset {
-                last.old.append(c.old); last.new.append(c.new); out[out.count - 1] = last
-            } else {
-                out.append(Run(id: c.offset, old: [c.old], new: [c.new]))
-            }
-        }
-        return out
+        changes.map { Run(id: $0.offset, old: [UInt8](Data(hex: $0.old) ?? Data()), new: [UInt8](Data(hex: $0.new) ?? Data())) }
     }
 
     private func hexs(_ b: [UInt8]) -> String { b.map { String(format: "%02X", $0) }.joined(separator: " ") }

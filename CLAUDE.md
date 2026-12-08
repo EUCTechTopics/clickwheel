@@ -31,7 +31,7 @@ of every patch and the compatibility table are in `docs/DEVELOPERS.md`; how the 
 ## Commands
 
 ```sh
-python3 -m unittest discover -s tests          # run after any change to scripts/ (about 9 minutes with
+python3 -m unittest discover -s tests          # run after any change to scripts/ (about 5 minutes with
                                                # firmware copies on this Mac, else about a minute)
 CLICKWHEEL_QUICK_TESTS=1 python3 -m unittest discover -s tests   # skips test_real_backups: about a minute
 python3 tests/test_mixes.py                    # one file (not `-m unittest tests.test_mixes`)

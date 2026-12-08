@@ -25,6 +25,7 @@ import importlib.util
 import os
 import struct
 import sys
+import zlib
 
 ENTRY = 0x4200                 # image directory: 40-byte entries (as in patch.py)
 EXT_START = 0x736000           # osos offset of the extension (past Apple's length on both models)
@@ -150,8 +151,26 @@ def layout(buf):
             'osos_end': osos_end, 'extended': length == OSOS_LEN}
 
 
+def byte_sum(buf, start=0, length=None):
+    """The sum of the bytes buf[start:start + length] modulo 2**32: the iPod's image checksums.
+    zlib.adler32 adds the bytes in C; over at most 256 bytes the low half of its result is exactly
+    1 + their sum (at most 256 * 255 = 65280, below its modulus 65521). Ten times faster than sum()."""
+    mv = memoryview(buf).cast('B')
+    mv = mv[start:] if length is None else mv[start:start + length]
+    total = 0
+    for i in range(0, len(mv), 256):
+        total += (zlib.adler32(mv[i:i + 256]) & 0xFFFF) - 1
+    return total & 0xFFFFFFFF
+
+
+def xor_bytes(a, b):
+    """a XOR b, byte by byte (as long as the shorter one, like zip), done as one big-integer XOR."""
+    n = min(len(a), len(b))
+    return (int.from_bytes(a[:n], 'little') ^ int.from_bytes(b[:n], 'little')).to_bytes(n, 'little')
+
+
 def osos_sum(buf, start, length):
-    return sum(memoryview(buf)[start:start + length]) & 0xFFFFFFFF
+    return byte_sum(buf, start, length)
 
 
 def is_extended(buf):

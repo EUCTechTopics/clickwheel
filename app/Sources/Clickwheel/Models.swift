@@ -336,7 +336,8 @@ struct PatchReport: Decodable {
                               /// The Music menu's order on the iPod (musicorder).
                               let order: [String]? }
     struct Image: Decodable { let type: String; let offset: Int; let length: Int }
-    struct Change: Decodable { let offset: Int; let old: UInt8; let new: UInt8 }
+    /// A run of adjacent changed bytes: the input's and the result's bytes, in hex.
+    struct Change: Decodable { let offset: Int; let old: String; let new: String }
 
     let ok: Bool
     let error: String?
@@ -369,6 +370,8 @@ struct PatchReport: Decodable {
     /// The size of those sectors: 512 bytes, 2048 on the 5.5G.
     let sector_size: Int?
     let changes: [Change]?
+    /// How many bytes `changes` holds.
+    let changed_bytes: Int?
     /// Pictures of the result (boot logo, DnD) as BMP files, from `--preview`.
     let previews: [String: String]?
 }

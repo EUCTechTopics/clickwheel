@@ -693,7 +693,7 @@ def cipher_plain(buf, x):
         rest[o - img['offset']:o - img['offset'] + n] = bytes(n)
         if hashlib.sha256(rest).hexdigest() != x['rest_sha256']:
             return None
-        return bytes(c ^ k for c, k in zip(buf[o:o + n], cipher_key(buf, x)))
+        return extension.xor_bytes(bytes(buf[o:o + n]), cipher_key(buf, x))
     # RC4: the key is right and aupd intact when the picture header decrypts as expected and the
     # decrypted image's byte sum equals the checksum in the directory
     ks = image_stream(buf, x)
@@ -702,12 +702,12 @@ def cipher_plain(buf, x):
     rel = o - img['offset']
     data = buf[img['offset']:img['offset'] + img['length']]
     h = x['header']
-    if bytes(c ^ k for c, k in zip(data[rel - len(h):rel], ks[rel - len(h):rel])) != h:
+    if extension.xor_bytes(data[rel - len(h):rel], ks[rel - len(h):rel]) != h:
         return None
-    total = sum(c ^ k for c, k in zip(data, ks)) & 0xFFFFFFFF
-    if total != struct.unpack_from('<I', buf, x['checksum'])[0]:
+    plain = extension.xor_bytes(data, ks)
+    if extension.byte_sum(plain) != struct.unpack_from('<I', buf, x['checksum'])[0]:
         return None
-    return bytes(c ^ k for c, k in zip(data[rel:rel + n], ks[rel:rel + n]))
+    return plain[rel:rel + n]
 
 def wizard_unflip(plain, x):
     """Apple's picture from iPodWizard's flipped one (exact), or None when it isn't that one."""
@@ -818,6 +818,16 @@ def fail(msg):
         sys.exit(1)
     sys.exit(f'ERROR: {msg}\nNothing was written.')
 
+def change_runs(old, new, diff):
+    """The changed bytes as runs of adjacent offsets: [{'offset', 'old': hex, 'new': hex}], in order."""
+    runs = []
+    for i in diff:
+        if runs and runs[-1][1] == i:
+            runs[-1][1] = i + 1
+        else:
+            runs.append([i, i + 1])
+    return [{'offset': lo, 'old': bytes(old[lo:hi]).hex(), 'new': bytes(new[lo:hi]).hex()} for lo, hi in runs]
+
 def detect(buf):
     """The models whose firmware this partition dump is: size, image directory, osos length and checksum
     all have to match (nothing fails; an empty list means none)."""
@@ -837,7 +847,7 @@ def detect(buf):
                 continue
             devoff, length = struct.unpack_from('<II', b, ENTRY + 12)
             start = devoff + image_gap(b)
-            if length == m['osos_len'] and struct.unpack_from('<I', b, CHK_OFF)[0] == sum(b[start:start + length]) & 0xFFFFFFFF:
+            if length == m['osos_len'] and struct.unpack_from('<I', b, CHK_OFF)[0] == extension.byte_sum(b, start, length):
                 out.append(k)
         except struct.error:
             continue
@@ -864,7 +874,7 @@ def osos_info(buf, m):
         hint = f' (it matches --model {other[0]})' if other else ''
         fail(f'osos length is 0x{length:x}, expected 0x{m["osos_len"]:x}; this is not {m["name"]}{hint}')
     stored = struct.unpack_from('<I', buf, CHK_OFF)[0]
-    calc = sum(buf[start:start + length]) & 0xFFFFFFFF
+    calc = extension.byte_sum(buf, start, length)
     if stored != calc:
         fail(f'osos checksum invalid (stored 0x{stored:08x}, calculated 0x{calc:08x}); corrupt dump?')
     return start, length, stored
@@ -1336,7 +1346,7 @@ def main():
                 fail(f'{os.path.basename(a.logo_image)} is Apple\'s logo; use --logo, or switch the change off')
         o = x['offset']
         c_old = bytes(orig[o:o + size])
-        c_new = bytes(t ^ k for t, k in zip(target, key))
+        c_new = extension.xor_bytes(target, key)
         f = x['checksum']
         old_chk = struct.unpack_from('<I', orig, f)[0]
         new_chk_a = (old_chk + sum(target) - sum(cur)) & 0xFFFFFFFF
@@ -1386,7 +1396,7 @@ def main():
             fail(f'unexpected aupd flag 0x{orig[flag:flag + 4].hex()} at 0x{flag:x}')
         buf[flag:flag + 4] = b'\0\0\0\0'
         allowed |= set(range(flag, flag + 4))
-    new_chk = sum(buf[start:start + length]) & 0xFFFFFFFF
+    new_chk = extension.byte_sum(buf, start, length)
     struct.pack_into('<I', buf, CHK_OFF, new_chk)
 
     # Verify: same size, only the intended bytes changed, checksum consistent.
@@ -1460,7 +1470,7 @@ def main():
                    'applied': wanted, 'removed': removed, 'exact': a.exact, 'result_states': result,
                    'result_stock': result_stock, 'new_checksum': new_chk, 'plan': a.plan, 'output': None if a.plan else a.output,
                    'output_sha256': sha, 'sectors': written, 'sector_size': sec,
-                   'changes': [{'offset': i, 'old': orig[i], 'new': buf[i]} for i in diff]})
+                   'changed_bytes': len(diff), 'changes': change_runs(orig, buf, diff)})
     if not a.plan:
         for path, data in save_originals:       # before a custom picture replaces Apple's for the first time
             if not os.path.exists(path):

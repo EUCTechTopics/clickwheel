@@ -968,7 +968,7 @@ final class AppState {
         built = rep
         if let r = rep.removed, !r.isEmpty { info("removed: " + r.joined(separator: ", ")) }
         if rep.result_stock == true { ok("OK: the result is identical to Apple's original software") }
-        ok("OK: built \(out.lastPathComponent) (\(rep.changes?.count ?? 0) bytes in \(rep.sectors?.count ?? 0) sectors, checksum \(hex32(rep.new_checksum ?? 0)))")
+        ok("OK: built \(out.lastPathComponent) (\(rep.changed_bytes ?? 0) bytes in \(rep.sectors?.count ?? 0) sectors, checksum \(hex32(rep.new_checksum ?? 0)))")
         return out
     }
 
