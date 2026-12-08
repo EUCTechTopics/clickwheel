@@ -107,6 +107,20 @@ class MixesTest(unittest.TestCase):
         raw, root = m.load(self.db)
         self.assertEqual(m.serialize(root), raw)
 
+    def test_section_without_chunks(self):
+        # Finder (macOS 27) adds an mhsd type 9 holding just a 32-character hex id: kept byte for byte
+        raw = bytearray(open(self.db, 'rb').read())
+        extra = header(b'mhsd', 96, x08=96 + 32, x0c=9) + b'a84f0cddefdf4480938d77f96800c0e2'
+        raw += extra
+        struct.pack_into('<I', raw, 8, len(raw))
+        struct.pack_into('<I', raw, 0x14, struct.unpack_from('<I', raw, 0x14)[0] + 1)
+        open(self.db, 'wb').write(raw)
+        loaded, root = m.load(self.db)
+        self.assertEqual(m.serialize(root), loaded)
+        self.assertEqual(m.scan(root, 'mix_')['playlists'], [{'series': 'Test', 'tracks': 2, 'todo': 2}])
+        quiet(m.convert, self.ipod, 'mix_', self.backup)
+        self.assertTrue(open(self.db, 'rb').read().endswith(bytes(extra)))
+
     def test_scan(self):
         r = m.scan(self.root(), 'MIX_')            # any capitals
         self.assertEqual(r['playlists'], [{'series': 'Test', 'tracks': 2, 'todo': 2}])

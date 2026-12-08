@@ -576,6 +576,8 @@ final class AppState {
         var todo: Int { playlists.reduce(0) { $0 + $1.todo } + (fix ?? 0) }
     }
     var mixScan: MixScan?
+    /// Why the last scan of the music database failed (its last line), shown under the preview.
+    var mixScanError: String?
     /// Settings: make Mixes by itself when an iPod with unconverted mix playlists is connected.
     var autoMixies: Bool = UserDefaults.standard.bool(forKey: "autoMixies") {
         didSet { UserDefaults.standard.set(autoMixies, forKey: "autoMixies") }
@@ -622,10 +624,18 @@ final class AppState {
     }
 
     private func scanMixes() async {
-        guard let repo, let mp = device?.mountPoint, !mixPrefix.isEmpty, mixesAvailable else { mixScan = nil; return }
+        guard let repo, let mp = device?.mountPoint, !mixPrefix.isEmpty, mixesAvailable else { mixScan = nil; mixScanError = nil; return }
         let r = await Runner.run(Self.python, ["-I", "-B", "scripts/mixes.py", "scan", mp, "--prefix", mixPrefix,
                                                 "--also", mixBackups.path, "--json"], cwd: repo)
         mixScan = try? JSONDecoder().decode(MixScan.self, from: Data(r.stdout.utf8))
+        if mixScan == nil {
+            // say so: without a scan the Mixes buttons (and Prepare for Sync) are hidden
+            let why = r.combined.split(separator: "\n").last.map(String.init) ?? "exit status \(r.status)"
+            if why != mixScanError { err("couldn't read the iPod's music database: \(why)") }
+            mixScanError = why
+        } else {
+            mixScanError = nil
+        }
         if (mixScan?.mixCount ?? 0) > 0 { enableMixes("the iPod holds mixes Clickwheel made") }
         // the catalog order: right after the Apply that turned it on, or after a sync with the automatic option
         if catalogNeeded, catalogAfterApply || autoMixies, !working, !addingMix,

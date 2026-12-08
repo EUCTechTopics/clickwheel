@@ -96,6 +96,10 @@ def parse(db, pos=0):
     header = db[pos:pos + hlen]
     if tag == b'mhod':
         return Chunk(tag, header, raw=db[pos + hlen:pos + second]), pos + second
+    if tag == b'mhsd' and db[pos + hlen:pos + hlen + 2] != b'mh':
+        # a section without chunks, kept as Finder wrote it: e.g. type 9, a 32-character hex id
+        # (Finder on macOS 27, December 2026)
+        return Chunk(tag, header, raw=db[pos + hlen:pos + second]), pos + second
     if tag in LISTS:
         c, p = Chunk(tag, header), pos + hlen
         for _ in range(second):
@@ -114,7 +118,7 @@ def parse(db, pos=0):
 
 def serialize(c):
     """Bytes of a chunk, with its total length and counts recalculated."""
-    if c.tag == b'mhod':
+    if c.raw is not None:                      # mhod, or a section kept as raw bytes
         c.set32(8, len(c.header) + len(c.raw))
         return bytes(c.header) + c.raw
     body = b''.join(serialize(k) for k in c.children)

@@ -612,6 +612,11 @@ struct PreviewColumn: View {
             }
             // Mixes and the catalog order both change the music database: Prepare for Sync puts Finder's back
             let mixes = state.mixesEnabled, catalog = state.catalogOnIPod
+            if mixes || catalog, state.mixScan == nil, let why = state.mixScanError {
+                Label("Clickwheel can't read this iPod's music database, so Mixes and Prepare for Sync aren't available. Please report this (the log has the details).", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .help(why)
+            }
             if let scan = state.mixScan,
                (mixes && (scan.todo > 0 || scan.undo == true || scan.mixCount > 0)) || (catalog && (scan.undo == true || state.catalogNeeded)) {
                 VStack(spacing: 6) {
