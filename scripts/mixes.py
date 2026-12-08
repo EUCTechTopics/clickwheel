@@ -180,7 +180,7 @@ def load_for_write(dbpath):
 def section(root, typ):
     for s in root.kids(b'mhsd'):
         if s.u32(12) == typ:
-            return s.children[0]
+            return s.children[0] if s.children else None      # (a section kept as raw bytes: none)
     return None
 
 
@@ -592,6 +592,13 @@ def restore_finder(ipod, backup=None, also=()):
     print(f'OK: put back the database Finder wrote ({os.path.basename(copy)}, {len(chain)} change(s) undone)')
 
 
+def check_prefix(prefix):
+    """The playlist name prefix must have text: an empty one would match (and convert, and hide) every
+    playlist."""
+    if not prefix or not prefix.strip():
+        raise SystemExit('ERROR: the playlist prefix is empty; it would match every playlist')
+
+
 def mix_playlists(root, prefix):
     """[(series, [track ids])] for the regular playlists whose name starts with prefix (case-insensitive)."""
     out = []
@@ -616,6 +623,7 @@ def own_episodes(root):
 
 
 def scan(root, prefix, ipod=None):
+    check_prefix(prefix)
     tracks = {t.u32(16): t for t in section(root, 1).kids(b'mhit')}
     (_, pod3), (_, pod2) = podcast_lists(root)
     in_pod = {ip.u32(24) for ip in pod3.kids(b'mhip')} if pod3 else set()
@@ -645,6 +653,7 @@ def scan(root, prefix, ipod=None):
 
 
 def convert(ipod, prefix='mix_', backup=None):
+    check_prefix(prefix)
     own, backup = backup is None, backup_dir(ipod, backup)
     dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
     raw, root = load_for_write(dbpath)
@@ -806,6 +815,7 @@ def rebuild(ipod, prefix='mix_', backup=None):
     """Put the mixes back in their playlists without a copy of Finder's database: every episode Clickwheel
     made becomes a song again, in a playlist <prefix><series> in the order of its number (#n), and leaves
     the Podcasts playlists. For an iPod whose copy of Finder's database is gone (restore needs it)."""
+    check_prefix(prefix)
     own, backup = backup is None, backup_dir(ipod, backup)
     dbpath = os.path.join(ipod, 'iPod_Control', 'iTunes', 'iTunesDB')
     raw, root = load_for_write(dbpath)

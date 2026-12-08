@@ -119,6 +119,24 @@ class WriteSectors(unittest.TestCase):
             self.assertIn('ABORT: Input/output error at 0x0; nothing written', str(code))
             self.assertEqual((after, state['writes']), (self.a, 0))
 
+    def test_flushes_the_drive_cache_before_reading_back(self):
+        from unittest import mock
+        code, out, after = self.apply(self.a, self.a, self.b)
+        self.assertIn('flushed to the iPod (F_FULLFSYNC)', out)          # (a plain file supports it)
+        self.assertLess(out.index('flushed'), out.index('readback'))
+        # a device without it: the disk ioctl, else fsync alone
+        unsupported = OSError(25, 'Inappropriate ioctl for device')
+        with mock.patch.object(write_sectors.fcntl, 'fcntl', side_effect=unsupported), \
+                mock.patch.object(write_sectors.fcntl, 'ioctl', side_effect=unsupported):
+            code, out, after = self.apply(self.a, self.a, self.b)
+        self.assertEqual((code, after), (0, self.b))
+        self.assertIn('flushed to the iPod (fsync)', out)
+        # an I/O error while flushing: the data may not be on the iPod
+        with mock.patch.object(write_sectors.fcntl, 'fcntl', side_effect=OSError(5, 'Input/output error')):
+            code, out, after = self.apply(self.a, self.a, self.b)
+        self.assertIn('WRITE FAILED', str(code))
+        self.assertIn('Input/output error', str(code))
+
     def test_2048_byte_sectors(self):
         code, out, after = self.apply(self.a, self.a, self.b, sec=2048)
         self.assertEqual(code, 0, code)

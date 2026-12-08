@@ -107,6 +107,16 @@ class MixesTest(unittest.TestCase):
         raw, root = m.load(self.db)
         self.assertEqual(m.serialize(root), raw)
 
+    def test_empty_prefix_is_refused(self):
+        raw = open(self.db, 'rb').read()
+        for prefix in ('', '  '):
+            for f in (lambda: m.scan(self.root(), prefix), lambda: m.convert(self.ipod, prefix, self.backup),
+                      lambda: m.rebuild(self.ipod, prefix, self.backup)):
+                with self.assertRaises(SystemExit) as e:
+                    quiet(f)
+                self.assertIn('prefix is empty', str(e.exception))
+        self.assertEqual(open(self.db, 'rb').read(), raw)
+
     def test_section_without_chunks(self):
         # Finder (macOS 27) adds an mhsd type 9 holding just a 32-character hex id: kept byte for byte
         raw = bytearray(open(self.db, 'rb').read())
@@ -117,6 +127,7 @@ class MixesTest(unittest.TestCase):
         open(self.db, 'wb').write(raw)
         loaded, root = m.load(self.db)
         self.assertEqual(m.serialize(root), loaded)
+        self.assertIsNone(m.section(root, 9))                 # (no chunks in it)
         self.assertEqual(m.scan(root, 'mix_')['playlists'], [{'series': 'Test', 'tracks': 2, 'todo': 2}])
         quiet(m.convert, self.ipod, 'mix_', self.backup)
         self.assertTrue(open(self.db, 'rb').read().endswith(bytes(extra)))

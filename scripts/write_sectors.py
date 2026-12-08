@@ -13,10 +13,32 @@ A layout change (the iPod Video's extension switched on or off, see extension.py
 after osos: write_fd.py then checks the two images itself and passes a limit past the moved data,
 no sector cap, and the image directory's sector to write last.
 """
-import os, sys
+import errno, fcntl, os, sys
 
 SEC = 512
 CHUNK = 1 << 20
+
+# ioctl DKIOCSYNCHRONIZECACHE = _IO('d', 22): a disk's own write cache to the medium (sys/disk.h)
+DKIOCSYNCHRONIZECACHE = 0x20006416
+UNSUPPORTED = {errno.ENOTTY, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENODEV}
+
+
+def flush(fd):
+    """Everything written so far onto the medium itself, not only out of macOS's buffers: fsync, then
+    F_FULLFSYNC (the drive empties its own write cache), else the disk ioctl that asks the same, so the
+    read-back after it reads the disk rather than the drive's cache. Returns the way that worked; an I/O
+    error (OSError) means the data may not be on the iPod and is raised."""
+    os.fsync(fd)
+    for name, call in (('F_FULLFSYNC', lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC)),
+                       ('DKIOCSYNCHRONIZECACHE', lambda: fcntl.ioctl(fd, DKIOCSYNCHRONIZECACHE))):
+        try:
+            call()
+            return name
+        except OSError as e:
+            if e.errno not in UNSUPPORTED:
+                raise
+    return 'fsync'
+
 
 def read_region(fd, limit, after_write=False):
     """The device's bytes [0, limit). A failed or short read before writing aborts (nothing written);
@@ -87,15 +109,16 @@ def apply(fd, a, b, limit, src_name, dst_name, sec=512, cap=160, last=()):
     try:
         for lo, hi in runs:
             if lo == first_late:
-                os.fsync(fd)            # everything else is on the disk before the directory changes
+                flush(fd)               # everything else is on the disk before the directory changes
             if os.pwrite(fd, b[lo:hi], lo) != hi - lo:
                 sys.exit(f'WRITE FAILED at 0x{lo:x} (short write) - do not unplug; press Apply again')
             if len(todo) > 200 and (done + hi - lo) // step != done // step:
                 print(f'writing: {(done + hi - lo) // SEC}/{len(todo)}', flush=True)
             done += hi - lo
-        os.fsync(fd)
+        how = flush(fd)
     except OSError as e:                # (an I/O error: part of the new image may be on the iPod)
         sys.exit(f'WRITE FAILED at 0x{lo:x} ({e.strerror or e}) - do not unplug; press Apply again')
+    print(f'flushed to the iPod ({how})', flush=True)
     back = read_region(fd, limit, after_write=True)
     if back != b[:limit]:
         bad = [s for s in range(0, limit, SEC) if back[s:s + SEC] != b[s:s + SEC]]
