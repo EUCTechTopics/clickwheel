@@ -200,6 +200,19 @@ def resource_dirs(osos):
     return out
 
 
+def picture_rows(osos, keys):
+    """{key: (osos offset, size)} of these pictures in the picture list in use, each listed once."""
+    rows = {}
+    for k, o, s in resource_dirs(osos)[BMAP_TAG][2]:
+        if k in keys:
+            if k in rows:
+                raise ExtensionError(f'picture {k} is listed twice')
+            rows[k] = (o, s)
+    if set(rows) != set(keys):
+        raise ExtensionError(f'pictures not listed: {sorted(set(keys) - set(rows))}')
+    return rows
+
+
 def resource(osos, tag, key):
     rows = [(o, s) for k, o, s in resource_dirs(osos)[tag][2] if k == key]
     if len(rows) != 1:
@@ -270,8 +283,9 @@ def build_osos(base_osos, features, block_len=0):
     updates['TCmd'][0x2380] = tcmd
     if 'exp-darkbg' in features:
         dm = _darkmode()           # the accent of the dark layouts in base_osos (exp-dark), else blue
+        # (the other recoloured pictures are in Apple's place: patch.py writes them, dm.INPLACE)
         updates[BMAP_TAG].update(dm.pictures(lambda k: resource(base_osos, BMAP_TAG, k),
-                                             dm.accent_on(base_osos) or 'blue'))
+                                             dm.accent_on(base_osos) or 'blue', only=dm.EXTENSION_PICTURES))
         # the scrub screen on its own (light) track picture, which only the extension has
         try:
             updates['View'][dm.SCRUB_VIEW] = dm.scrub_view(resource(base_osos, 'View', dm.SCRUB_VIEW))

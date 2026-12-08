@@ -493,6 +493,74 @@ SCRUB_TRACK = 24352
 for _k in (24265, 24266, 24267, 24282, 24283):
     RECOLOUR[_k] = 'negative'
 ALIASES = {SCRUB_TRACK: 24342}   # new picture number: Apple's picture of that number, unchanged
+
+# Where the recoloured pictures go (2026-12-08: the extension was 99% full). INPLACE: over Apple's own
+# pictures, at Apple's place (each is exactly as long as Apple's, with the same header: only pixels
+# change), so they take no room in the extension. Apple's pictures are saved first, on the iPod
+# (.clickwheel/originals, scripts/originals.py) and the Mac, so switching dark mode off puts them back.
+# EXTENSION_PICTURES stay in the extension: the progress bar's track (24342), because the scrub screen
+# still shows Apple's light one (SCRUB_TRACK, ALIASES), and "Do not disconnect" (25561), because the
+# dnd patch puts the user's own picture in that place (the extension recolours whichever is there).
+EXTENSION_PICTURES = (24342, 25561)
+INPLACE = sorted(k for k in RECOLOUR if k not in EXTENSION_PICTURES)
+# sha256 of Apple's INPLACE pictures (header included; iPod Video 1.3, the same on the 5G and 5.5G):
+# tells Apple's from recoloured ones, and checks saved originals.
+APPLE_SHA256 = {
+    24263: '4a89f8b8d71d0146cd28f05217ebe1c4cd977fa069608a2da26eefe68d26e2ee',
+    24264: 'cc6708c034ec96f3d780541c57bdfd51b39179af281c2d30b82e56039082801d',
+    24265: 'e1df53cd1dd209a253aa5ac909bcf5a0780754e65c3a7ffedb968efc3873ee04',
+    24266: 'f4aefce37a48599199ee2f74f862b89faa925736096f2fd81713a0bcadbaac6f',
+    24267: '7af670a161e649c8cc12551a3b4b15960ce9224f4bb572c093ac3da7ff384efe',
+    24279: 'bd4909832dcdebee2d8074ec8b9be4152aea88772eb81fa8a90276dcb0683029',
+    24280: 'fd3ccace4c74836acaff54059334a9a77545ae9374f9369aeb51f67ebc18a254',
+    24282: '0d53b7574803996f43426937431651642feddf874b7772c0d745834afc81a5e2',
+    24283: '3842483313c1a9838afc34464f299e2ed27b36fd233eeb1f58b729056caf884c',
+    24310: '39c8b46d192a68213f9adac6b4f21b7a45eb6262f67cbfb76e85bb8bce8c6234',
+    24311: 'ec3d1ec99477df1ad39d2169c4a6868a2b8d32605b53c86c978ade33ab9798f6',
+    24312: '04d5c16ce9c888397a0ca7b08231f954b3862ff460528e0e26c6df75c7aa936b',
+    24313: 'cae15b55434476077c1a638ce48677c598febc133356aa0758484209e53a71bf',
+    24314: '1a14069834ec7b9959372675f27e484f08d8abcbf5a38bc19c68464288dbb74e',
+    24315: 'cd8ae80500a56f72febb64d9821d5144f2fb259c8f5529453f0713951a1fd420',
+    24316: '45425f23c5c806a3b4e310494828beaca0112961d493df64bbcc9d40dc71852a',
+    24317: 'fae1cf35bf727714beab3e278b5e7bd81670e9e6df4bd63354fd59fd2a499e41',
+    24318: 'cd944a584114fcdf0217172469ca6c0805fb9a8949a8c22bc62c9befdc47eb0a',
+    24319: '8a68698c4233f2d67324bc998220e58730d1300139447089cdeef082a6ccfd53',
+    24320: '59ba3c83028b2b22ebe051d361a1cd8824a45dae3cd3afe9c3be91bf44bb04b8',
+    24321: 'a5711c207a9dfa49fc15c3889a069001cf4311852a3e626b82bb8274c8b70629',
+    24322: '054d020285a6a8175224a1f393687ec6725536ee7e6436f76ae61d230c865e1f',
+    24323: 'a08b1cfac05d3c31e45948bb792880b7859ae46e3317e00059a6d31afc37b958',
+    24324: 'cfd18983720469ea7ab61f6db41175ac8eb088672bbaa213119b9254f8cd237b',
+    24325: '2185e0614979148b259ed7651f10143e3f8ddd66a2b93c4ea517dbcdb4f55983',
+    24326: '9e0c35ec6ca8d7ab3f23dc4ec75b1c964b3c381407718eb7184c3088bca92ee0',
+    24327: 'f9c145cce5a2d086ac0ca7f736523f60207f9c547895606ef215e71c3d3973ba',
+    24328: '4f8858cf75460aeb36a6c7f3c085ae46d18fadfcb9ca5d55e8bc5d7965204bd3',
+    24329: '9e44d4c8e4364ce2f40319688e74a0db632f666680c8606937f0bb40eba6a5e4',
+    24330: '335346e3e96b6604c8cdf3a92bd2560af58ff85b56a7e1d619016d81004d784e',
+    24331: 'e5e1df3b2bd718d845db866049f5bd3d0a5048e0491de53d0c11c0d88de46e36',
+    24332: '6087f1554aea9d4ddaa3fb657bc3b700f90be1af87d9d4d257b1cab13836dbae',
+    24333: '805580320b30bb2352cb13818f6c627c909ca2fed7b6d9929a02544a72690bc0',
+    24334: '6bad4143a2b223b68aec06d739ee8596a5b7d3ea96bb4d0b5ecf24e2bd774642',
+    24335: '17af5439fa723b074dc1939442893e3aa101413bc9662150121e508cf10ec451',
+    24336: 'ec3d1ec99477df1ad39d2169c4a6868a2b8d32605b53c86c978ade33ab9798f6',
+    24343: '78859e79c640b14c9728f96acbacac93b99a109c97dc6681c465ac0b82e30a25',
+    24350: 'bd03120e2de5587484bb60ef32e13412aca76dc8a969ca3a0015aa7a8cf21957',
+    24351: '03d6d5a0a75b6cef8fe1613991e607d808d0edecc864741ec9d7c058cd496b02',
+    24355: '690cb0e525846b8afb18d6cad4c7c6099e490f64b9924182c64467cf228a9d84',
+    24375: 'e0302292b8080e4b02e455550b6513a5378644a181a77011b8166a1f24e88734',
+    24379: 'd1f42f4ed6b454c9bbcd44f81618fb2a61c79d7e4cefeaf1ec46293314139423',
+    24517: '41a239d53cd4dceb88fa4f6761980dc6d0810f3ffa1ee86b28b11602964eaf4e',
+    24518: '03ab995eb81256c468232ece939848389a99a25f4fb013174f32aa654f300b01',
+    25552: '656ec40f8050de4f189681d114fea2b97b2cf001d3fd39262cccf31fb24f1dd0',
+    25553: '74b1e61569cc8e8733d7c652e3fbf4690e704530502f963c5827449669d7ec88',
+    25554: '8c01a7d0d44370d408d896e24ed5df296a363c229bcc0e543b8db9afaf665953',
+    25555: 'a0ff85ff36c1e7848b90e8d038aa4aab3d7d140ec18135a4c471c915e80f4032',
+    25556: '2e6dd10ad1f8c10f956f9ac1bf752cb52c0444d83d6978a99a998e200bc9bc0a',
+    25557: 'f334cfc139c0904c33edc9810a18dd285a578fd959884fabda42926bb7f059dc',
+    25558: 'ffd38dd48f5388976347917131d0c8c56ef62a776fad2e6226ab4444de46359b',
+    25559: '464d1ce1f6360a445a8c5b2da0e5afdc800c2a2363d6838dccef332171aa3a17',
+    25562: '4b71712c38f969a024d6a212d6d17465fc7c9b0c393c2978163a397f68f6af55',
+    25565: '65fd370bfdcd8d9107785bc901359a6e2110088591c1e4e82610c70ee360046f',
+}
 SCRUB_VIEW = 24547
 # its scroll control's pictures: the diamond and a word Apple's own (25542), then the track and the fill
 SCRUB_WORDS = bytes.fromhex('235fc663165f175f')
@@ -624,13 +692,15 @@ def recolour(picture, mode, accent='blue', under=None):
     return bytes(out)
 
 
-def pictures(apple, accent='blue'):
-    """{picture ID: picture bytes} for the extension: the recoloured pictures. (Until 2026-12-07 also
-    the 320x240 black background(); since dark mode version 7 the background is a black fill.)
-    apple(ID) gives Apple's picture from the firmware being built."""
+def pictures(apple, accent='blue', only=None):
+    """{picture ID: picture bytes}: the recoloured pictures (only: just these IDs, e.g. INPLACE or
+    EXTENSION_PICTURES). (Until 2026-12-07 also the 320x240 black background(); since dark mode
+    version 7 the background is a black fill.) apple(ID) gives Apple's picture."""
     import struct
     out = {}
     for k, mode in RECOLOUR.items():
+        if only is not None and k not in only:
+            continue
         if isinstance(mode, tuple) and mode[0] == 'grey':
             # one grey: a 4-bit picture (as the background), a quarter of the room of Apple's 16-bit
             _, _, _, _, _, h, w, _ = struct.unpack_from('<IHHIIIII', apple(mode[2]))

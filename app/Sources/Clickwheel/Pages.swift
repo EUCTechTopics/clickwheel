@@ -314,6 +314,11 @@ struct ExperimentList: View {
                             if n == "exp-dark" && state.selectedExperiments.contains(n) {
                                 DarkAccentPicker()
                             }
+                            if state.check?.patches?[n]?.original_available == false {
+                                Text("Apple's pictures aren't saved on this iPod or on this Mac, so switching this off can't put them back here.")
+                                    .font(.caption).foregroundStyle(.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer(minLength: 8)
                         Toggle("", isOn: Binding(
@@ -397,6 +402,11 @@ struct ChangeRow: View {
                      : patch.plainBlurb)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if state.originalMissing(patch) {
+                    Text("Apple's picture isn't saved on this iPod or on this Mac, so switching this off can't put it back here.")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if on && (patch.bundledPicture != nil || state.ownPicture.contains(patch)) {
                     HStack(spacing: 8) {
                         Text(state.customPictures[patch].map { "New picture: \($0.lastPathComponent)" }

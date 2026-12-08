@@ -731,11 +731,124 @@ def cipher_state(buf, x):
         return 'applied'
     return 'custom'
 
+# Apple's original pictures: a custom "Do not disconnect" picture or boot logo replaces Apple's in place,
+# so Apple's is saved first, as <model>-<patch>.bin: on the iPod (.clickwheel/originals, kept up to date
+# by scripts/originals.py at every Apply) and on the Mac (next to the firmware copy, --originals). A
+# saved file counts only when its sha256 is Apple's: the same pictures on every iPod of a model.
+# The dark mode's pictures (exp-darkbg, darkmode.INPLACE) are a set: 'pictures' {ID: Apple's sha256},
+# saved as one file of records (u16 ID, u32 length, the picture), valid only when every one is Apple's.
+
+def picture_patches(patches):
+    """The patches that replace Apple's pictures."""
+    return [n for n, p in patches.items() if 'picture' in p or 'cipher' in p or 'pictures' in p]
+
+def original_sha256(p):
+    return p['picture']['original_sha256'] if 'picture' in p else p['cipher']['stock_sha256']
+
+def pack_pictures(pics):
+    return b''.join(struct.pack('<HI', k, len(v)) + v for k, v in sorted(pics.items()))
+
+def unpack_pictures(data, p):
+    """{ID: Apple's picture} from a record file when it holds every picture of the set p, each Apple's
+    (by sha256; a damaged or unknown record is skipped), else None."""
+    out, at = {}, 0
+    while at + 6 <= len(data):
+        k, n = struct.unpack_from('<HI', data, at)
+        pic = data[at + 6:at + 6 + n]
+        at += 6 + n
+        if len(pic) == n and hashlib.sha256(pic).hexdigest() == p['pictures'].get(k):
+            out[k] = pic
+    return out if set(out) == set(p['pictures']) else None
+
+def is_original(p, data):
+    """data is Apple's picture (or for a set: a record file with all of Apple's)."""
+    if 'pictures' in p:
+        return unpack_pictures(data, p) is not None
+    return hashlib.sha256(data).hexdigest() == original_sha256(p)
+
+def picture_set(buf, p):
+    """{ID: picture} of a set patch as this firmware (without the extension) has them, or None."""
+    try:
+        devoff, length = struct.unpack_from('<II', buf, ENTRY + 12)
+        start = devoff + image_gap(buf)
+        osos = memoryview(buf)[start:start + length]
+        return {k: bytes(osos[o:o + s]) for k, (o, s) in extension.picture_rows(osos, list(p['pictures'])).items()}
+    except (struct.error, extension.ExtensionError):
+        return None
+
+def original_file(folder, model, n):
+    return os.path.join(folder, f'{model}-{n}.bin')
+
+def apple_picture(buf, p):
+    """Apple's pixels of a picture patch from this firmware (the partition without the extension) when
+    it still has them: as Apple's, or for the boot logo flipped (by Clickwheel or iPodWizard). Else None.
+    For a set: the record file, when every picture is still Apple's."""
+    if 'pictures' in p:
+        pics = picture_set(buf, p)
+        data = None if pics is None else pack_pictures(pics)
+        return data if data is not None and is_original(p, data) else None
+    if 'picture' in p:
+        r = picture_region(buf, p)
+        px = None if r is None else bytes(buf[r[0]:r[0] + r[1]])
+    else:
+        x = p['cipher']
+        px = cipher_plain(buf, x)
+        if px is not None and hashlib.sha256(px).hexdigest() != x['stock_sha256']:
+            px = wizard_unflip(px, x) or flip_rows(px, x['row_bytes'], x['height'])
+    return px if px is not None and hashlib.sha256(px).hexdigest() == original_sha256(p) else None
+
+def saved_original(folders, model, n, p):
+    """Apple's pixels of picture patch n from the first folder that holds a valid copy, else None."""
+    for d in folders:
+        try:
+            with open(original_file(d, model, n), 'rb') as f:
+                data = f.read()
+        except OSError:
+            continue
+        if 'cipher' in p and hashlib.sha256(data).hexdigest() == p['cipher'].get('legacy_stock_sha256'):
+            data = data[4:] + bytes(4)      # old layout: 4 bytes early (the last 2 pixels are black)
+        if is_original(p, data):
+            return pack_pictures(unpack_pictures(data, p)) if 'pictures' in p else data
+    return None
+
+def save_original(folder, model, n, p, data):
+    """Keep Apple's pixels of picture patch n in folder, unless a valid copy is there already (a wrong
+    or damaged file is replaced). Written to a temporary file, flushed, then renamed, so the folder
+    never holds half a picture. Returns True when it wrote. Raises OSError."""
+    if not is_original(p, data):
+        raise ValueError(f'not Apple\'s original picture for {n}')
+    if saved_original([folder], model, n, p) is not None:
+        return False
+    os.makedirs(folder, exist_ok=True)
+    path = original_file(folder, model, n)
+    tmp = path + '.tmp'
+    try:
+        with open(tmp, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    try:                                    # the rename itself on the disk (not every file system can)
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+    if saved_original([folder], model, n, p) is None:
+        raise OSError(f'{path}: reads back differently')
+    return True
+
 def read_bmp(path, width, height):
     """A BMP file as RGB565 little-endian pixels, top row first (the iPod's format). Accepts 16-bit
     (RGB565 bitfields or RGB555), 24-bit and 32-bit uncompressed BMPs of exactly width x height."""
     try:
-        b = open(path, 'rb').read()
+        with open(path, 'rb') as f:
+            b = f.read()
     except OSError as e:
         fail(f'cannot read {path}: {e.strerror}')
     if b[:2] != b'BM' or len(b) < 54:
@@ -1062,6 +1175,8 @@ def main():
     ap.add_argument('--originals', metavar='DIR',
                     help='where Apple\'s original pictures are saved before a custom one replaces them '
                          '(default: an "originals" folder next to the input)')
+    ap.add_argument('--originals-also', metavar='DIR', action='append', default=[],
+                    help='another folder with saved originals, only read (e.g. the iPod\'s .clickwheel/originals); repeatable')
     ap.add_argument('--logo-image', metavar='FILE.bmp',
                     help='iPod photo (78x100) and iPod Video (62x78): your own boot logo BMP instead of the flipped one; "keep" keeps the one on the iPod, "mirror" mirrors Apple\'s logo left-right')
     ap.add_argument('--logo', action='store_true', help='iPod photo and iPod Video: boot Apple logo upside down')
@@ -1156,9 +1271,11 @@ def main():
             patches = dict(patches, npmenu={
                 'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
                         'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
-            experimental['exp-darkbg'] = {'desc': 'Test: dark mode pictures in the extension: dark title bar, progress '
-                                                  'and scroll bars, icons in the accent or light (use with exp-dark)',
-                                          'experimental': True, 'extension': True, 'edits': [], 'context': []}
+            experimental['exp-darkbg'] = {'desc': 'Test: dark mode pictures: dark title bar, progress and scroll bars, '
+                                                  'icons in the accent or light (use with exp-dark); most in Apple\'s '
+                                                  'place, Apple\'s kept on the iPod',
+                                          'experimental': True, 'extension': True, 'edits': [], 'context': [],
+                                          'pictures': darkmode.APPLE_SHA256}
             ext_names = {'exp-layout', 'npmenu', 'exp-darkbg'}
     for n in a.experiment:
         if n not in experimental:
@@ -1190,8 +1307,14 @@ def main():
         say(f'extension: {", ".join(sorted(ext_have))} (osos 0x{extension.OSOS_LEN:x} bytes on the iPod; '
             f'everything here is judged without it)')
     states = all_states(orig, patches)
+    # where Apple's original pictures are saved (the first: where new ones go)
+    originals = [a.originals or os.path.join(os.path.dirname(os.path.abspath(a.input)), 'originals')] + a.originals_also
     for n in ext_names:          # an extension from another Clickwheel version: Apply brings it up to date
         states[n] = ('applied' if ext_current else 'outdated') if n in ext_have else 'original'
+    if states.get('exp-darkbg') == 'applied':   # its pictures in Apple's place (an earlier Clickwheel kept
+        pics = picture_set(orig, patches['exp-darkbg'])     # them all in the extension): else outdated
+        if pics is None or any(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in pics.items()):
+            states['exp-darkbg'] = 'outdated'
     for n, s in states.items():
         say(f'patch {n:10s}: {s}')
     report = {'ok': True, 'model': model, 'name': m['name'], 'input': a.input, 'sha256': sha_in,
@@ -1205,6 +1328,9 @@ def main():
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
                               **({'order': permutation(orig, p)} if 'permute' in p else {}),
                               **({'experimental': True} if p.get('experimental') else {}),
+                              **({'original_available': apple_picture(orig, p) is not None
+                                  or saved_original(originals, model, n, p) is not None}
+                                 if 'picture' in p or 'cipher' in p or 'pictures' in p else {}),
                               'edits': [{'offset': o, 'old': old.hex(), 'new': new.hex()} for o, old, new in (p['edits'] or [])]}
                           for n, p in patches.items()}}
     bad = [n for n, s in states.items() if s == 'mismatch']
@@ -1271,15 +1397,15 @@ def main():
             p['edits'] = [(o, c, new) for (o, _, _), c in zip(p['edits'], cur)]
         else:                                          # removals write `old` (here: the original name)
             p['edits'] = [(o, old, c) for (o, _, _), c in zip(p['edits'], cur)]
-    originals = a.originals or os.path.join(os.path.dirname(os.path.abspath(a.input)), 'originals')
     save_originals = []
+    def missing(n, what='put it back'):
+        fail(f'patch "{n}": Apple\'s original picture is not saved (looked in {", ".join(originals)}); cannot {what}')
     for n in wanted + removed:
         p = patches[n]
         if 'picture' not in p:
             continue
         o, size = picture_region(orig, p)
         cur = bytes(orig[o:o + size])
-        keep = os.path.join(originals, f'{model}-{n}.bin')
         if n in wanted:
             arg = getattr(a, n)
             if arg == 'keep':
@@ -1292,15 +1418,12 @@ def main():
                 if hashlib.sha256(new_px).hexdigest() == f['original_sha256']:
                     fail(f'{os.path.basename(arg)} is Apple\'s original picture; switch the change off instead')
             if states[n] == 'original':
-                save_originals.append((keep, cur))
+                save_originals.append((n, cur))
             p['edits'] = [(o, cur, new_px)]
         else:
-            try:
-                saved = open(keep, 'rb').read()
-            except OSError:
-                fail(f'patch "{n}": Apple\'s original picture was not saved ({keep}); cannot put it back')
-            if hashlib.sha256(saved).hexdigest() != p['picture']['original_sha256']:
-                fail(f'patch "{n}": {keep} is not Apple\'s original picture')
+            saved = saved_original(originals, model, n, p)
+            if saved is None:
+                missing(n)
             p['edits'] = [(o, saved, cur)]
     for n in wanted + removed:
         p = patches[n]
@@ -1310,25 +1433,14 @@ def main():
         size = x['height'] * x['row_bytes']
         key = cipher_key(orig, x)
         cur = cipher_plain(orig, x)
-        keep = os.path.join(originals, f'{model}-{n}.bin')
-        if states[n] == 'original':
-            stock_px = cur
-        elif states[n] == 'applied':
-            stock_px = wizard_unflip(cur, x) or flip_rows(cur, x['row_bytes'], x['height'])
+        stock_px = apple_picture(orig, p)              # (Apple's, or Apple's flipped, on the iPod)
+        if stock_px is not None:
+            save_originals.append((n, stock_px))
         else:
-            try:
-                stock_px = open(keep, 'rb').read()
-            except OSError:
-                stock_px = None
-            if stock_px is not None and hashlib.sha256(stock_px).hexdigest() == x.get('legacy_stock_sha256'):
-                stock_px = stock_px[4:] + bytes(4)      # old layout: 4 bytes early (the last 2 pixels are black)
-            if stock_px is not None and hashlib.sha256(stock_px).hexdigest() != x['stock_sha256']:
-                fail(f'patch "{n}": {keep} is not Apple\'s original picture')
-        if states[n] in ('original', 'applied'):
-            save_originals.append((keep, stock_px))
+            stock_px = saved_original(originals, model, n, p)
         if n in removed or not a.logo_image:          # back to Apple's, or Apple's flipped
             if stock_px is None:
-                fail(f'patch "{n}": Apple\'s original picture was not saved ({keep}); cannot put it back')
+                missing(n)
             target = stock_px if n in removed else cur if states[n] == 'applied' else \
                 flip_rows(stock_px, x['row_bytes'], x['height'])     # already flipped (e.g. by iPodWizard): leave it
         elif a.logo_image == 'keep':
@@ -1337,7 +1449,7 @@ def main():
             target = cur
         elif a.logo_image == 'mirror':                 # easter egg: Apple's logo mirrored left-right
             if stock_px is None:
-                fail(f'patch "{n}": Apple\'s original picture was not saved ({keep}); cannot mirror it')
+                missing(n, 'mirror it')
             target = mirror_rows(stock_px, x['row_bytes'], x['height'], x['width'])
         else:
             target = read_bmp(a.logo_image, x['width'], x['height'])
@@ -1384,6 +1496,43 @@ def main():
             inside(n, o, len(new))
             buf[o:o + len(new)] = new
             allowed |= set(range(o, o + len(new)))
+    # exp-darkbg: its recoloured pictures in Apple's place (darkmode.INPLACE), in the accent of the result
+    # (exp-dark, now in buf); without it Apple's own again. Apple's come from the firmware while it has
+    # them (and are saved first), else from the saved originals.
+    warnings = []
+    if 'exp-darkbg' in ext_names:
+        p = patches['exp-darkbg']
+        dark_on = 'exp-darkbg' in (ext_have - set(removed)) | (set(wanted) & ext_names)
+        cur = picture_set(buf, p)
+        if cur is None:
+            fail('exp-darkbg: the pictures are not where this firmware keeps them')
+        if all(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in cur.items()):
+            apple_pics = cur
+            if dark_on:
+                save_originals.append(('exp-darkbg', pack_pictures(cur)))
+        else:
+            saved = saved_original(originals, model, 'exp-darkbg', p)
+            apple_pics = saved and unpack_pictures(saved, p)
+        if dark_on and apple_pics:
+            target = darkmode.pictures(lambda k: apple_pics[k], darkmode.accent_on(buf, start) or 'blue',
+                                       only=darkmode.INPLACE)
+        elif dark_on:                   # recoloured already, Apple's not saved anywhere: kept as they are
+            target = None
+            warnings.append('exp-darkbg: Apple\'s pictures are not saved, so the dark pictures stay as they are '
+                            '(an accent change shows only in the parts in the extension)')
+        elif apple_pics is cur:         # off, and Apple's in place: nothing to do
+            target = None
+        elif apple_pics:
+            target = apple_pics
+        else:
+            missing('exp-darkbg')
+        if target:
+            rows = extension.picture_rows(memoryview(buf)[start:start + length], darkmode.INPLACE)
+            for k, (o, size) in rows.items():
+                if len(target[k]) != size or target[k][:28] != cur[k][:28]:
+                    fail(f'exp-darkbg: picture {k} would change its size or header')
+                buf[start + o:start + o + size] = target[k]
+                allowed |= set(range(start + o, start + o + size))
     # A changed aupd only takes effect after the iPod flashes it into its boot ROM: reset its flag.
     flag = m.get('aupd_flashed')
     aupd_img = imgs.get('aupd')
@@ -1464,7 +1613,7 @@ def main():
         nblocks = sum(1 for o in range(0, len(out), 1 << 16) if orig_full[o:o + (1 << 16)] != out[o:o + (1 << 16)])
         say(f'layout: the extension is switched {"on" if ext_final else "off"}: the images after osos move '
             f'(about {nblocks * 64 // 1024} MiB to write)')
-    report.update({'extension_result': sorted(ext_final), 'layout_change': layout_change,
+    report.update({'extension_result': sorted(ext_final), 'layout_change': layout_change, 'warnings': warnings,
                    'stored_checksum': struct.unpack_from('<I', out, CHK_OFF)[0]})
     report.update({'previews': previews,'aupd_reflash': bool(flag) and buf[flag:flag + 4] == b'\0\0\0\0' and orig[flag:flag + 4] != b'\0\0\0\0',
                    'applied': wanted, 'removed': removed, 'exact': a.exact, 'result_states': result,
@@ -1472,12 +1621,11 @@ def main():
                    'output_sha256': sha, 'sectors': written, 'sector_size': sec,
                    'changed_bytes': len(diff), 'changes': change_runs(orig, buf, diff)})
     if not a.plan:
-        for path, data in save_originals:       # before a custom picture replaces Apple's for the first time
-            if not os.path.exists(path):
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path + '.tmp', 'wb') as f:
-                    f.write(data)
-                os.replace(path + '.tmp', path)
+        for n, data in save_originals:          # before a custom picture replaces Apple's for the first time
+            try:
+                save_original(originals[0], model, n, patches[n], data)
+            except OSError as e:
+                fail(f'cannot save Apple\'s original picture ({originals[0]}): {e.strerror or e}')
         with open(a.output, 'wb') as f:
             f.write(out)
         os.chmod(a.output, 0o444)

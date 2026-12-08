@@ -329,12 +329,24 @@ struct LibraryReport: Decodable {
     let songs: [Song]?
 }
 
+/// scripts/originals.py: Apple's original pictures on the iPod and the Mac.
+struct OriginalsReport: Decodable {
+    struct Where: Decodable { let ipod: Bool; let mac: Bool; let firmware: Bool }
+    let ok: Bool
+    let patches: [String: Where]
+    let copied: [String]
+    let errors: [String]
+}
+
 struct PatchReport: Decodable {
     struct Osos: Decodable { let offset: Int; let length: Int; let checksum: UInt32; let stock: Bool? }
     struct Edit: Decodable { let offset: Int; let old: String; let new: String }
     struct Patch: Decodable { let state: String; let desc: String; let edits: [Edit]; let name: String?; let experimental: Bool?
                               /// The Music menu's order on the iPod (musicorder).
-                              let order: [String]? }
+                              let order: [String]?
+                              /// A picture change (dnd, logo): Apple's picture is in the firmware or saved on the
+                              /// iPod or this Mac, so it can be put back (nil for other changes).
+                              let original_available: Bool? }
     struct Image: Decodable { let type: String; let offset: Int; let length: Int }
     /// A run of adjacent changed bytes: the input's and the result's bytes, in hex.
     struct Change: Decodable { let offset: Int; let old: String; let new: String }

@@ -22,7 +22,8 @@ IPOD_ROOT is the iPod's mount point (/Volumes/iPod) or a test folder with the sa
 writing it checks the database is the layout Finder writes for an iPod 4G or iPod Video (0x75) and reads
 back byte for byte; a copy of the old one goes to the iPod first (a hidden folder .clickwheel on its data
 volume, so any Mac can put Finder's version back with `restore`; --backup DIR keeps them elsewhere, --also DIR
-looks there too: where earlier versions kept them).
+looks there too: where earlier versions kept them). Apple's original pictures are kept in the same
+hidden folder (.clickwheel/originals, scripts/originals.py).
 
 iTunesDB is a tree of chunks: a 4-byte tag, u32 header length at +4, and at +8 either the total length
 (mhbd, mhsd, mhit, mhyp, mhip, mhia, mhii, mhod) or the number of children (the lists mhlt, mhlp,

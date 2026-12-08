@@ -909,7 +909,7 @@ final class AppState {
     /// Check ipod.bin; the switches then show what's on the iPod.
     func runCheck() async {
         guard let model, let c = current, FileManager.default.fileExists(atPath: c.path) else { return }
-        check = await patchPy(["--model", model.rawValue, "-i", c.path, "--check"])
+        check = await patchPy(["--model", model.rawValue, "-i", c.path, "--check"] + originalsOnIPodArgs)
         if check?.patches?[PatchID.mixes.rawValue]?.state == "applied" { enableMixes("the iPod's Podcasts menu is renamed") }
         if let c = check, c.ok {
             for (n, p) in (c.patches ?? [:]).sorted(by: { $0.key < $1.key }) { out("patch \(n): \(p.state)") }
@@ -1097,6 +1097,48 @@ final class AppState {
         return r
     }
 
+    /// The iPod's folder of Apple's original pictures, for patch.py --check (read only).
+    private var originalsOnIPodArgs: [String] {
+        guard demoLibrary == nil, fileLibrary == nil, let mp = device?.mountPoint else { return [] }
+        return ["--originals-also", URL(fileURLWithPath: mp).appendingPathComponent(".clickwheel/originals").path]
+    }
+
+    /// Before Apply changes anything (and while the music volume is still mounted): Apple's original
+    /// pictures onto the iPod (.clickwheel/originals) and the Mac, from the firmware copy or from each
+    /// other (scripts/originals.py). Stops when this Apply puts a picture of your own on the iPod and Apple's
+    /// can't be kept on the iPod first; then nothing is changed.
+    private func syncOriginals(_ wanted: Set<PatchID>, ownPicture own: Set<PatchID>, experiments: Set<String>) async -> Bool {
+        guard demoLibrary == nil, fileLibrary == nil, let model, let c = current, let lib = library else { return true }
+        let pictures = Set((check?.patches ?? [:]).filter { $0.value.original_available != nil }.keys)
+        guard !pictures.isEmpty else { return true }
+        var args = ["sync", "--model", model.rawValue, "-i", c.path, "--mac", lib.appendingPathComponent("originals").path]
+        if let mp = device?.mountPoint { args += ["--ipod", mp] }
+        busy = "Keeping Apple's pictures on your iPod"
+        let r = await script("originals.py", args)
+        let rep = try? JSONDecoder().decode(OriginalsReport.self, from: Data(r.stdout.utf8))
+        for x in rep?.copied ?? [] { info("Apple's original picture saved: \(x)") }
+        // a picture of your own (the Do not disconnect picture is always one; the boot logo when it is
+        // your picture or mirrored, not when Apple's is only flipped) needs Apple's on the iPod first,
+        // when Apple's is to be had at all (else the iPod already has its own picture and nothing is lost)
+        // (and the dark mode's pictures, exp-darkbg, which go in Apple's place)
+        let custom = wanted.filter { pictures.contains($0.rawValue) && ($0 == .dnd || own.contains($0)) }.map(\.rawValue)
+            + experiments.filter { pictures.contains($0) }
+        let blocked = custom.filter { n in
+            let w = rep?.patches[n]
+            return w?.ipod != true && (w == nil || w!.firmware || w!.mac)
+        }
+        guard blocked.isEmpty else {
+            let why = device?.mountPoint == nil ? "Its music volume isn't mounted: connect it so that it shows in Finder, then try again."
+                : (rep?.errors.first ?? "Clickwheel couldn't read the iPod's firmware copy.")
+            err("not applied: Apple's original picture couldn't be saved on the iPod (\(blocked.sorted().joined(separator: ", ")))")
+            alert = AlertInfo(title: "Nothing was changed",
+                              message: "Before your own picture replaces Apple's, Clickwheel keeps Apple's picture on the iPod, so any Mac can put it back. That didn't work this time.\n\n\(why)")
+            return false
+        }
+        if let e = rep?.errors.first, !r.ok { info("Apple's original pictures: \(e)") }
+        return true
+    }
+
     /// Checks the partition and the model, then unmounts the iPod (write_fd.py prepare).
     private func prepareDevice() async -> Bool {
         guard let model, let d = device else { return false }
@@ -1206,14 +1248,17 @@ final class AppState {
         begin([.prepare, .install, .verify])
         defer { end() }
         guard let auth = await authorize() else { return }
-        guard await prepareDevice() else { return }
 
         if hasPending, let p = pending, let c = current {
+            guard await prepareDevice() else { return }
             info("finishing an earlier install that didn't complete: \(p.lastPathComponent)")
             await paced(.install) { await self.write(auth, to: p, from: c) }
             if flashed == nil { await remount() } else { await catalogAfterWrite() }
             return
         }
+
+        guard await syncOriginals(wanted, ownPicture: wantedOwn, experiments: wantedExperiments) else { return }
+        guard await prepareDevice() else { return }
 
         busy = "Reading your iPod"
         guard await readIntoLibrary(auth) else { await remount(); return }
@@ -1383,6 +1428,10 @@ final class AppState {
         })
     }
     /// The iPod has a picture there that another tool (e.g. iPodWizard) put on: Clickwheel leaves it alone.
+    /// The iPod shows its own picture for this change and Apple's is saved neither on the iPod nor on this
+    /// Mac: switching it off can't put Apple's back.
+    func originalMissing(_ p: PatchID) -> Bool { check?.patches?[p.rawValue]?.original_available == false }
+
     func isCustom(_ p: PatchID) -> Bool { deviceState?.patches[p.rawValue] == "custom" && !p.ownPictureOptional(on: model) }
 
     var selectionIsInstalled: Bool {

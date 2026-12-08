@@ -104,6 +104,16 @@ def write_limit(a, b, name):
     return limit
 
 
+def dark_picture_sectors(buf):
+    """The sectors holding the dark mode's pictures in Apple's place (darkmode.INPLACE), in a partition
+    without the extension: an accent change or switching them on rewrites all of them."""
+    lay = extension.layout(buf)
+    start = lay['start']
+    osos = memoryview(buf)[start:start + lay['length']]
+    rows = extension.picture_rows(osos, extension._darkmode().INPLACE)
+    return {s for o, n in rows.values() for s in range((start + o) // SEC * SEC, start + o + n, SEC)}
+
+
 def plan(model, a, b, frm_name, to_name):
     """(limit, sector cap, sectors to write last) for changing image a into image b, or ABORT."""
     ea, eb = extension.is_extended(a), extension.is_extended(b)
@@ -122,6 +132,8 @@ def plan(model, a, b, frm_name, to_name):
     write_limit(sa, sb, to_name)        # without the extension: only osos/aupd may differ, as always
     if ea and eb:                       # same layout: osos (now with the extension) or aupd only
         area = (extension.OSOS_LEN - extension.EXT_START) // SEC
+        if 'exp-darkbg' in extension.features(a) | extension.features(b):
+            area += len(dark_picture_sectors(sb))   # (its pictures in Apple's place change together)
         return write_limit(a, b, to_name), 160 + area, ()
     # Layout change: everything up to the end of the moved data, the directory's sector last.
     off, length, shift = extension.moved_block(b if eb else a)

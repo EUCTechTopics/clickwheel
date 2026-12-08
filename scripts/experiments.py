@@ -16,7 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import darkmode  # noqa: E402
 
 DARK = ('Test: dark mode: black background, white text, an accent colour for the selection; album art '
-        'and the "Do not disconnect" picture drawn for a dark background (with exp-darkbg: the pictures too)')
+        'and the "Do not disconnect" picture drawn for a dark background (with exp-darkbg: the pictures too, '
+        'most of them in Apple\'s place, Apple\'s kept on the iPod)')
 
 EXPERIMENTS = {
     '5g': {

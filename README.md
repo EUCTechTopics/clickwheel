@@ -156,6 +156,10 @@ playlists or settings.
 **Can I go back?** Yes. Switch everything off and press Apply. Restoring the iPod in Finder also
 removes the changes (and erases the music).
 
+**Can I switch a picture off on another Mac?** Yes. Before your own boot logo or "Do not disconnect"
+picture replaces Apple's, Clickwheel keeps Apple's picture on the iPod itself (in a hidden folder),
+so any Mac with Clickwheel can put it back.
+
 **Does it go online?** Only for updates: when it opens (and once a day while it's open) it reads the
 list of Clickwheel versions on its website, and sends nothing about you or your iPod. A new version
 shows its release notes; **Install Update** downloads it, checks its signature, replaces the app and

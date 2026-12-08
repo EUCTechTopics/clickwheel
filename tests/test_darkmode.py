@@ -129,15 +129,19 @@ class SameOnBothModels(unittest.TestCase):
     byte for byte the same on both, so the 5.5G's device tests hold for the 5G."""
 
     def test_5g_build_equals_55g_build(self):
-        import json, subprocess, tempfile
+        import json, shutil, subprocess, tempfile
         opts = ['--exact', '--npmenu', 'album,artist,composer,label,shuffle,repeat,sleep,otg',
                 '--experiment', 'exp-dark', '--experiment', 'exp-darkbg', '--dark-accent', 'purple']
         out = {}
         with tempfile.TemporaryDirectory() as tmp:
             for model in ('5g', '55g'):
                 dst = os.path.join(tmp, model + '.bin')
+                saved = os.path.join(os.path.dirname(video_copy(model)), 'originals')   # (copied: written to)
+                if os.path.isdir(saved):
+                    shutil.copytree(saved, os.path.join(tmp, 'o-' + model))
                 r = subprocess.run([sys.executable, '-I', '-B', os.path.join(SCRIPTS, 'patch.py'), '--model', model,
-                                    '-i', video_copy(model), '-o', dst, '--json'] + opts, capture_output=True, text=True)
+                                    '-i', video_copy(model), '-o', dst, '--originals', os.path.join(tmp, 'o-' + model),
+                                    '--json'] + opts, capture_output=True, text=True)
                 self.assertTrue(json.loads(r.stdout.strip().splitlines()[-1]).get('ok'), r.stdout[-500:] + r.stderr)
                 with open(dst, 'rb') as f:
                     buf = f.read()
@@ -149,6 +153,89 @@ class SameOnBothModels(unittest.TestCase):
                 osos[0x736014:0x736018] = bytes(4)
                 out[model] = bytes(osos)
         self.assertEqual(out['5g'], out['55g'])
+
+
+
+class InPlaceTables(unittest.TestCase):
+    def test_every_picture_has_one_place(self):
+        self.assertEqual(set(darkmode.INPLACE) | set(darkmode.EXTENSION_PICTURES), set(darkmode.RECOLOUR))
+        self.assertFalse(set(darkmode.INPLACE) & set(darkmode.EXTENSION_PICTURES))
+        self.assertEqual(set(darkmode.APPLE_SHA256), set(darkmode.INPLACE))
+
+    def test_record_file_skips_damaged_records(self):
+        import hashlib, patch
+        pics = {1: b'one', 2: b'two'}
+        p = {'pictures': {k: hashlib.sha256(v).hexdigest() for k, v in pics.items()}}
+        data = patch.pack_pictures(pics)
+        self.assertEqual(patch.unpack_pictures(data, p), pics)
+        self.assertIsNone(patch.unpack_pictures(data.replace(b'two', b'tw0'), p), 'one damaged: incomplete')
+        self.assertEqual(patch.unpack_pictures(patch.pack_pictures({**pics, 3: b'x'}), p), pics, 'unknown: skipped')
+        self.assertIsNone(patch.unpack_pictures(data[:-1], p), 'cut short')
+
+
+@unittest.skipUnless(os.path.exists(BACKUP_55G), 'needs ipod55g_fw_backup.bin')
+class InPlace(unittest.TestCase):
+    """The dark pictures in Apple's place (darkmode.INPLACE), on the 5.5G dump: the same size and header
+    as Apple's in every accent, about 100 KB of the extension free, and off again gives stock back
+    with only the saved originals (the iPod's copy)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import extension
+        cls.X = extension
+        with open(BACKUP_55G, 'rb') as f:
+            cls.stock = f.read()
+        lay = extension.layout(cls.stock)
+        cls.osos = cls.stock[lay['start']:lay['start'] + lay['length']]
+
+    def build(self, *args):
+        import json, subprocess
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(SCRIPTS, 'patch.py'), '--model', '55g', '--json']
+                           + list(args), capture_output=True, text=True)
+        rep = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertTrue(rep.get('ok'), rep.get('error'))
+        return rep
+
+    def test_apples_pictures_and_their_shape(self):
+        import hashlib
+        apple = {k: self.X.resource(self.osos, 'BMap', k) for k in darkmode.INPLACE}
+        self.assertEqual({k: hashlib.sha256(v).hexdigest() for k, v in apple.items()}, darkmode.APPLE_SHA256)
+        for accent in darkmode.ACCENTS:
+            new = darkmode.pictures(apple.get, accent, only=darkmode.INPLACE)
+            self.assertEqual(set(new), set(darkmode.INPLACE))
+            for k in darkmode.INPLACE:
+                self.assertEqual((len(new[k]), new[k][:28]), (len(apple[k]), apple[k][:28]), f'{accent} {k}')
+
+    def test_on_off_and_room(self):
+        import tempfile
+        import write_fd
+        with tempfile.TemporaryDirectory() as tmp:
+            mac, ipod = os.path.join(tmp, 'mac'), os.path.join(tmp, 'ipod')
+            on, red, off = (os.path.join(tmp, n) for n in ('on.bin', 'red.bin', 'off.bin'))
+            dark = ['--experiment', 'exp-dark', '--experiment', 'exp-darkbg', '--npmenu', 'album,artist']
+            self.build('-i', BACKUP_55G, '-o', on, '--originals', mac, *dark)
+            with open(on, 'rb') as f:
+                built = f.read()
+            lay = self.X.layout(built)
+            ext = built[lay['start'] + self.X.EXT_START:lay['start'] + self.X.OSOS_LEN]
+            self.assertGreater(len(ext) - len(ext.rstrip(b'\0')), 100_000, 'about 100 KB of the extension free')
+            rep = self.build('-i', on, '--originals', os.path.join(tmp, 'none'), '--check')
+            self.assertEqual(rep['patches']['exp-darkbg']['state'], 'applied')
+            self.assertFalse(rep['patches']['exp-darkbg']['original_available'])
+            # an accent change: within what write_fd allows for a same-layout write
+            self.build('-i', on, '-o', red, '--originals', mac, '--dark-accent', 'red', *dark)
+            with open(red, 'rb') as f:
+                b = f.read()
+            for model, sec in (('55g', 2048), ('5g', 512)):
+                write_fd.SEC = sec
+                limit, cap, last = write_fd.plan('55g', built, b, 'A', 'B')
+                n = sum(1 for s in range(0, limit, sec) if built[s:s + sec] != b[s:s + sec])
+                self.assertLessEqual(n, cap, f'{sec}-byte sectors')
+            # off on "another Mac": only the iPod's copy of Apple's pictures
+            os.rename(mac, ipod)
+            self.build('-i', red, '-o', off, '--originals', os.path.join(tmp, 'new-mac'), '--originals-also', ipod, '--exact')
+            with open(off, 'rb') as f:
+                self.assertTrue(f.read() == self.stock, 'stock again, byte for byte')
 
 
 if __name__ == '__main__':

@@ -32,8 +32,8 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--albums` | iPod 4G, photo and Video: picking a label lists its albums straight away (instead of `--composers`, which changes the same bytes) | 4G/photo 1 byte, Video 41 bytes |
 | `--producers` | *Composers* → *Producers* (English menus) | 5 strings |
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
-| `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (`originals/`), so switching it off puts it back. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
-| `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). The app's switch uses Clickwheel's own drawing, `scripts/pictures/dnd.bmp` (an iPod with its cable, made with AI for this project); Option-click picks your own. Apple's original is saved next to the input (`originals/`) first, so switching it off puts it back. Tested on a device (photo and Video) | 20,000 bytes |
+| `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (on the iPod and the Mac: see [Apple's original pictures](#apples-original-pictures-on-the-ipod)), so switching it off puts it back, from any Mac. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
+| `--dnd FILE.bmp` | iPod photo / color and iPod Video: your own *Do not disconnect* picture (100×100 BMP, 16- or 24-bit). The app's switch uses Clickwheel's own drawing, `scripts/pictures/dnd.bmp` (an iPod with its cable, made with AI for this project); Option-click picks your own. Apple's original is saved first (on the iPod and the Mac: see [Apple's original pictures](#apples-original-pictures-on-the-ipod)), so switching it off puts it back, from any Mac. Tested on a device (photo and Video) | 20,000 bytes |
 | `--mixes [NAME]` | iPod 4G, photo and Video: the English *Podcasts* menus become NAME (default *Mixes*, at most 8 characters), for your mixes (see [Mixes](#mixes-the-music-database)) | 4 strings |
 | `--catalog` | iPod Video (5G and 5.5G): under Labels, albums and their songs (All) in catalog-number order (from the album name, `[AL040]`), with the sorted list Clickwheel adds to the music database (`scripts/catalog_list.py`). Tested on a device | 8 + 108 bytes |
 | `--title [NAME]` | All models: the main menu's title *iPod* becomes NAME (default *Music*, at most 7 characters; the app always asks). The string sits in the list *Main Menu, About, Legal, iPod* in an 8-byte slot, so one NUL stays as its end (`'max': 7` in the rename patch) | 1 string |
@@ -521,12 +521,51 @@ are still recognised so Apply brings them up to date.
   picture shows on black.
 
 `exp-darkbg` is the extension feature (bit 4) that goes with it: pictures recoloured at build time from
-the iPod's own firmware (`darkmode.RECOLOUR`): title bar, progress and scroll bars, battery, Hold,
-play state, shuffle, repeat, volume, rating, the scrub diamond, the "Do not disconnect" pictures and a
-new sync spinner. The scrub diamond is multiplied with its track, so the scrub layout (24547) points at
-a new picture number (24352, `ALIASES`) that is a second directory row for Apple's own light track.
-The extension's picture directory is rebuilt only with this feature (Apple's lists 24360 twice). With
-`npmenu`, about 1.8 KB of the extension is left.
+Apple's own (`darkmode.RECOLOUR`): title bar, progress and scroll bars, battery, Hold, play state,
+shuffle, repeat, volume, rating, the scrub diamond, the "Do not disconnect" pictures and a new sync
+spinner.
+
+- **In Apple's place** (`darkmode.INPLACE`, 54 pictures, 100,528 bytes): each recoloured picture is
+  exactly as long as Apple's with the same header, so `patch.py` writes it over Apple's (since
+  2026-12-08; before, all were copies in the extension, which left 1.8 KB of it free). Apple's are
+  saved first, as one record file `<model>-exp-darkbg.bin` (u16 ID, u32 length, the picture; each
+  checked against `darkmode.APPLE_SHA256`), on the iPod and the Mac: see
+  [Apple's original pictures](#apples-original-pictures-on-the-ipod). An accent change rewrites them
+  from those originals. The check reports `exp-darkbg` as `outdated` while its pictures are still
+  Apple's (an extension built by an earlier Clickwheel), so Apply moves them.
+- **In the extension** (`darkmode.EXTENSION_PICTURES`): the progress bar's track (24342, a 4-bit grey
+  picture), because the scrub diamond is multiplied with its track and the scrub layout (24547) points
+  at a new picture number (24352, `ALIASES`) that is a second directory row for Apple's own light
+  track; and "Do not disconnect" (25561), the place the `--dnd` picture also goes (the extension
+  recolours whichever is on the iPod).
+- The extension's picture directory is rebuilt only with this feature (Apple's lists 24360 twice).
+  `write_fd.py` lets a same-layout write change the sectors of the in-place pictures too.
+- With `npmenu` and `exp-darkbg`, about 100 KB of the extension is free (159 KB used).
+
+## Apple's original pictures on the iPod
+
+A custom *Do not disconnect* picture (`--dnd`) or boot logo (`--logo-image`) replaces Apple's in the
+firmware, at the same place and the same size, so switching it off needs Apple's picture. Clickwheel
+keeps it **on the iPod**, in the hidden folder `.clickwheel/originals/` on the music volume (next to
+Mixes' database backups), and in the iPod's folder on the Mac (`originals/` next to `ipod.bin`).
+Then any Mac can switch the picture off, also after a new Mac or a reinstalled macOS. The files are
+`<model>-<patch>.bin` (Apple's pixels as `patch.py` reads them: RGB565, the boot logo decrypted; the
+dark mode's in-place pictures as one record file, `<model>-exp-darkbg.bin`) and
+count only when their sha256 is Apple's (`original_sha256` / `stock_sha256` in `MODELS`): the same
+pictures on every iPod of a model, so a damaged or other file is never used.
+
+- **At Apply** (before the music volume is unmounted) the app runs `scripts/originals.py sync`. It
+  saves Apple's picture from the firmware copy when that still has it (the boot logo also when it's
+  flipped), and copies valid files the iPod or the Mac lacks from the other (so pictures saved
+  by an older Clickwheel on the Mac move to the iPod). Files are written to a temporary name, flushed
+  and renamed, and read back.
+- If this Apply puts a picture of your own on the iPod and Apple's can't be kept on the iPod first
+  (the music volume isn't mounted, is full or read-only), Apply stops before anything is changed.
+- `patch.py --check --originals-also <volume>/.clickwheel/originals` reports `original_available` per
+  picture change; the app shows a note at the switch when an own picture is on the iPod and Apple's is
+  saved nowhere (e.g. it was put on by another tool or on a Mac that is gone).
+- A restore in Finder erases the firmware and the music volume together, so the saved pictures never
+  outlive the firmware they belong to.
 
 ## Firmware files and other Macs
 
@@ -596,6 +635,7 @@ A Finder **firmware update or restore** removes the patches. Apply them again in
 │   ├── ipod_model.sh         # read-only: which model is this partition?
 │   ├── usb_product.py        # read-only: the iPod's USB product ID (nano vs iPod Video)
 │   ├── library.py            # read-only: the iPod's music per label, for the app's preview
+│   ├── originals.py          # Apple's original pictures kept on the iPod (.clickwheel/originals) and the Mac
 │   └── mixes.py              # Mixes: mix playlists → podcast episodes in the music database; undo, rebuild
 ├── tests/                    # unittest: synthetic firmware, sector writes, BMPs, round trips on real copies
 ├── site/                     # the website (GitHub Pages); site/images/ is shared with the README
