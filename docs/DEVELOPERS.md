@@ -503,6 +503,31 @@ change. Turn an experiment off and Apply to remove it; with the setting off, App
 
 `exp-lab` (iPod Video) is a harmless test of the route: the English *Extras* menu is called *Lab*.
 
+`exp-dark` (5G and 5.5G) is a dark mode, tested on a 5.5G. It started from the layout and font
+colours of a community iPodWizard theme ("Dark Blue", made for firmware 1.2.1), carried over to 1.3
+(`scripts/darkmode.py`; the tables are rebuilt with `tools/darkmode_port.py` from the theme and Apple's
+1.2.1 and 1.3 ipsw files, which are not in the repository). No artwork of the theme is used. All edits
+keep their size (in place in osos); `darkmode.VERSION` (now 8) numbers the versions, and earlier ones
+are still recognised so Apply brings them up to date.
+
+- Every layout element's gradient (Apple's blue) becomes the accent (`ACCENTS`: blue, gray, red, dark
+  red, purple; the app's picker passes `patch.py --dark-accent`), text elements' flags become 0x0C and
+  font colours become white.
+- The menus' background is a full-screen *Draw* element with fill style 1 (the firmware's black) in
+  layout 24506: a plain fill, quicker than the theme's 320×240 picture.
+- Now Playing's album art elements (0x63C7, 0x63C8) get no fill and copy mode, so the box isn't white
+  while the art loads (fill and art are otherwise multiplied with what is under them).
+- The "Do not disconnect" picture element (0x643B, layout -353) draws in copy mode, so its (inverted)
+  picture shows on black.
+
+`exp-darkbg` is the extension feature (bit 4) that goes with it: pictures recoloured at build time from
+the iPod's own firmware (`darkmode.RECOLOUR`): title bar, progress and scroll bars, battery, Hold,
+play state, shuffle, repeat, volume, rating, the scrub diamond, the "Do not disconnect" pictures and a
+new sync spinner. The scrub diamond is multiplied with its track, so the scrub layout (24547) points at
+a new picture number (24352, `ALIASES`) that is a second directory row for Apple's own light track.
+The extension's picture directory is rebuilt only with this feature (Apple's lists 24360 twice). With
+`npmenu`, about 1.8 KB of the extension is left.
+
 ## Firmware files and other Macs
 
 For an iPod that doesn't connect to this Mac (an older macOS, FireWire), the app works on a **firmware

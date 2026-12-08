@@ -352,6 +352,9 @@ struct PatchReport: Decodable {
     let patchable: Bool?
     /// The Now Playing menu's rows on the iPod (nil: the menu isn't on it).
     let npmenu_rows: [String]?
+    /// The accent of the dark mode experiment on the iPod (nil: none), and the accents there are.
+    let dark_accent: String?
+    let dark_accents: [String]?
     /// The extension's feature names on the iPod (empty: Apple's layout).
     let `extension`: [String]?
     // plan / build

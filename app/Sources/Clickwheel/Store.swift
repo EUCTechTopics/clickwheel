@@ -318,7 +318,7 @@ final class AppState {
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
                 if otherIPod { authCache = nil }
-                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil
+                if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
                     music = nil; songs = nil; musicFrom = nil }
                 lastIdentity = dev.identity; lastModel = dev.model
                 adoptSharedFolder(dev)
@@ -415,7 +415,7 @@ final class AppState {
         firmwareFile = url
         fileLibrary = folder
         check = nil; plan = nil; built = nil; flashed = nil
-        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil
+        customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
         device = Device(disk: "file", partition: "file", partitionSize: m.partitionSize,
                         volumeName: url.deletingPathExtension().lastPathComponent, mountPoint: nil, sysInfo: [:], forcedModel: m)
         scannedOnce = true
@@ -916,7 +916,9 @@ final class AppState {
             if c.patchable == true { ok("OK: patchable (osos checksum \(hex32(c.osos!.checksum)) valid)") }
             else { err("Not patchable: this firmware is not the supported build. Nothing will be built.") }
         }
-        selectedExperiments = Set(experimentNames.filter { check?.patches?[$0]?.state == "applied" })
+        // on the iPod, also in an earlier version ("outdated", e.g. another accent colour): shown on, so
+        // Apply brings it up to date instead of taking it off
+        selectedExperiments = Set(experimentNames.filter { ["applied", "outdated"].contains(check?.patches?[$0]?.state ?? "") })
         if let ds = deviceState {
             selected = Set(ds.applied.compactMap(PatchID.init(rawValue:)))
             // your own picture (e.g. a boot logo) is on: the switch shows on, with that picture kept; a
@@ -982,11 +984,21 @@ final class AppState {
     func experimentDesc(_ n: String) -> String { check?.patches?[n]?.desc ?? n }
     /// The experiments to have on the iPod after Apply (the ones on it, after reading it).
     var selectedExperiments: Set<String> = []
+    /// The dark mode experiment's accent: the one picked, else the one on the iPod, else blue.
+    var darkAccentChosen: String?
+    var darkAccent: String { darkAccentChosen ?? check?.dark_accent ?? "blue" }
+    var darkAccents: [String] { check?.dark_accents ?? ["blue"] }
+    func setDarkAccent(_ a: String) {
+        darkAccentChosen = a
+        flashed = nil
+        schedulePlan()
+    }
 
     /// patch.py flags for the selection. `--exact`: switches that are off put Apple's original bytes back
     /// (also experiments that aren't selected).
     var selectionFlags: [String] {
         ["--exact"] + (experimentsEnabled ? selectedExperiments.sorted().flatMap { ["--experiment", $0] } : [])
+        + (experimentsEnabled && selectedExperiments.contains("exp-dark") ? ["--dark-accent", darkAccent] : [])
         + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
             if p.freeName { return [p.flag, chosenName(p)] }
             if p == .npmenu { return [p.flag, npRows.joined(separator: ",")] }
@@ -1263,7 +1275,7 @@ final class AppState {
             if to != p { remove(p) }
             customPictures = [:]
             customNames = [:]
-            npRowsChosen = nil; musicOrderChosen = nil
+            npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
             mirrored = []
             check = nil
             await runCheck()
@@ -1374,6 +1386,8 @@ final class AppState {
         guard let d = deviceState, !d.patches.isEmpty else { return false }
         // an experiment on the iPod that isn't wanted (or the other way round) still has to be written
         if experimentNames.contains(where: { (check?.patches?[$0]?.state == "applied") != selectedExperiments.contains($0) }) { return false }
+        // the dark mode with another accent than the one on the iPod still has to be written
+        if selectedExperiments.contains("exp-dark"), check?.dark_accent != darkAccent { return false }
         if patchIDs.contains(where: { selected.contains($0) && newPicture($0) }) { return false }
         // a free rename with another name than the one on the iPod still has to be written
         if patchIDs.contains(where: { $0.freeName && selected.contains($0) && nameOnIPod($0) != chosenName($0) }) { return false }

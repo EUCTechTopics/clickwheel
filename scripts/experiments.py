@@ -9,6 +9,15 @@ bytes and enough context to refuse any other firmware build), and patch.py treat
   removes experiments again.
 """
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import darkmode  # noqa: E402
+
+DARK = ('Test: dark mode: black background, white text, an accent colour for the selection; album art '
+        'and the "Do not disconnect" picture drawn for a dark background (with exp-darkbg: the pictures too)')
+
 EXPERIMENTS = {
     '5g': {
         'exp-lab': {
@@ -18,5 +27,12 @@ EXPERIMENTS = {
             'edits': [(o, b'Extras', b'Lab\x00\x00\x00') for o in (0x4B5AA0, 0x4B7F68, 0x4B8910)],
             'context': [],
         },
+        'exp-dark': {'desc': DARK, 'edits': darkmode.edits('blue', 0x4600), 'context': [],
+                     'earlier': [darkmode.edits('blue', 0x4600, 2)]},
+    },
+    '55g': {
+        'exp-dark': {'desc': DARK, 'edits': darkmode.edits('blue', 0x5000), 'context': [],
+                     'earlier': [darkmode.edits('blue', 0x5000, 2)]},
     },
 }
+

@@ -971,9 +971,10 @@ def state(buf, p):
     if olds or news:
         return 'original' if olds else 'applied'
     for earlier in p.get('earlier', []):      # an earlier version of the patch: Apply brings it up to date
-        on = {(o, new) for o, old, new in earlier}
-        if all(buf[o:o + len(new)] == new if (o, new) in on else buf[o:o + len(old)] == old
-               for o, old, new in p['edits']):
+        # each byte range as that version left it: its new bytes where it changed the range (the same
+        # as today's, or other ones), Apple's bytes where it didn't
+        then = {o: new for o, old, new in earlier}
+        if all(buf[o:o + len(old)] == then.get(o, old) for o, old, new in p['edits']):
             return 'outdated'
     return 'mismatch'
 
@@ -1067,6 +1068,8 @@ def main():
     ap.add_argument('--detect', action='store_true', help='read-only: which model is the input? (with --json for the app)')
     ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
                     help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
+    ap.add_argument('--dark-accent', metavar='NAME',
+                    help='development only: the accent colour of experiment exp-dark (blue, gray, red, darkred, purple)')
     a = ap.parse_args()
     JSON = a.json
     if a.detect:
@@ -1108,9 +1111,24 @@ def main():
     # Experiments (development only) are patches too, so builds check and verify them the same way; one that
     # doesn't match this firmware is left out, so it can never make an iPod "not patchable".
     from experiments import EXPERIMENTS
+    import darkmode
+    # exp-dark comes in accent colours: the one asked for, else the one on the iPod, else blue. The
+    # iPod having another accent (or an earlier version) makes it 'outdated', so Apply changes it.
+    dark_accent = darkmode.accent_on(orig, start)
+    if a.dark_accent and a.dark_accent not in darkmode.ACCENTS:
+        fail(f'--dark-accent: one of {", ".join(darkmode.ACCENTS)}; not {a.dark_accent}')
     experimental = {}
     for n, p in EXPERIMENTS.get(model, {}).items():
         p = dict(p, experimental=True)
+        if n == 'exp-dark':
+            accent = a.dark_accent or dark_accent or 'blue'
+            p['edits'] = darkmode.edits(accent, start)
+            p['earlier'] = ([darkmode.edits(x, start) for x in darkmode.ACCENTS if x != accent]
+                            + [darkmode.edits(c, start) for cs in darkmode.EARLIER_ACCENTS.values() for c in cs]
+                            + [darkmode.edits(x, start, v) for v in (3, 4, 5, 6, 7) for x in darkmode.ACCENTS]
+                            + [darkmode.edits(c, start, v) for v in (3, 4, 5, 6, 7)
+                               for cs in darkmode.EARLIER_ACCENTS.values() for c in cs]
+                            + [darkmode.edits('blue', start, 2)])
         if state(orig, p) != 'mismatch':
             experimental[n] = p
     # Extension features are switches without byte edits of their own: their state is the extension's.
@@ -1128,7 +1146,10 @@ def main():
             patches = dict(patches, npmenu={
                 'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
                         'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
-            ext_names = {'exp-layout', 'npmenu'}
+            experimental['exp-darkbg'] = {'desc': 'Test: dark mode pictures in the extension: dark title bar, progress '
+                                                  'and scroll bars, icons in the accent or light (use with exp-dark)',
+                                          'experimental': True, 'extension': True, 'edits': [], 'context': []}
+            ext_names = {'exp-layout', 'npmenu', 'exp-darkbg'}
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')
@@ -1167,6 +1188,7 @@ def main():
               'osos': {'offset': start, 'length': length, 'checksum': chk, 'stock': osos_stock},
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'extension': sorted(ext_have), 'images_on_ipod': images(orig_full),
+              'dark_accent': dark_accent, 'dark_accents': list(darkmode.ACCENTS),
               'npmenu_rows': [r for r in nowplaying_rows() if extension.NP_HIDE + r not in ext_have]
                              if 'npmenu' in ext_have else None,
               'patches': {n: {'state': states[n], 'desc': p['desc'],

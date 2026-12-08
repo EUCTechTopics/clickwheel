@@ -311,6 +311,9 @@ struct ExperimentList: View {
                             Text(n).font(.system(.callout, design: .monospaced))
                             Text(state.experimentDesc(n)).font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if n == "exp-dark" && state.selectedExperiments.contains(n) {
+                                DarkAccentPicker()
+                            }
                         }
                         Spacer(minLength: 8)
                         Toggle("", isOn: Binding(
@@ -328,6 +331,42 @@ struct ExperimentList: View {
             .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.5))
         }
+    }
+}
+
+/// The accent colour of the dark mode experiment (selection bar, progress bar, scroll bar).
+struct DarkAccentPicker: View {
+    @Environment(AppState.self) private var state
+
+    /// The accent's first gradient colour (as scripts/darkmode.py's ACCENTS), for the swatch.
+    static func colour(_ name: String) -> Color {
+        switch name {
+        case "blue": return Color(red: 15 / 255, green: 48 / 255, blue: 160 / 255)
+        case "gray": return Color(red: 37 / 255, green: 37 / 255, blue: 37 / 255)
+        case "red": return Color(red: 159 / 255, green: 15 / 255, blue: 10 / 255)
+        case "darkred": return Color(red: 112 / 255, green: 16 / 255, blue: 16 / 255)
+        case "purple": return Color(red: 191 / 255, green: 0, blue: 1)
+        default: return .secondary
+        }
+    }
+    static func title(_ name: String) -> String { name == "darkred" ? "Dark red" : name.capitalized }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Accent:").font(.callout).foregroundStyle(.secondary)
+            ForEach(state.darkAccents, id: \.self) { a in
+                Button { state.setDarkAccent(a) } label: {
+                    Circle().fill(Self.colour(a)).frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(a == state.darkAccent ? Color.primary : Color.secondary.opacity(0.4),
+                                                       lineWidth: a == state.darkAccent ? 2 : 0.5))
+                }
+                .buttonStyle(.plain)
+                .help(Self.title(a))
+                .accessibilityLabel(Self.title(a) + (a == state.darkAccent ? ", chosen" : ""))
+            }
+            Text(Self.title(state.darkAccent)).font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(.top, 4)
     }
 }
 

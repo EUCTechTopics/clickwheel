@@ -57,12 +57,17 @@ APPLE_WORDS = {
     # the music screen's select methods (artist, composer, album, genre): the Now Playing menu's code
     0x4FCD68: 0x1E969C, 0x4FCD70: 0x1EA5EC, 0x4FCD78: 0x1E8E04, 0x4FCD80: 0x1E8E80,
 }
+# The picture directory moves only with a feature that changes pictures (BMap: 403 rows at 0x8C)
+BMAP_TAG, BMAP_INDEX = 'BMap', 0
+BMAP_WORDS = {ROOT + 12 + 4: 403, ROOT + 12 + 12: 0x8C}
 
 # Features (bits in the header). exp-layout: no new behaviour, only the new layout and relocated
 # copies of the script table and the Menu, Str and View directories (the iPod then reads them from
 # the extension): the device test of the layout before real features use it.
 # npmenu: the Now Playing menu (hold Center), scripts/nowplaying.py and nowplaying/actions.bin.
-FEATURES = {'exp-layout': 1, 'npmenu': 2}
+# exp-darkbg: picture 21997 becomes a full-screen dark background, and the title bar and progress bar
+# pictures are recoloured (scripts/darkmode.py); the background shows with experiment exp-dark.
+FEATURES = {'exp-layout': 1, 'npmenu': 2, 'exp-darkbg': 4}
 # The Now Playing menu's rows that don't show (none set, as in older headers: all show), in the
 # menu's order; each row keeps its bit (label came later: bit 15).
 NP_HIDE = 'np-hide-'
@@ -73,6 +78,18 @@ for _row, _bit in (('album', 8), ('artist', 9), ('composer', 10), ('label', 15),
 
 class ExtensionError(Exception):
     pass
+
+
+def _darkmode():
+    """scripts/darkmode.py, loaded by its path (as _nowplaying)."""
+    name = 'clickwheel_darkmode'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                         'darkmode.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules[name] = mod
+    return sys.modules[name]
 
 
 def _nowplaying():
@@ -205,7 +222,13 @@ def build_osos(base_osos, features, block_len=0):
     words = {}                          # osos offset -> new word
     dirs = resource_dirs(base_osos)
     base = ROOT + u32(base_osos, ROOT + 4)
-    updates = {tag: {} for tag in RESOURCE_TAGS}       # {tag: {key: new payload}}
+    tags = dict(RESOURCE_TAGS)
+    if 'exp-darkbg' in features:
+        for o, v in BMAP_WORDS.items():
+            if u32(base_osos, o) != v:
+                raise ExtensionError(f'osos word at 0x{o:x} is 0x{u32(base_osos, o):08x}, expected 0x{v:08x}')
+        tags[BMAP_TAG] = BMAP_INDEX
+    updates = {tag: {} for tag in tags}                # {tag: {key: new payload}}
     tcmd = resource(base_osos, 'TCmd', 0x2380)
     if 'npmenu' in features:
         nowplaying = _nowplaying()
@@ -226,8 +249,40 @@ def build_osos(base_osos, features, block_len=0):
     # read from the extension. Apple's rows keep their payloads; changed and new rows point into the
     # extension; rows stay sorted by key (as Apple's are).
     updates['TCmd'][0x2380] = tcmd
-    for tag in RESOURCE_TAGS:
+    if 'exp-darkbg' in features:
+        dm = _darkmode()           # the accent of the dark layouts in base_osos (exp-dark), else blue
+        updates[BMAP_TAG].update(dm.pictures(lambda k: resource(base_osos, BMAP_TAG, k),
+                                             dm.accent_on(base_osos) or 'blue'))
+        # the scrub screen on its own (light) track picture, which only the extension has
+        try:
+            updates['View'][dm.SCRUB_VIEW] = dm.scrub_view(resource(base_osos, 'View', dm.SCRUB_VIEW))
+        except ValueError as e:
+            raise ExtensionError(str(e))
+    for tag in tags:
         count, _, rows = dirs[tag]
+        if tag == BMAP_TAG:
+            # Apple's picture directory lists one picture twice (24360): its rows stay as they are, a
+            # replaced picture (listed once) only gets its row pointed into the extension, and a new
+            # picture (a number Apple's doesn't list) gets a row in its sorted place
+            keys = [k for k, _, _ in rows]
+            if keys != sorted(keys) or any(keys.count(k) > 1 for k in updates[tag]):
+                raise ExtensionError('picture directory: unexpected rows')
+            rows = [(k, put(updates[tag][k]) if k in updates[tag] else o,
+                     len(updates[tag][k]) if k in updates[tag] else sz) for k, o, sz in rows]
+            rows += [(k, put(updates[tag][k]), len(updates[tag][k])) for k in sorted(updates[tag]) if k not in keys]
+            if 'exp-darkbg' in features:        # new numbers for Apple's own pictures (no copy)
+                apple_rows = {k: (o, sz) for k, o, sz in dirs[tag][2]}
+                for k, src in _darkmode().ALIASES.items():
+                    if k in keys or k in updates[tag] or src not in apple_rows:
+                        raise ExtensionError(f'picture {k}: unexpected directory')
+                    rows.append((k, *apple_rows[src]))
+            rows.sort(key=lambda r: r[0])           # (stable: the duplicate rows keep their order)
+            rows = [(k, o - base, sz) for k, o, sz in rows]
+            at = put(b''.join(struct.pack('<III', *r) for r in rows))
+            h = ROOT + 12 + 16 * tags[tag]
+            words[h + 4] = len(rows)
+            words[h + 12] = at - ROOT
+            continue
         table = {k: (o, sz) for k, o, sz in rows}
         if len(table) != len(rows) or [k for k, _, _ in rows] != sorted(table):
             raise ExtensionError(f'resource directory {tag!r} is not sorted or has duplicates')
@@ -236,7 +291,7 @@ def build_osos(base_osos, features, block_len=0):
             table[k] = (put(data), len(data))
         rows = [(k, table[k][0] - base, table[k][1]) for k in sorted(table)]
         at = put(b''.join(struct.pack('<III', *r) for r in rows))
-        h = ROOT + 12 + 16 * RESOURCE_TAGS[tag]
+        h = ROOT + 12 + 16 * tags[tag]
         words[h + 4] = len(rows)
         words[h + 12] = at - ROOT
     marker = put(MARKER)
@@ -278,7 +333,7 @@ def read_header(osos):
     if hashlib.sha256(bytes(osos[PAYLOAD:end])).digest() != digest:
         raise ExtensionError('extension payload damaged (checksum)')
     for o, apple, new in words:
-        if APPLE_WORDS.get(o) != apple:
+        if {**APPLE_WORDS, **BMAP_WORDS}.get(o) != apple:
             raise ExtensionError(f'extension header: word 0x{o:x} is not one it may change')
         if u32(osos, o) != new:
             raise ExtensionError(f'osos word at 0x{o:x} was changed after the extension was built')
