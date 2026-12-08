@@ -6,7 +6,7 @@ is only read; all builds go to a temporary folder. For each distinct dump:
 - every tweak on, then everything off again, gives stock back byte for byte (apart from the aupd
   "flashed" flag, which a changed boot logo resets on purpose);
 - the same for an own boot logo, the mirrored logo and an own "Do not disconnect" picture.
-Run just these: python3 -m unittest discover -s tests -p 'test_real*'
+Run just these: python3 tests/test_real_backups.py (about 8 minutes). CLICKWHEEL_QUICK_TESTS=1 skips them.
 """
 import contextlib, glob, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -52,6 +52,7 @@ def model_of(path):
 DUMPS = dumps()
 
 
+@unittest.skipIf(os.environ.get('CLICKWHEEL_QUICK_TESTS'), 'CLICKWHEEL_QUICK_TESTS is set')
 @unittest.skipUnless(DUMPS, 'no firmware dumps on this Mac')
 class RealBackups(unittest.TestCase):
     def test_round_trips(self):
@@ -157,7 +158,9 @@ class RealBackups(unittest.TestCase):
         self.assertFalse(r['layout_change'])
         o = X.layout(read(ext))
         osos = (o['start'] - o['sector'], o['osos_end'])
-        ok = lambda s: osos[0] <= s < osos[1] or s == X.ENTRY // 512 * 512     # (+ the checksum's sector)
+        sec = r['sector_size']
+        ok = lambda s: osos[0] <= s < osos[1] or s == X.ENTRY // sec * sec     # (+ the checksum's sector)
+        self.assertTrue(all(s % sec == 0 for s in r['sectors']), r['sectors'])
         self.assertTrue(r['sectors'] and all(ok(s) for s in r['sectors']), r['sectors'])
 
         # the script table copy follows Label -> Albums / Label -> Composers

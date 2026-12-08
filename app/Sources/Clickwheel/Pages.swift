@@ -735,7 +735,7 @@ struct TechnicalView: View {
                 if let c = state.check, let plan = state.plan, let changes = plan.changes {
                     Card(title: "Planned change · \(state.selectionFlags.joined(separator: " "))", symbol: "number") {
                         PartitionMap(size: c.part_size ?? state.model?.partitionSize ?? 1, images: c.images ?? [],
-                                     marks: (plan.sectors ?? []).filter { $0 != (c.checksum_offset ?? 0) / 512 * 512 },
+                                     marks: (plan.sectors ?? []).filter { $0 != (c.checksum_offset ?? 0) / (plan.sector_size ?? 512) * (plan.sector_size ?? 512) },
                                      checksumOffset: c.checksum_offset)
                         Text("\(changes.count) bytes · \(plan.sectors?.count ?? 0) sectors (compared with what's on the iPod)")
                             .font(Theme.monoSmall).foregroundStyle(.secondary)

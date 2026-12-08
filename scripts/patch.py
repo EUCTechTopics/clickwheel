@@ -1444,9 +1444,11 @@ def main():
                 previews[n] = os.path.join(a.preview, f'{n}.bmp')
                 write_bmp(previews[n], *r)
     sha = hashlib.sha256(out).hexdigest()
-    # What will be written to the iPod: the 512-byte blocks in which the input and the output differ.
-    # A layout change (extension switched on or off) moves the images after osos: only counted then.
-    written = [o for o in range(0, len(out), 512) if orig_full[o:o + 512] != out[o:o + 512]] \
+    # What will be written to the iPod: the sectors (512 bytes; 2048 on the 5.5G, as write_sectors
+    # writes them) in which the input and the output differ. A layout change (extension switched on or
+    # off) moves the images after osos: only counted then.
+    sec = sector(out)
+    written = [o for o in range(0, len(out), sec) if orig_full[o:o + sec] != out[o:o + sec]] \
         if not layout_change else []
     if layout_change:
         nblocks = sum(1 for o in range(0, len(out), 1 << 16) if orig_full[o:o + (1 << 16)] != out[o:o + (1 << 16)])
@@ -1457,7 +1459,7 @@ def main():
     report.update({'previews': previews,'aupd_reflash': bool(flag) and buf[flag:flag + 4] == b'\0\0\0\0' and orig[flag:flag + 4] != b'\0\0\0\0',
                    'applied': wanted, 'removed': removed, 'exact': a.exact, 'result_states': result,
                    'result_stock': result_stock, 'new_checksum': new_chk, 'plan': a.plan, 'output': None if a.plan else a.output,
-                   'output_sha256': sha, 'sectors': written,
+                   'output_sha256': sha, 'sectors': written, 'sector_size': sec,
                    'changes': [{'offset': i, 'old': orig[i], 'new': buf[i]} for i in diff]})
     if not a.plan:
         for path, data in save_originals:       # before a custom picture replaces Apple's for the first time

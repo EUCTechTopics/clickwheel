@@ -366,6 +366,8 @@ struct PatchReport: Decodable {
     let output: String?
     let output_sha256: String?
     let sectors: [Int]?
+    /// The size of those sectors: 512 bytes, 2048 on the 5.5G.
+    let sector_size: Int?
     let changes: [Change]?
     /// Pictures of the result (boot logo, DnD) as BMP files, from `--preview`.
     let previews: [String: String]?

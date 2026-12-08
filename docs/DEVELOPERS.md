@@ -607,7 +607,9 @@ A Finder **firmware update or restore** removes the patches. Apply them again in
 ### Tests
 
 ```sh
-python3 -m unittest discover -s tests            # about a minute with dumps on this Mac
+python3 -m unittest discover -s tests            # about 9 minutes with dumps on this Mac, else about a minute
+CLICKWHEEL_QUICK_TESTS=1 python3 -m unittest discover -s tests   # without the real dumps: about a minute
+python3 tests/test_mixes.py                      # one file
 ```
 
 The tests use only Python's standard library and contain no Apple firmware. They build synthetic

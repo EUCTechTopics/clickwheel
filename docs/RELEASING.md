@@ -80,7 +80,7 @@ sign the newer DMG with `sign_update --ed-key-file`, write a feed with `tools/ma
 ## Making a release on this Mac
 
 1. Set the version in `app/VERSION` (e.g. `0.9.0`; the build number is the commit count).
-2. Run the tests: `python3 -m unittest discover -s tests`.
+2. Run the tests: `python3 -m unittest discover -s tests` (all of them, not `CLICKWHEEL_QUICK_TESTS`).
 3. `app/release.sh`. It builds the app, signs the bundled Python and the app with the hardened
    runtime, notarizes and staples the app, packs it into `app/build/Clickwheel-<version>.dmg` (a window
    with the app, an arrow and a link to Applications: background from `app/make_dmg_background.swift`,

@@ -147,6 +147,22 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(got, want)
         self.assertNotIn('clicker', patch.MODELS['4g']['patches'])
 
+    def test_build_reports_the_sectors_write_sectors_writes(self):
+        """The build's 'sectors' are in the model's sector size (2048 bytes on the 5.5G), the same
+        sectors write_sectors.apply writes for that change."""
+        for model, sec in (('5g', 512), ('55g', 2048)):
+            with self.subTest(model=model):
+                src = write(self.path(f'{model}-s.bin'), synth(model))
+                out = self.path(f'{model}-s-out.bin')
+                flag = '--' + byte_patches(model)[0]
+                code, rep = run('--model', model, '-i', src, '-o', out, flag, '--json')
+                self.assertEqual(code, 0, rep)
+                self.assertEqual(rep['sector_size'], sec)
+                a, b = read(src), read(out)
+                want = [o for o in range(0, len(a), sec) if a[o:o + sec] != b[o:o + sec]]
+                self.assertEqual(rep['sectors'], want)
+                self.assertTrue(want and all(o % sec == 0 for o in want))
+
     def test_music_order(self):
         """The iPod Video's Music menu: any order of Apple's rows, reported back; anything else refused."""
         for model in ('5g', '55g'):

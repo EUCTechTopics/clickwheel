@@ -31,7 +31,10 @@ of every patch and the compatibility table are in `docs/DEVELOPERS.md`; how the 
 ## Commands
 
 ```sh
-python3 -m unittest discover -s tests          # run after any change to scripts/ (about a minute)
+python3 -m unittest discover -s tests          # run after any change to scripts/ (about 9 minutes with
+                                               # firmware copies on this Mac, else about a minute)
+CLICKWHEEL_QUICK_TESTS=1 python3 -m unittest discover -s tests   # skips test_real_backups: about a minute
+python3 tests/test_mixes.py                    # one file (not `-m unittest tests.test_mixes`)
 app/build_app.sh                               # build app/build/Clickwheel.app (bundled Python)
 CLICKWHEEL_NO_PYTHON=1 app/build_app.sh        # quicker development build (uses /usr/bin/python3)
 python3 scripts/patch.py --photo -i FILE.bin --check   # inspect a firmware copy; builds never touch a device
