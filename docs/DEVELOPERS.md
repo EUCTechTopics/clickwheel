@@ -503,7 +503,7 @@ change. Turn an experiment off and Apply to remove it; with the setting off, App
 
 `exp-lab` (iPod Video) is a harmless test of the route: the English *Extras* menu is called *Lab*.
 
-`exp-dark` (5G and 5.5G) is a dark mode, tested on a 5.5G. It started from the layout and font
+`exp-dark` (5G and 5.5G) is a dark mode, tested on a 5.5G. The 5G runs the same firmware, and its build is byte for byte the 5.5G's (apart from two words of the extension header; `tests/test_darkmode.py` checks this when both copies are on the Mac). It started from the layout and font
 colours of a community iPodWizard theme ("Dark Blue", made for firmware 1.2.1), carried over to 1.3
 (`scripts/darkmode.py`; the tables are rebuilt with `tools/darkmode_port.py` from the theme and Apple's
 1.2.1 and 1.3 ipsw files, which are not in the repository). No artwork of the theme is used. All edits

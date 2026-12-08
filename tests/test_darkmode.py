@@ -105,5 +105,51 @@ class OnApple13(unittest.TestCase):
             self.assertTrue(i >= 0 and ranges[i][0] <= o and o + len(old) <= ranges[i][1], f'{o:#x}')
 
 
+APP = os.path.expanduser('~/Library/Application Support/Clickwheel')
+VIDEO_SIZES = {67_108_864: ('5g', 0x4600, 0x735A00), 167_772_160: ('55g', 0x5000, 0x736000)}
+
+
+def video_copy(model):
+    """A copy of an iPod Video's firmware partition on this Mac (firmware/ or the app's), or None."""
+    import functools, glob, subprocess
+    @functools.lru_cache(None)
+    def fits(p):        # (the nano's partition is 64 MiB too: ask patch.py)
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(SCRIPTS, 'patch.py'), '--model', model,
+                            '-i', p, '--check'], capture_output=True, text=True)
+        return r.returncode == 0
+    for p in sorted(glob.glob(os.path.join(ROOT, 'firmware', '*.bin'))) + sorted(glob.glob(os.path.join(APP, '*', 'ipod.bin'))):
+        if os.path.exists(p + '.sha256') and VIDEO_SIZES.get(os.path.getsize(p), ('',))[0] == model and fits(p):
+            return p
+    return None
+
+
+@unittest.skipUnless(video_copy('5g') and video_copy('55g'), 'needs a 5G and a 5.5G firmware copy on this Mac')
+class SameOnBothModels(unittest.TestCase):
+    """The 5G and 5.5G run the same 1.3 firmware: the dark mode (layouts and extension) must come out
+    byte for byte the same on both, so the 5.5G's device tests hold for the 5G."""
+
+    def test_5g_build_equals_55g_build(self):
+        import json, subprocess, tempfile
+        opts = ['--exact', '--npmenu', 'album,artist,composer,label,shuffle,repeat,sleep,otg',
+                '--experiment', 'exp-dark', '--experiment', 'exp-darkbg', '--dark-accent', 'purple']
+        out = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for model in ('5g', '55g'):
+                dst = os.path.join(tmp, model + '.bin')
+                r = subprocess.run([sys.executable, '-I', '-B', os.path.join(SCRIPTS, 'patch.py'), '--model', model,
+                                    '-i', video_copy(model), '-o', dst, '--json'] + opts, capture_output=True, text=True)
+                self.assertTrue(json.loads(r.stdout.strip().splitlines()[-1]).get('ok'), r.stdout[-500:] + r.stderr)
+                with open(dst, 'rb') as f:
+                    buf = f.read()
+                _, start, apple_len = VIDEO_SIZES[len(buf)]
+                osos = bytearray(buf[start:start + 0x776000])
+                # the extension header's own words that differ by model: Apple's length, the moved block
+                self.assertEqual(struct.unpack_from('<I', osos, 0x73600C)[0], apple_len)
+                osos[0x73600C:0x736010] = bytes(4)
+                osos[0x736014:0x736018] = bytes(4)
+                out[model] = bytes(osos)
+        self.assertEqual(out['5g'], out['55g'])
+
+
 if __name__ == '__main__':
     unittest.main()
