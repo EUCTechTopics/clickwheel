@@ -29,8 +29,10 @@ def flush(fd):
     read-back after it reads the disk rather than the drive's cache. Returns the way that worked; an I/O
     error (OSError) means the data may not be on the iPod and is raised."""
     os.fsync(fd)
-    for name, call in (('F_FULLFSYNC', lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC)),
-                       ('DKIOCSYNCHRONIZECACHE', lambda: fcntl.ioctl(fd, DKIOCSYNCHRONIZECACHE))):
+    ways = [('DKIOCSYNCHRONIZECACHE', lambda: fcntl.ioctl(fd, DKIOCSYNCHRONIZECACHE))]
+    if hasattr(fcntl, 'F_FULLFSYNC'):       # (macOS only; the tests also run on Linux)
+        ways.insert(0, ('F_FULLFSYNC', lambda: fcntl.fcntl(fd, fcntl.F_FULLFSYNC)))
+    for name, call in ways:
         try:
             call()
             return name

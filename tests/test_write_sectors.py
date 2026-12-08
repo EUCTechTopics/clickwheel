@@ -122,8 +122,14 @@ class WriteSectors(unittest.TestCase):
     def test_flushes_the_drive_cache_before_reading_back(self):
         from unittest import mock
         code, out, after = self.apply(self.a, self.a, self.b)
-        self.assertIn('flushed to the iPod (F_FULLFSYNC)', out)          # (a plain file supports it)
+        if hasattr(write_sectors.fcntl, 'F_FULLFSYNC'):                   # (macOS; a plain file supports it)
+            self.assertIn('flushed to the iPod (F_FULLFSYNC)', out)
         self.assertLess(out.index('flushed'), out.index('readback'))
+        # without F_FULLFSYNC in Python (Linux): the disk ioctl, else fsync alone
+        with mock.patch.object(write_sectors, 'fcntl', mock.Mock(spec=['ioctl'], ioctl=mock.Mock(side_effect=OSError(25, 'x')))):
+            code, out, after = self.apply(self.a, self.a, self.b)
+        self.assertEqual((code, after), (0, self.b))
+        self.assertIn('flushed to the iPod (fsync)', out)
         # a device without it: the disk ioctl, else fsync alone
         unsupported = OSError(25, 'Inappropriate ioctl for device')
         with mock.patch.object(write_sectors.fcntl, 'fcntl', side_effect=unsupported), \
@@ -132,7 +138,9 @@ class WriteSectors(unittest.TestCase):
         self.assertEqual((code, after), (0, self.b))
         self.assertIn('flushed to the iPod (fsync)', out)
         # an I/O error while flushing: the data may not be on the iPod
-        with mock.patch.object(write_sectors.fcntl, 'fcntl', side_effect=OSError(5, 'Input/output error')):
+        eio = OSError(5, 'Input/output error')
+        with mock.patch.object(write_sectors.fcntl, 'fcntl', side_effect=eio), \
+                mock.patch.object(write_sectors.fcntl, 'ioctl', side_effect=eio):
             code, out, after = self.apply(self.a, self.a, self.b)
         self.assertIn('WRITE FAILED', str(code))
         self.assertIn('Input/output error', str(code))
