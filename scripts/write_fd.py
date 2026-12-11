@@ -121,7 +121,7 @@ def plan(model, a, b, frm_name, to_name):
         if osos_end(a, frm_name) != osos_end(b, to_name):
             die("ABORT: the two images have a different osos layout; wrong model?")
         return write_limit(a, b, to_name), 160, ()
-    if model not in ("5g", "55g"):
+    if model not in ("5g", "55g", "4g"):
         die("ABORT: an extension on a model that can't have one")
     try:
         extension.verify(a)
@@ -131,7 +131,8 @@ def plan(model, a, b, frm_name, to_name):
         die(f"ABORT: {e}")
     write_limit(sa, sb, to_name)        # without the extension: only osos/aupd may differ, as always
     if ea and eb:                       # same layout: osos (now with the extension) or aupd only
-        area = (extension.OSOS_LEN - extension.EXT_START) // SEC
+        prof = extension.layout(b)["profile"]
+        area = (prof.osos_len - prof.ext_start) // SEC
         if 'exp-darkbg' in extension.features(a) | extension.features(b):
             area += len(dark_picture_sectors(sb))   # (its pictures in Apple's place change together)
         return write_limit(a, b, to_name), 160 + area, ()

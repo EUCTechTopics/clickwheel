@@ -58,6 +58,44 @@ def synthetic(model, unlisted=0, seed=1, hibe=True):
     return bytes(buf)
 
 
+def synthetic_4g(seed=2, unlisted=0x200000):
+    """A partition the 4G profile accepts: its words and resource root (7 tags) in random bytes, the word
+    Apple has between osos's end and aupd's sector, aupd, then older data (as on a real 4G) and zeros."""
+    P = next(p for p in X.PROFILES if p.name == '4g')
+    rnd = random.Random(seed)
+    buf = bytearray(P.part_size)
+    buf[0x100:0x104] = b']ih['
+    struct.pack_into('<IHH', buf, 0x104, 0x4000, 0, 3)
+    devoff, start = 0x4400, 0x4600
+    osos = bytearray(rnd.randbytes(P.apple_len))
+    R = P.root
+    struct.pack_into('<III', osos, R, 3, 0x34E4, 7)
+    rels = {'BMap': 0x7C, 'LDTm': 0x4E4, 'Menu': 0x4F0, 'Str ': 0x61C, 'TCmd': 0x1FE4, 'Type': 0x206C, 'View': 0x2590}
+    counts = {'BMap': 94, 'Menu': 25, 'Str ': 550, 'TCmd': 1, 'View': 327}
+    for i, tag in enumerate(rels):
+        n = counts.get(tag, 1)
+        struct.pack_into('<4sIII', osos, R + 12 + 16 * i, tag[::-1].encode(), n, 0, rels[tag])
+        for k in range(n):
+            key, off, sz = (0x2380, 0x100, 64) if tag == 'TCmd' else (0x1000 + k, 0x200 + 8 * k, 8)
+            struct.pack_into('<III', osos, R + rels[tag] + 12 * k, key, off, sz)
+    for o, v in P.words.items():
+        struct.pack_into('<I', osos, o, v)
+    buf[start:start + P.apple_len] = osos
+    struct.pack_into('<I', buf, start + P.next_off - 4, 0x00357008)       # Apple's word after osos
+    aupd = start + P.next_off
+    ln = 0x109448
+    buf[aupd + 0x200:aupd + 0x200 + ln] = rnd.randbytes(ln)
+    end = -(-(aupd + 0x200 + ln) // 0x200) * 0x200
+    buf[end + 0x200:end + 0x200 + unlisted] = rnd.randbytes(unlisted)    # older data after a gap
+    for i, (typ, d, l) in enumerate((('osos', devoff, P.apple_len), ('aupd', aupd, ln))):
+        e = X.ENTRY + 40 * i
+        buf[e:e + 4] = b'!ATA'
+        buf[e + 4:e + 8] = typ.encode()[::-1]
+        struct.pack_into('<II', buf, e + 12, d, l)
+    struct.pack_into('<I', buf, X.ENTRY + 28, X.osos_sum(buf, start, P.apple_len))
+    return bytes(buf)
+
+
 class Sums(unittest.TestCase):
     def test_byte_sum_equals_sum(self):
         """byte_sum (zlib.adler32 in 256-byte pieces) is exactly sum() mod 2**32: all 0xFF (the largest
@@ -311,6 +349,70 @@ class LayoutWrites(unittest.TestCase):
         code, out, dev, _ = self.write('5g', ext, ext, bytes(hibe))
         self.assertIn('ABORT', f'{code} {out}')
         self.assertEqual(dev, ext)
+
+
+class Extension4G(unittest.TestCase):
+    """The iPod 4G 3.1.1's profile: osos not sector-aligned (a word of Apple's after it stays put), aupd
+    the only image after it, its own words and resource root."""
+
+    def test_round_trip_keeps_apples_word_after_osos(self):
+        base = synthetic_4g()
+        lay = X.layout(base)
+        self.assertEqual(lay['profile'].name, '4g')
+        ext = X.extend(base, {'exp-layout'})
+        L = X.layout(ext)
+        self.assertTrue(L['extended'])
+        self.assertEqual([(t, d, l) for t, _, d, l in L['dir']][0], ('osos', 0x4400, 0x380000))
+        self.assertEqual(X.strip(ext), base)
+        self.assertTrue(X.is_current(ext))
+        self.assertEqual(X.verify(ext), {'exp-layout'})
+        p = L['profile']
+        self.assertEqual(struct.unpack_from('<I', ext, L['start'] + p.next_off - 4)[0], 0x00357008)
+        # the startup words point at the new marker, the end after it, Apple's marker is cleared
+        osos = ext[L['start']:L['start'] + p.osos_len]
+        h = X.read_header(osos)
+        marker = h['end'] - 4
+        self.assertEqual(osos[marker:marker + 4], X.MARKER)
+        for o in (0x2E8, 0x4A8):
+            self.assertEqual(struct.unpack_from('<I', osos, o)[0], 0x04000000 + marker)
+        self.assertEqual(struct.unpack_from('<I', osos, 0xE8)[0], h['end'])
+        self.assertEqual(osos[0x356F10:0x356F14], bytes(4))
+        self.assertLess(h['end'], p.data_limit - 0x10000)
+        # aupd moved, its bytes the same
+        off, ln, shift = X.moved_block(ext)
+        boff, bln, _ = X.moved_block(base)
+        self.assertEqual((ln, shift), (bln, 0x380000 - p.next_off))
+        self.assertEqual(ext[off:off + ln], base[boff:boff + bln])
+
+    def test_only_its_features_and_apples_words(self):
+        base = synthetic_4g()
+        with self.assertRaises(X.ExtensionError):             # (the dark mode's pictures: the iPod Video's)
+            X.extend(base, {'exp-darkbg'})
+        wrong = bytearray(base)
+        struct.pack_into('<I', wrong, 0x4600 + 0x2E8, 0x04356F14)                # not Apple's word
+        struct.pack_into('<I', wrong, X.ENTRY + 28, X.osos_sum(wrong, 0x4600, 0x356F14))
+        with self.assertRaises(X.ExtensionError):
+            X.extend(bytes(wrong), {'exp-layout'})
+
+    def test_layout_change_written_and_back(self):
+        base = synthetic_4g()
+        ext = X.extend(base, {'exp-layout'})
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = os.path.join(tmp, 'device')
+            for a, b in ((base, ext), (ext, base)):
+                write_fd.SEC = 0x200
+                with open(dev, 'wb') as f:
+                    f.write(a)
+                fd = os.open(dev, os.O_RDWR)
+                try:
+                    with redirect_stdout(io.StringIO()) as out:
+                        limit, cap, last = write_fd.plan('4g', a, b, 'FROM', 'TO')
+                        write_sectors.apply(fd, a, b, limit, 'FROM', 'TO', 0x200, cap, last)
+                finally:
+                    os.close(fd)
+                self.assertIn('layout change', out.getvalue())
+                with open(dev, 'rb') as f:
+                    self.assertTrue(f.read() == b, 'the device file does not hold the target')
 
 
 if __name__ == '__main__':

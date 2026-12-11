@@ -129,6 +129,10 @@ MODELS = {
         'osos_len': 0x356F14,
         'input': 'ipod_fw_backup.bin',
         'output': 'ipod_fw_patched.bin',
+        # Can hold the extension too (scripts/extension.py, profile 4g): its layout test and the Now Playing
+        # menu with Apple's own rows (Shuffle, Repeat, Sleep Timer; nowplaying.changes_4g).
+        'extension': True,
+        'extension_features': ('exp-layout', 'npmenu'),
         'patches': {
             'title': {
                 # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
@@ -1046,9 +1050,13 @@ def rename_bytes(name, p):
     return raw.ljust(len(old), b'\0'), None
 
 
-def nowplaying_rows():
-    """The Now Playing menu's rows (scripts/nowplaying.py ROWS)."""
-    return [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
+def nowplaying_rows(model=None):
+    """The Now Playing menu's rows on this model (scripts/nowplaying.py ROWS; the 4G: ROWS_4G, Apple's own
+    rows only)."""
+    rows = [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
+    if model == '4g':
+        rows = [r for r in rows if r in ('shuffle', 'repeat', 'sleep')]
+    return rows
 
 def permute_shown(buf, p):
     """How many of a 'permute' patch's rows the menu shows (its count, the u32 before the rows: 1 up to
@@ -1292,20 +1300,27 @@ def main():
             ext_ok = True
         except extension.ExtensionError:
             ext_ok = False              # e.g. another firmware build: then no extension features
+        # what the extension offers on this model (the iPod Video: the Now Playing menu and the dark
+        # mode's pictures; the 4G so far only the layout's own test)
+        offered = set(m.get('extension_features', ('npmenu', 'exp-darkbg')))
         if ext_ok or ext_have:
-            if 'exp-layout' in ext_have:        # (the layout's own test, retired: offered only to take it off)
-                experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos 256 KiB longer, images moved; '
+            # the layout's own test: retired on the iPod Video (offered only to take it off), the 4G's
+            # first device test of its extension
+            if 'exp-layout' in ext_have or 'exp-layout' in offered:
+                experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos longer, the images after it moved; '
                                                       'scripts and menus read from copies), no visible change',
                                               'experimental': True, 'extension': True, 'edits': [], 'context': []}
-            patches = dict(patches, npmenu={
-                'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
-                        'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
-            experimental['exp-darkbg'] = {'desc': 'Test: dark mode pictures: dark title bar, progress and scroll bars, '
-                                                  'icons in the accent or light (use with exp-dark); most in Apple\'s '
-                                                  'place, Apple\'s kept on the iPod',
-                                          'experimental': True, 'extension': True, 'edits': [], 'context': [],
-                                          'pictures': darkmode.APPLE_SHA256}
-            ext_names = {'exp-layout', 'npmenu', 'exp-darkbg'}
+            if 'npmenu' in offered:
+                patches = dict(patches, npmenu={
+                    'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
+                            'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
+            if 'exp-darkbg' in offered:
+                experimental['exp-darkbg'] = {'desc': 'Test: dark mode pictures: dark title bar, progress and scroll bars, '
+                                                      'icons in the accent or light (use with exp-dark); most in Apple\'s '
+                                                      'place, Apple\'s kept on the iPod',
+                                              'experimental': True, 'extension': True, 'edits': [], 'context': [],
+                                              'pictures': darkmode.APPLE_SHA256}
+            ext_names = {'exp-layout'} | (offered & {'npmenu', 'exp-darkbg'})
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')
@@ -1333,7 +1348,7 @@ def main():
     if flag:
         say(f'aupd  : {"in the boot ROM (flag 1)" if orig[flag] == 1 else "waiting to be flashed at the next start (flag 0)"}')
     if ext_have:
-        say(f'extension: {", ".join(sorted(ext_have))} (osos 0x{extension.OSOS_LEN:x} bytes on the iPod; '
+        say(f'extension: {", ".join(sorted(ext_have))} (osos 0x{extension.layout(orig_full)["profile"].osos_len:x} bytes on the iPod; '
             f'everything here is judged without it)')
     states = all_states(orig, patches)
     # where Apple's original pictures are saved (the first: where new ones go)
@@ -1358,7 +1373,8 @@ def main():
               'checksum_offset': CHK_OFF, 'part_size': len(orig), 'images': images(orig),
               'extension': sorted(ext_have), 'images_on_ipod': images(orig_full),
               'dark_accent': dark_accent, 'dark_accents': list(darkmode.ACCENTS),
-              'npmenu_rows': [r for r in nowplaying_rows() if extension.NP_HIDE + r not in ext_have]
+              'npmenu_rows_available': nowplaying_rows(model) if 'npmenu' in patches else None,
+              'npmenu_rows': [r for r in nowplaying_rows(model) if extension.NP_HIDE + r not in ext_have]
                              if 'npmenu' in ext_have else None,
               'patches': {n: {'state': states[n], 'desc': p['desc'],
                               **({'name': (rename_name(orig, p) or b'').rstrip(b'\0').decode('ascii', 'replace')} if 'rename' in p else {}),
@@ -1614,10 +1630,10 @@ def main():
     if 'npmenu' in ext_final:
         if 'npmenu' in wanted and a.npmenu:
             rows = [r.strip() for r in a.npmenu.split(',') if r.strip()]
-            bad = [r for r in rows if r not in nowplaying_rows()]
+            bad = [r for r in rows if r not in nowplaying_rows(model)]
             if bad or not rows:
-                fail(f'--npmenu: rows are {",".join(nowplaying_rows())} (at least one); not {",".join(bad) or "none"}')
-            hides = {extension.NP_HIDE + r for r in nowplaying_rows() if r not in rows}
+                fail(f'--npmenu: rows are {",".join(nowplaying_rows(model))} (at least one); not {",".join(bad) or "none"}')
+            hides = {extension.NP_HIDE + r for r in nowplaying_rows(model) if r not in rows}
         ext_final |= hides
     out = bytes(buf)
     if ext_final:

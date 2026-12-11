@@ -28,7 +28,7 @@ everything off and press Apply to put Apple's original software back.
 
 | Change | What it does |
 |---|---|
-| **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. With it, **Settings › Clickwheel** (right after About) lists every change Clickwheel made on that iPod, and the Clickwheel version that made them. *iPod Video.* |
+| **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. With it, **Settings › Clickwheel** (right after About) lists every change Clickwheel made on that iPod, and the Clickwheel version that made them. *iPod Video. On the iPod 4th generation: Shuffle, Repeat and Sleep Timer (and Settings › Clickwheel).* |
 | **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them, and untick the ones you don't use to hide them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **A new "Do not disconnect" picture** | Shown while the iPod is connected to your Mac: a drawing of an iPod with its cable instead of Apple's picture, or your own (Option-click the switch). |
@@ -54,7 +54,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 
 | iPod | Software | What you can change |
 |---|---|---|
-| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes |
+| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes, the Now Playing menu (Shuffle, Repeat, Sleep Timer) |
 | iPod photo / iPod color | 1.2.1 | Everything except the catalog order, the clicker choices and the Now Playing menu |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |

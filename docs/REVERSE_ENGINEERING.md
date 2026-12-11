@@ -396,3 +396,71 @@ Pictures are stored uncompressed inside `osos`, each with a small header followe
   started later) plus iPodWizard's 24-bit round trip, which moves 1,861 pixels by 1 colour step.
   `patch.py` accepts the key only when the header decrypts exactly and the decrypted byte sum equals
   the checksum field.
+
+## iPod 4G 3.1.1: the Video's extension and Now Playing menu hooks (Stage 0, 2026-12-11)
+
+Read-only research on a 4G copy (`JQ5110GYQ8U/ipod.bin`), toward the Now Playing menu and Settings ›
+Clickwheel on the 4G. Every hook the Video's `nowplaying.py` / `clickwheelscreen.py` use has a 4G
+counterpart (offsets in osos; the 4G's osos starts at partition `0x4600`, length `0x356F14`).
+
+| What | iPod Video 1.3 | iPod 4G 3.1.1 |
+|---|---|---|
+| Image end (`+0xE8`) | `0x7358C4` (after a `55AA55AA` marker) | `0x356F14` (the osos length; no marker) |
+| Startup words: `0x04000000` + image end | `+0x308`, `+0xDEC` = `0x047358C0` | `+0x2E8`, `+0x4A8` = `0x04356F10` |
+| Firmware data, never reach it | `0x10800004` (word after `+0x308`) | `0x10390004` (`+0x2EC`; the startup code compares the image end with it): about 228 KB above Apple's image |
+| Images after osos | rsrc, aupd, hibe | aupd only (`0x35B600`, `0x109448` bytes); 32 MB partition, 4.6 MB used, last 14 MB empty |
+| Resource root | `0x331DA0`: 3, base, 8 tags | `0x1A507C`: 3, base (`+0x34E4`), 7 tags (no Bits) |
+| Resources | BMap 403, Menu 40, Str 991, TCmd 1 (272 KB), View 619 | BMap 94, Menu 25, Str 550, TCmd 1 (46.8 KB), View 327 |
+| Script functions | 1064 (152–5009) | 616 (154–2460), same bytecode (`nowplaying.script_functions` reads it) |
+| App / renderer / music objects | `0x1392` / `0x1393` / `0x13A4` | `0x099D` / `0x099E` / `0x09AD` |
+| App methods | `0x7C` register key, `0x7D` remove, `0x88` push, `0x93` is top | Video − `0x12`: `0x6A`, `0x6B`, `0x76`, `0x81` |
+| Renderer methods | `0x9D` background | Video − `0x13`: `0x8A` |
+| Keys | hold Center: mode 2, key `0x6F`; wheel `0x57`/`0x58` | the same codes |
+| Title / show view | 4020 (`0xFB4`), 3981 (`0xF8D`) | `0x76B`, `0x74A` |
+| Background picture | `0x5FBA` | `0x261D` |
+| Now Playing activation | 4244 (`0x1094`) | 2015 (`0x7DF`), same structure (`0x7C6`, `0x761(0x7DD)`, background, `0x74A(0x2626)`) |
+| Now Playing family (wheel → handler) | 4239, 4248, 4252, 4255, 4256 → 4253 | 2011, 2019, 2026, 2030 → `0x7E9` |
+| Settings menu | `Menu 0x6016` (18 rows) | `Menu 0x278D` (15 rows; About row 0, Legal 13) |
+| Row layout (40 bytes) | cmd `+12`, cond+label `+24`, arrow `+28` (`0x00085ECC`), label `+32` | cmd `+12`, cond+label `+20`, arrow `+24`/`+28` (`0x25AE`, `8`), label `+32` |
+| About | 4023: title, push 4024, 4005(3973) | 1902: `0x76B(0x80, …)`, `APP.0x76(1903)`, `0x75D(0x744)` |
+| Toggle row command (Shuffle, Repeat, Clicker) | 4320 | 2155 |
+| Settings screen | opener 4305, screen 4306 (`0x9D(0x5FBA)`, `3981(0x6017)`) | screen 2139 (`0x8A(0x261D)`, `0x74A(0x278E)`) |
+| Settings view / list / root view | `0x6017` / `0xFFFFFE85` / `0x5E15` | `0x278E` / `0xFFFFFF09` / `0x250D` |
+
+Still to find (Stage 1): the Settings opener script, the Sleep Timer row (string `0xFFFFFF56`), the
+picked-label script, and whether the 4G loader checks anything else about osos's length. The Browse rows
+and On-The-Go need native code like `actions.c`, researched anew for the 4G (ARMv4, other addresses).
+
+### Stage 2a: what Browse needs on the 4G (2026-12-11, read-only)
+
+The Video's Browse (`scripts/nowplaying/actions.c`) hooks the music screen's four select methods and,
+for a negative "operation" from the menu's scripts, browses to the playing song's name. On the 4G:
+
+| What | iPod Video 1.3 | iPod 4G 3.1.1 |
+|---|---|---|
+| Select methods (scripts) | `MUSIC.0x10F`–`0x112` (artist, composer, album, genre) | `MUSIC.0xE8`–`0xEB` (Video − `0x27`; descriptors 141–144 at `0x1E03D4`, argc 1) |
+| Hook points | member records `0x4FCD68`/`70`/`78`/`80` (8 bytes) | native table words `0x1E0060`/`64`/`68`/`6C` (4 bytes; native = descriptor + 15) |
+| Apple's select functions `(ui, row)` | `0x1E969C`, `0x1EA5EC`, `0x1E8E04`, `0x1E8E80` | `0xC560C`, `0xC593C`, `0xC5430`, `0xC5FFC` |
+| Query | `ui+0x1C` | `ui+0x1C` |
+| Selected row in the music screen | `ui+0x3F0`/`3F4`/`3F8`/`3FC` | `ui+0x1828`/`182C`/`1830`/`1834` |
+| Mode byte (artist 5, composer 7, album 9, genre 3) | `ui+0x48D` | `ui+0x18A5` (the same numbers; "All" 4 / 6 / 5 or 8 / 2) |
+| Reset the browse selections | `0xB29B0(query, 0)` and others | `MUSIC.0xE2` = `0xC6198(ui)`: `0xC6724(query, 0)`, `ui+0x1824` = −1, mode 0 |
+| Count (builds the list), its field | `0x9DEC4` … | artist `0x7157C` → `q+0xA90`; composer `0x71680` → `q+0xA98`; album `0x714F8` → `q+0xAA0`; genre `0x7170C` → `q+0xA88` |
+| Name of row *i* `(query, i, buffer)` | `0x9CABC`, `0x9CCC4`, `0x9C9FC`, `0x9CE04` | `0x6E60C`, `0x6E774`, `0x6E5D0`, `0x6E81C` |
+| Setter `(query, i)` (row → filter, invalidations) | (the Video's code sets the filter itself) | `0xC5594`, `0xC58C4`, `0xC53C0`, `0xC5F78` |
+| Filter (UTF-16, length first) | `q+0x228`/`428`/`628`/`28` | `q+0x270`/`470`/`670`/`70` (Video + `0x48`) |
+| Query row fields | | `q+0x60`/`64`/`68`/`5C` |
+| Invalidations after a filter | `0xA3450` (not album), `0xA36B4`, `0xA376C`, `0xA37A8`; genre also `0xA34B8`, `0xA3504` | `0x91120` (not album), `0x9125C`, `0x9129C`, `0x912C4`; genre also `0x91158`, `0x91190` (the setters call them) |
+| Track name getters `(track, buffer)` | artist `0x9F8F0` (`+0x2C`), composer `0x9F9D4` (`+0x3C`), album `0x9F8A4` (`+0x34`), genre `0x9FB8C` (`+0x40`); lookup `0x9F0C4` | artist `0x785F0` (`+0x28`), composer `0x786D4` (`+0x38`), album `0x785A4` (`+0x30`), genre `0x78840` (`+0x3C`); lookup `0x76C90` (every field Video − 4) |
+
+So on the 4G Browse can be simpler than the Video's: reset (`0xC6198`), find the playing song's name in
+Apple's list (count, then name of row *i*), and call Apple's own select function with that row, as a
+pick from the list does. 
+
+**The playing song** (from the music screen's "%d of %d", string `0x3328`, formatted in its property
+function at `0x74ED0`): the count is `0x7179C(query)` = the playing list `query+0x44`, its header `+0x24`,
+the halfword at `+0x2E`; the position is `0x6BAB4(query)` + 1: the player `[[query]+4]+0x2A8`, which must hold
+the playing list in its first word, then `0x7205C(player, order, 0)` with the order from `0x6BD90`
+(the list's byte `+0xE4` bit 0: shuffle 2, else 1; as the Video's `queue+0xEC`). The playing track is
+most likely `player+0x20`: Apple's database code passes it to its track-record copy (`0xE1C20`, which
+calls all four name getters) at `0xA8F1C`. To be confirmed in the emulator (Stage 2b). Then On-The-Go.

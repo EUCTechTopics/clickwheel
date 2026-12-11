@@ -357,3 +357,103 @@ def changes(osos, resource, keys, hidden=frozenset()):
         if any(k in keys(tag) for k in new if k != 0x5E15):
             raise ValueError('resource id already in use')
     return updates, scripts
+
+
+# ---------------------------------------------------------------------------------------------
+# The iPod 4G 3.1.1: the same menu with Apple's own rows only (Shuffle, Repeat, Sleep Timer); Browse and
+# On-The-Go need native code written for the 4G (docs/REVERSE_ENGINEERING.md, "iPod 4G 3.1.1": every
+# Video script here has its 4G counterpart listed there).
+
+ROWS_4G = ('shuffle', 'repeat', 'sleep')
+OPEN_4G, SCREEN_4G = 2539, 2540         # (the 4G's table ends at 2535; clickwheelscreen.py uses 2536-2538)
+G4 = dict(app=0x099D, renderer=0x099E, register=0x6A, remove=0x6B, push=0x76, set_background=0x8A,
+          title=0x76B, show_view=0x74A, after_push=0x79E, background=0x261D,
+          reset_controls=2030,           # the Video's 4252
+          swallow_release=1888,          # 4008: the pending Center release goes here
+          menu_keys=1892,                # 4012
+          activate=2015, cleanup=2019,   # 4244, 4239
+          settings_menu=0x278D, settings_view=0x278E, list_view=0xFFFFFF09, list_at=0x5C, root_view=0x250D,
+          clock_menu=0x4581, sleep_command=2160, setting_group=0x2780, label_at=20)
+
+
+def changes_4g(osos, resource, keys, hidden=frozenset()):
+    """(resource updates, script updates) of the Now Playing menu on the 4G, as changes() for the Video."""
+    F = G4
+    if set(hidden) - set(ROWS_4G) or set(ROWS_4G) <= set(hidden):
+        raise ValueError(f'rows to hide: {sorted(hidden)} (at least one of {", ".join(ROWS_4G)} must show)')
+    finish = b'\x43\x05'
+    title = call(F['title'], integer(0x80), integer(VIEW))
+    # Hold Center: Now Playing's own controls back to normal, the title, push the screen, and let the pending
+    # Center release go to Apple's swallow script (so it doesn't pick a row): the Video's OPEN.
+    opening = (call(F['reset_controls'], b'\x42') + title + method(F['push'], symbol(SCREEN_4G), owner=F['app'])
+               + method(F['register'], integer(3), integer(0x6F), symbol(F['swallow_release']), owner=F['app']) + finish)
+    screen = (call(F['menu_keys']) + call(F['after_push'])
+              + method(F['set_background'], integer(F['background']), owner=F['renderer'])
+              + call(F['show_view'], integer(VIEW)) + finish)
+    original = script_functions(resource('TCmd', 0x2380))
+    if {OPEN_4G, SCREEN_4G} & set(original):
+        raise ValueError('script ids already in use')
+    scripts = {OPEN_4G: make_record(OPEN_4G, opening, parameters=1),
+               SCREEN_4G: make_record(SCREEN_4G, screen, parameters=1)}
+    # Now Playing's activation registers hold Center; its cleanup removes it (the Video's 4244 / 4239).
+    for atom, prefix in ((F['activate'], method(F['register'], integer(2), integer(0x6F), symbol(OPEN_4G), owner=F['app'])),
+                         (F['cleanup'], method(F['remove'], integer(2), integer(0x6F), owner=F['app']))):
+        r = original[atom]
+        argc, locals_ = struct.unpack_from('<2H', r, 2)
+        size = struct.unpack_from('<H', r, 8)[0]
+        scripts[atom] = make_record(atom, prefix + r[10:10 + size], parameters=argc, locals_=locals_)
+
+    label_at = F['label_at']
+
+    def unconditional(r):           # shown always: no visibility condition (the halfword after the label)
+        r = bytearray(r)
+        struct.pack_into('<I', r, 4, 0x22)
+        struct.pack_into('<H', r, label_at + 2, 0)
+        return bytes(r)
+
+    settings = records(resource('Menu', F['settings_menu']))
+    built = {}
+    # Shuffle and Repeat: Apple's own Settings rows (setting 0x27B5 / 0x27B9 in group 0x2780), toggled in
+    # place by their command (2155)
+    for name, index, prop in (('shuffle', 2, 0x27B5), ('repeat', 3, 0x27B9)):
+        r = settings[index]
+        if (u32(r, 24), u32(r, 28)) != (prop, F['setting_group']) or u32(r, 12) != 2155 * 4 + 2:
+            raise ValueError(f'unexpected Settings row {index}')
+        built[name] = unconditional(r)
+    # Sleep Timer: Apple's row in the Clock menu (command 2160, setting 0x27D9 and its choices)
+    sleep = [r for r in records(resource('Menu', F['clock_menu'])) if u32(r, 12) == F['sleep_command'] * 4 + 2]
+    if len(sleep) != 1 or (u32(sleep[0], 24), u32(sleep[0], 28)) != (0x27D9, F['setting_group']):
+        raise ValueError('unexpected Sleep Timer row')
+    built['sleep'] = unconditional(sleep[0])
+    rows = [built[n] for n in ROWS_4G if n not in hidden]
+
+    updates = {'View': {}, 'Menu': {}, 'Str ': {}}
+    # A copy of Apple's Settings screen (View 0x278E: container + list 0xFFFFFF09, row view 0x278D) pointing
+    # at the new list and menu
+    parts = [bytearray(r) for r in records(resource('View', F['settings_view']))]
+    lv = F['list_view']
+    for part, at, apple in ((0, F['list_at'], lv), (1, 0x0C, lv & 0xFFFF), (1, 0x14, lv)):
+        if u32(parts[part], at) != apple:
+            raise ValueError('unexpected Settings view layout')
+        struct.pack_into('<I', parts[part], at, LIST)
+    child = bytearray(resource('View', lv))
+    if u32(child, 16) != F['settings_menu']:
+        raise ValueError('unexpected Settings list view')
+    struct.pack_into('<I', child, 16, MENU)
+    updates['View'][VIEW] = struct.pack('<I', len(parts)) + b''.join(parts)
+    updates['View'][LIST] = bytes(child)
+    updates['View'][MENU] = resource('View', F['settings_menu'])     # the row widget
+    updates['Menu'][MENU] = struct.pack('<I', len(rows)) + b''.join(rows)
+    root = records(resource('View', F['root_view']))
+    template = [r for r in root if u32(r, 12) == F['settings_view']]
+    if len(template) != 1:
+        raise ValueError('unexpected root view')
+    r = bytearray(template[0])
+    struct.pack_into('<I', r, 12, VIEW)
+    root.append(bytes(r))
+    updates['View'][F['root_view']] = struct.pack('<I', len(root)) + b''.join(root)
+    updates['Str '][VIEW] = b'Now Playing\0'
+    for tag, new in updates.items():
+        if any(k in keys(tag) for k in new if k != F['root_view']):
+            raise ValueError('resource id already in use')
+    return updates, scripts

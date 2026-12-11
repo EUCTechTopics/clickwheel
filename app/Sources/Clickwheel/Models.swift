@@ -94,7 +94,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
-        case .catalog, .clicker, .npmenu, .musicorder: return model?.isVideo == true
+        case .catalog, .clicker, .musicorder: return model?.isVideo == true
+        case .npmenu: return model?.isVideo == true || model == .g4      // (the 4G: Apple's own rows only)
         case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
         }
@@ -368,6 +369,8 @@ struct PatchReport: Decodable {
     let patchable: Bool?
     /// The Now Playing menu's rows on the iPod (nil: the menu isn't on it).
     let npmenu_rows: [String]?
+    /// The rows the Now Playing menu can have on this firmware (the 4G: Shuffle, Repeat, Sleep Timer).
+    let npmenu_rows_available: [String]?
     /// The accent of the dark mode experiment on the iPod (nil: none), and the accents there are.
     let dark_accent: String?
     let dark_accents: [String]?

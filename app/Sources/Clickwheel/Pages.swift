@@ -638,7 +638,9 @@ struct ChangeRow: View {
                 }
                 Text(state.isCustom(patch)
                      ? "Your iPod has its own picture here, put on with another tool (such as iPodWizard). Clickwheel leaves it as it is."
-                     : patch.plainBlurb)
+                     : patch == .npmenu && state.model == .g4
+                        ? "Change Shuffle or Repeat, or set the Sleep Timer."      // (Apple's own rows only)
+                        : patch.plainBlurb)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if state.originalMissing(patch) {
@@ -675,8 +677,8 @@ struct ChangeRow: View {
                 } else if patch == .npmenu && on {
                     HStack(spacing: 8) {
                         // (short and the same length, so the button and its panel stay in place)
-                        Text(state.npRows.count == AppState.npRowIDs.count ? "Shows all \(AppState.npRowIDs.count) options."
-                             : "Shows \(state.npRows.count) of \(AppState.npRowIDs.count) options.")
+                        Text(state.npRows.count == state.npRowIDs.count ? "Shows all \(state.npRowIDs.count) options."
+                             : "Shows \(state.npRows.count) of \(state.npRowIDs.count) options.")
                             .font(.callout).foregroundStyle(.secondary)
                             .monospacedDigit()
                         Button("Options…") { showRows = true }
@@ -1095,7 +1097,7 @@ struct NowPlayingRows: View {
             Text("Hold the center button on Now Playing. Show these options:")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(AppState.npRowIDs, id: \.self) { id in
+            ForEach(state.npRowIDs, id: \.self) { id in
                 let rows = state.npRows
                 Toggle(state.npRowLabel(id), isOn: Binding(
                     get: { rows.contains(id) },

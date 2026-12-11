@@ -337,6 +337,20 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   headers have none: all rows).
 - The hidden experiment `exp-layout` makes the same layout with only unchanged copies (the device
   test of the layout).
+- **The iPod 4G 3.1.1** has the same scheme (`extension.PROFILES`, one profile per firmware layout,
+  chosen by Apple's osos length): osos `0x356F14` bytes ends with its `55AA55AA` marker at `0x356F10`,
+  the words are `+0xE8` and the startup words `+0x2E8` / `+0x4A8`, the resource root is at `0x1A507C`
+  (7 tags), and the firmware's data starts at `0x10390000`, so the extended osos is `0x380000` bytes
+  (header at `0x357000`, 168 KiB). osos isn't sector-aligned: Apple's word between its end and aupd's
+  sector stays where it is. Only aupd follows it (moved by `0x29000`). Features: `exp-layout` (shown on
+  the 4G in the app's Experiments list), Settings › Clickwheel (`clickwheelscreen.FIRMWARE['4g']`) and
+  the Now Playing menu with Apple's own rows only, Shuffle, Repeat and Sleep Timer
+  (`nowplaying.changes_4g`: the Video's scripts' 4G counterparts, no native code; Browse and On-The-Go
+  need native code written for the 4G). The emulator runs only the Video's firmware: the 4G's builds are
+  checked byte for byte against Apple's own scripts and rows (docs/REVERSE_ENGINEERING.md, "iPod 4G
+  3.1.1"; tests `Extension4G` in tests/test_extension.py, tests/test_clickwheelscreen.py,
+  tests/test_nowplaying_4g.py).
+  Device-tested on a 4G (2026-12-11): it starts and works with the layout.
 
 **Developer toolchain** (not needed for the app or the normal tests): `.venv-dev/` holds Python 3.13
 (the archive `app/bundle_python.sh` downloads) with `ziglang` (for `ld.lld`), `pyelftools` and

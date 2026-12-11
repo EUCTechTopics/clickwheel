@@ -915,7 +915,9 @@ final class AppState {
     // MARK: the Now Playing menu's rows (patch.py --npmenu ROWS)
 
     /// Every row of the Now Playing menu, in its order (scripts/nowplaying.py ROWS).
-    static let npRowIDs = ["album", "artist", "composer", "label", "shuffle", "repeat", "sleep", "otg"]
+    static let allNPRowIDs = ["album", "artist", "composer", "label", "shuffle", "repeat", "sleep", "otg"]
+    /// The rows it can have on this iPod (patch.py says: the 4G has Apple's own rows only).
+    var npRowIDs: [String] { check?.npmenu_rows_available ?? Self.allNPRowIDs }
     /// What a row says on the iPod (Browse Producer with the Composers → Producers rename, Browse Label
     /// with Genres → Labels).
     func npRowLabel(_ id: String) -> String {
@@ -935,12 +937,12 @@ final class AppState {
     /// The rows on the iPod now (nil: the menu isn't on it).
     var npRowsOnIPod: [String]? { check?.npmenu_rows }
     /// The rows Apply puts on the iPod: the chosen ones, else the ones there now, else all.
-    var npRows: [String] { npRowsChosen ?? npRowsOnIPod ?? Self.npRowIDs }
+    var npRows: [String] { npRowsChosen ?? npRowsOnIPod ?? npRowIDs }
     func setNPRow(_ id: String, _ on: Bool) {
         var rows = Set(npRows)
         if on { rows.insert(id) } else { rows.remove(id) }
         guard !rows.isEmpty else { return }          // at least one row
-        npRowsChosen = Self.npRowIDs.filter(rows.contains)
+        npRowsChosen = npRowIDs.filter(rows.contains)
         flashed = nil
         schedulePlan()
     }
@@ -1053,8 +1055,11 @@ final class AppState {
     /// Dark mode (scripts/darkmode.py): its layouts (exp-dark) and pictures (exp-darkbg), one switch in the
     /// list for everyone (no longer behind the Experiments setting); the iPod Video only.
     static let darkParts = ["exp-dark", "exp-darkbg"]
-    /// The experiments the developer list shows (dark mode has its own switch; exp-layout only to take it off).
-    var devExperimentNames: [String] { experimentNames.filter { !Self.darkParts.contains($0) && $0 != "exp-layout" } }
+    /// The experiments the developer list shows (dark mode has its own switch; exp-layout, the extension's
+    /// layout test, only on the iPod 4G, whose extension is new: on the iPod Video it only comes off).
+    var devExperimentNames: [String] {
+        experimentNames.filter { !Self.darkParts.contains($0) && ($0 != "exp-layout" || model == .g4) }
+    }
     var darkAvailable: Bool { model?.isVideo == true && check?.patches?["exp-dark"] != nil }
     var darkMode: Bool { selectedExperiments.contains("exp-dark") }
     func setDarkMode(_ on: Bool) {
@@ -1118,11 +1123,6 @@ final class AppState {
     var stage: Stage?
     var progress: Double?
     var working: Bool { !stages.isEmpty }
-    /// While a write is paced (see `paced`), the script's own progress only sets these flags.
-    private var pacing = false
-    private var paceVerify = false
-    private var paceDone = false
-    /// A big write (the extension switched on or off moves the images after osos): its real progress
     /// The music database can't be changed now: Clickwheel works on the iPod's firmware, other than only
     /// reading it (a read, like the one on connect, never unmounts the music volume: Make Mixes, Prepare for
     /// Sync and the catalog order go ahead meanwhile).
@@ -1130,6 +1130,11 @@ final class AppState {
     /// What a music database change is doing (Mixes, Prepare for Sync, the catalog order): kept apart from
     /// `busy`, the firmware's status, since both can run at once.
     var mixBusy: String?
+    /// While a write is paced (see `paced`), the script's own progress only sets these flags.
+    private var pacing = false
+    private var paceVerify = false
+    private var paceDone = false
+    /// A big write (the extension switched on or off moves the images after osos): its real progress
     /// (write_sectors' "writing: k/n" lines) and whether the last write was one.
     private var writeFraction: Double = 0
     var lastWriteMovedLayout = false
@@ -1292,13 +1297,13 @@ final class AppState {
                     self.progress = readsTwice ? (second ? 0.5 : 0) + n / total / 2 : n / total
                 } else if line.hasPrefix("Reading the iPod a second time") {
                     self.busy = "Comparing with a second read"
+                } else if line.hasPrefix("Same as the last verified copy"), readsTwice {
+                    self.progress = 1                   // (no second read: the copy on this Mac is the same)
                 } else if line.hasPrefix("layout change") {
                     self.lastWriteMovedLayout = true
                 } else if line.contains("to write:") {
                     self.busy = self.lastWriteMovedLayout ? "Making room and writing (about a minute)" : "Writing to your iPod"
                 } else if line.hasPrefix("writing: "), self.pacing {
-                } else if line.hasPrefix("Same as the last verified copy"), readsTwice {
-                    self.progress = 1                   // (no second read: the copy on this Mac is the same)
                     let p = line.dropFirst(9).split(separator: "/").compactMap { Double($0) }
                     if p.count == 2, p[1] > 0 { self.writeFraction = p[0] / p[1] }
                 } else if line.hasPrefix("readback") {

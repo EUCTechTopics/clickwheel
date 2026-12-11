@@ -183,7 +183,8 @@ class RealBackups(unittest.TestCase):
                 copy, table = (N.script_functions(tcmd(b)) for b in (p, X.strip(p)))
                 self.assertEqual({k: v for k, v in copy.items() if k in table}, table,
                                  f'{n}: the copy differs from the patched table')
-                self.assertEqual(set(copy) - set(table), {C.OPEN, C.SCREEN, C.NOTHING})
+                screen = set(C.FIRMWARE['4g' if X.layout(p)['profile'].name == '4g' else 'video']['scripts'])
+                self.assertEqual(set(copy) - set(table), screen)
                 self.assertNotEqual(tcmd(p), tcmd(read(ext)), f'{n}: the copy did not change')
 
         # catalog: its code stays where it is, now inside the image (before the new logical end)
@@ -209,7 +210,14 @@ class RealBackups(unittest.TestCase):
             self.assertEqual(build('--model', model, '-i', go('ext-logo-chk.bin', go('ext-logo2.bin', ext, '--logo'), '--labels'),
                                    '--check')['patches']['logo']['state'], 'applied')
 
-        # the Now Playing menu: on with every tweak, then off again; the label follows Producers
+        # writing: stock -> extension -> stock on a file standing in for the iPod
+        self.write_file(model, read(stock), read(ext), tmp)
+        self.write_file(model, read(ext), read(stock), tmp)
+
+        # the iPod Video's Now Playing menu (Browse, On-The-Go): on with every tweak, then off again; the label
+        # follows Producers. (The 4G's, with Apple's own rows only: tests/test_nowplaying_4g.py.)
+        if model not in ('5g', '55g'):
+            return
         np = go('np.bin', stock, '--exact', '--npmenu', *on)
         rep = build('--model', model, '-i', np, '--check')
         self.assertTrue(rep['patchable'], rep)
@@ -277,10 +285,6 @@ class RealBackups(unittest.TestCase):
         r = build('--model', model, '-i', ext, '-o', os.path.join(tmp, 'ext-np.bin'), '--npmenu')
         self.assertTrue(r['ok'], r)
         self.assertFalse(r['layout_change'])
-
-        # writing: stock -> extension -> stock on a file standing in for the iPod
-        self.write_file(model, read(stock), read(ext), tmp)
-        self.write_file(model, read(ext), read(stock), tmp)
 
     def write_file(self, model, a, b, tmp, layout=True):
         sec = 0x800 if model == '55g' else 0x200

@@ -34,6 +34,23 @@ ABOUT_COMMAND, ABOUT_LABEL = 4023, 0xFF7B
 PLAIN = 0x7A010000          # what Apple's leaf rows (Cancel, Reset, Shuffle Songs) have where About has its arrow
 BACKGROUND = 0x5FBA
 
+# Apple's numbers per firmware (the 4G's from docs/REVERSE_ENGINEERING.md, "iPod 4G 3.1.1"): the Settings
+# menu, screen, list and root view, where the screen names its list, the About row (command, label), the
+# objects and methods the scripts use (app, renderer, push a screen, set the background), Apple's title,
+# after-push and show-view scripts, the background, the new scripts' ids (above the table's highest), and
+# the row's fields: the label halfword (its visibility condition after it), and the words that hold
+# the arrow (what a leaf row has there instead).
+FIRMWARE = {
+    'video': dict(settings_menu=SETTINGS_MENU, settings_view=SETTINGS_VIEW, list_view=0xFFFFFE85, list_at=0x64,
+                  root_view=ROOT_VIEW, about=(ABOUT_COMMAND, ABOUT_LABEL), app=0x1392, renderer=0x1393,
+                  push=0x88, set_background=0x9D, title=4020, after_push=4073, show_view=3981,
+                  background=BACKGROUND, scripts=(OPEN, SCREEN, NOTHING), label_at=24, plain={28: PLAIN}),
+    '4g': dict(settings_menu=0x278D, settings_view=0x278E, list_view=0xFFFFFF09, list_at=0x5C,
+               root_view=0x250D, about=(1902, 0xFF97), app=0x099D, renderer=0x099E,
+               push=0x76, set_background=0x8A, title=0x76B, after_push=0x79E, show_view=0x74A,
+               background=0x261D, scripts=(2536, 2537, 2538), label_at=20, plain={24: 0, 28: 0x5001}),
+}
+
 
 def _load(name, file):
     """A module of scripts/ by its path (the app runs Python isolated, -I: the folder isn't on sys.path)."""
@@ -74,7 +91,7 @@ def version_on(partition):
         lay = X.layout(partition)
         if not lay['extended']:
             return None
-        osos = bytes(partition[lay['start']:lay['start'] + X.OSOS_LEN])
+        osos = bytes(partition[lay['start']:lay['start'] + lay['profile'].osos_len])
         text = X.resource(osos, 'Str ', S_ROWS).split(b'\0')[0].decode('ascii')
     except (X.ExtensionError, UnicodeDecodeError, struct.error):
         return None
@@ -101,8 +118,10 @@ def lines(partition, features, built_by=None):
         return None
     if built_by is not None and not BUILT_BY.fullmatch(built_by):
         raise ValueError(f'not a version: {built_by!r}')
-    start = _load('extension', 'extension.py').layout(partition)['start']
-    accent = darkmode.accent_on(partition, start)
+    lay = _load('extension', 'extension.py').layout(partition)
+    start = lay['start']
+    # (the dark mode: the iPod Video's only)
+    accent = darkmode.accent_on(partition, start) if lay['profile'].name in ('5g', '55g') else None
     dark = accent and patch.state(partition, {'edits': darkmode.edits(accent, start), 'context': []}) == 'applied'
     out = [VERSION_ROW + built_by] if built_by else []
     for n in NAMES:
@@ -128,74 +147,83 @@ def lines(partition, features, built_by=None):
     return out if len(out) > bool(built_by) else out + ['No changes']
 
 
-def changes(resource, keys, script_ids, rows):
+def changes(resource, keys, script_ids, rows, firmware='video'):
     """(resource updates {tag: {key: payload}}, script updates {id: record}) for the screen with these
     rows. resource(tag, key) -> the payload in use (Apple's, or another feature's update); keys(tag) ->
-    Apple's keys; script_ids: the script functions there are already."""
+    Apple's keys; script_ids: the script functions there are already; firmware: a key of FIRMWARE."""
     N = _load('nowplaying', 'nowplaying.py')
+    F = FIRMWARE[firmware]
+    s_open, s_screen, s_nothing = F['scripts']
     if not rows or len(rows) > MAX_ROWS:
         raise ValueError(f'{len(rows)} rows')
-    if {OPEN, SCREEN, NOTHING} & set(script_ids):
+    if {s_open, s_screen, s_nothing} & set(script_ids):
         raise ValueError('script ids already in use')
     finish = b'\x43\x05'
     scripts = {
-        # as Apple's 4305 opens Settings: the title, push the screen script, 4073
-        OPEN: N.make_record(OPEN, N.call(4020, N.integer(0x80), N.integer(S_TITLE))
-                            + N.method(0x88, N.symbol(SCREEN)) + N.call(4073) + finish, parameters=1),
-        # as Apple's 4306: the background, then the view
-        SCREEN: N.make_record(SCREEN, N.method(0x9D, N.integer(BACKGROUND), owner=N.RENDERER)
-                              + N.call(3981, N.integer(VIEW)) + finish, parameters=1),
-        NOTHING: N.make_record(NOTHING, finish, parameters=1),
+        # as Apple opens Settings (the Video's 4305, the 4G's 2138): the title, push the screen script,
+        # then Apple's after-push script (4073 / 0x79E)
+        s_open: N.make_record(s_open, N.call(F['title'], N.integer(0x80), N.integer(S_TITLE))
+                              + N.method(F['push'], N.symbol(s_screen), owner=F['app']) + N.call(F['after_push'])
+                              + finish, parameters=1),
+        # as Apple's Settings screen (4306 / 2139): the background, then the view
+        s_screen: N.make_record(s_screen, N.method(F['set_background'], N.integer(F['background']), owner=F['renderer'])
+                                + N.call(F['show_view'], N.integer(VIEW)) + finish, parameters=1),
+        s_nothing: N.make_record(s_nothing, finish, parameters=1),
     }
-    settings = N.records(resource('Menu', SETTINGS_MENU))
+    settings_menu, label_at = F['settings_menu'], F['label_at']
+    settings = N.records(resource('Menu', settings_menu))
     about = bytearray(settings[0])
-    if (len(about) != 40 or N.u32(about, 12) != ABOUT_COMMAND * 4 + 2
-            or struct.unpack_from('<H', about, 24)[0] != ABOUT_LABEL or N.u32(about, 32) != ABOUT_LABEL):
+    about_command, about_label = F['about']
+    if (len(about) != 40 or N.u32(about, 12) != about_command * 4 + 2
+            or struct.unpack_from('<H', about, label_at)[0] != about_label or N.u32(about, 32) != about_label):
         raise ValueError('unexpected About row in Settings')
 
     def row(command, label, arrow=True):
         r = bytearray(about)
-        struct.pack_into('<I', r, 4, 0x22)                  # no visibility condition (as rows 9 on)
+        struct.pack_into('<I', r, 4, 0x22)                  # no visibility condition (as Apple's later rows)
         struct.pack_into('<I', r, 12, command * 4 + 2)
-        struct.pack_into('<HH', r, 24, label, 0)
+        struct.pack_into('<HH', r, label_at, label, 0)
         struct.pack_into('<I', r, 32, label)
         if not arrow:
             struct.pack_into('<I', r, 4, 0x20)
-            struct.pack_into('<I', r, 28, PLAIN)
+            for at, value in F['plain'].items():
+                struct.pack_into('<I', r, at, value)
         return bytes(r)
 
     updates = {'View': {}, 'Menu': {}, 'Str ': {}}
     # Settings: the Clickwheel row after About
-    settings.insert(1, row(OPEN, S_TITLE))
-    updates['Menu'][SETTINGS_MENU] = struct.pack('<I', len(settings)) + b''.join(settings)
+    settings.insert(1, row(s_open, S_TITLE))
+    updates['Menu'][settings_menu] = struct.pack('<I', len(settings)) + b''.join(settings)
     # The screen: a copy of Apple's Settings screen pointing at the new list and menu
-    parts = [bytearray(r) for r in N.records(resource('View', SETTINGS_VIEW))]
-    for part, at, apple in ((0, 0x64, 0xFFFFFE85), (1, 0x0C, 0xFE85), (1, 0x14, 0xFFFFFE85)):
+    list_view = F['list_view']
+    parts = [bytearray(r) for r in N.records(resource('View', F['settings_view']))]
+    for part, at, apple in ((0, F['list_at'], list_view), (1, 0x0C, list_view & 0xFFFF), (1, 0x14, list_view)):
         if N.u32(parts[part], at) != apple:
             raise ValueError('unexpected Settings view layout')
         struct.pack_into('<I', parts[part], at, LIST)
-    child = bytearray(resource('View', 0xFFFFFE85))
-    if N.u32(child, 16) != SETTINGS_MENU:
+    child = bytearray(resource('View', list_view))
+    if N.u32(child, 16) != settings_menu:
         raise ValueError('unexpected Settings list view')
     struct.pack_into('<I', child, 16, MENU)
     updates['View'][VIEW] = struct.pack('<I', len(parts)) + b''.join(parts)
     updates['View'][LIST] = bytes(child)
-    updates['View'][MENU] = resource('View', SETTINGS_MENU)         # the row widget
-    menu = [row(NOTHING, S_ROWS + i, arrow=False) for i in range(len(rows))]
+    updates['View'][MENU] = resource('View', settings_menu)         # the row widget
+    menu = [row(s_nothing, S_ROWS + i, arrow=False) for i in range(len(rows))]
     updates['Menu'][MENU] = struct.pack('<I', len(menu)) + b''.join(menu)
     # Registered with the root view, like Apple's Settings screen
-    root = N.records(resource('View', ROOT_VIEW))
-    template = [r for r in root if N.u32(r, 12) == SETTINGS_VIEW]
+    root_view = F['root_view']
+    root = N.records(resource('View', root_view))
+    template = [r for r in root if N.u32(r, 12) == F['settings_view']]
     if len(template) != 1:
         raise ValueError('unexpected root view')
     r = bytearray(template[0])
     struct.pack_into('<I', r, 12, VIEW)
     root.append(bytes(r))
-    updates['View'][ROOT_VIEW] = struct.pack('<I', len(root)) + b''.join(root)
+    updates['View'][root_view] = struct.pack('<I', len(root)) + b''.join(root)
     updates['Str '][S_TITLE] = b'Clickwheel\0'
     for i, text in enumerate(rows):
         updates['Str '][S_ROWS + i] = text.encode() + b'\0'
     for tag, new in updates.items():
-        if any(k in keys(tag) for k in new if k not in (SETTINGS_MENU, ROOT_VIEW)):
+        if any(k in keys(tag) for k in new if k not in (settings_menu, root_view)):
             raise ValueError('resource id already in use')
     return updates, scripts

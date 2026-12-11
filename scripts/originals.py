@@ -49,7 +49,8 @@ def firmware(path, model):
 def run(model, fw_path, mac, ipod=None, write=True):
     buf = firmware(fw_path, model)
     patches = dict(patch.MODELS[model]['patches'])
-    if patch.MODELS[model].get('extension'):      # the dark mode's pictures in Apple's place (exp-darkbg)
+    # the dark mode's pictures in Apple's place (exp-darkbg), where the extension has them (the iPod Video)
+    if 'exp-darkbg' in patch.MODELS[model].get('extension_features', ('npmenu', 'exp-darkbg') if patch.MODELS[model].get('extension') else ()):
         patches['exp-darkbg'] = {'pictures': darkmode.APPLE_SHA256}
     folders = {'ipod': ipod, 'mac': mac}
     report = {'ok': True, 'patches': {}, 'copied': [], 'errors': []}
