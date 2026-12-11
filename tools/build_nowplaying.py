@@ -18,7 +18,8 @@ TARGETS = {
     'video': ('actions.c', 'link.ld', 0x736400, 'actions',
               ('actions_artist', 'actions_composer', 'actions_album', 'actions_genre')),
     '4g': ('actions_4g.c', 'link_4g.ld', 0x357400, 'actions_4g',
-           ('actions4g_artist', 'actions4g_composer', 'actions4g_album', 'actions4g_genre')),
+           ('actions4g_artist', 'actions4g_composer', 'actions4g_album', 'actions4g_genre',
+            'catalog4g_albums', 'catalog4g_songs')),
 }
 
 

@@ -1,11 +1,13 @@
 {
   "address": 3503104,
-  "size": 732,
-  "sha256": "f64d93b1a0cbea5c3a8008223ca006cc03802308d021a7531f5c5a25b37c31dd",
+  "size": 836,
+  "sha256": "53f8de1943961e59e06e23660edcb855587c156f0ba2275766e74798e1a70697",
   "symbols": {
     "actions4g_artist": 3503104,
     "actions4g_composer": 3503612,
     "actions4g_album": 3503660,
-    "actions4g_genre": 3503708
+    "actions4g_genre": 3503708,
+    "catalog4g_albums": 3503756,
+    "catalog4g_songs": 3503784
   }
 }

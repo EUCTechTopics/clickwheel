@@ -234,7 +234,7 @@ what's wanted. The app turns one switch off when the other goes on.
 | `0x1B977C` | Main-menu item list |
 | `0x1B9B70` | Shuffle / settings list |
 
-### `--catalog`: a label's albums by catalog number (iPod Video)
+### `--catalog`: a label's albums by catalog number (iPod Video, iPod 4G)
 
 The firmware builds every browse list (albums, artists, …, with the current label/artist/composer
 selection as a filter) in one function, osos `0xD080C`, from a playlist's sorted list for the field:
@@ -272,6 +272,16 @@ change (read-back check, a copy of Finder's database on the iPod), so Prepare fo
 the rest; after a sync the app adds it again (`mixes.py scan` reports `catalog`). Without the list,
 or with no label selected (Albums, Artists ▸ …, Labels ▸ All), nothing changes. How this was found:
 `docs/REVERSE_ENGINEERING.md`, "Browse lists and sort order (iPod Video)".
+
+**On the iPod 4G 3.1.1** it's the same scheme with the 4G's numbers, as an extension feature (`catalog`,
+bit 16; the 4G's image ends at its marker, so there's no padding for the code): Finder writes the same
+sorted lists for the 4G (sort numbers 3, 4, 5, 7, 18, 35, 36), its loader (`0xB7C04`, sort number → slot
+`0x4D234`: 24 → `0x24`, as the Video's) keeps them at playlist `+0x264 + slot × 4` (slot `0x24`: `+0x2F4`).
+The browse-list builder `0x4A1D0` (query in `r5`, playlist `0x6BDAC(query)` in `r8`) picks the album list
+with `mov r11, #6` at `0x4A224`: it becomes `bl catalog4g_albums`; the category switch `0x79418`
+(category at `query+0xA74`, 3 → slot 6) starts with `b catalog4g_songs`. Both are in
+`scripts/nowplaying/actions_4g.c` (a label is selected when the genre filter `query+0x70` isn't empty) and
+run in the 4G emulator (`tests/native/test_4g_native.py`, `Catalog4G`).
 
 ### `--volume`: no built-in volume limit
 

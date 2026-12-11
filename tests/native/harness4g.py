@@ -91,11 +91,15 @@ class Machine4G:
                 cpu.reg_write(REG[0], value & 0xffffffff)
             cpu.reg_write(arm.UC_ARM_REG_PC, cpu.reg_read(arm.UC_ARM_REG_LR))
 
-    def call(self, address, *args):
+    def call(self, address, *args, regs=None):
+        """Run the function at `address` with r0-r3 = args (more on the stack) and any other registers
+        from `regs` ({number: value}); returns r0."""
         for r in REG:
             self.cpu.reg_write(r, 0)
         for r, value in zip(REG, args[:4]):
             self.cpu.reg_write(r, value & 0xffffffff)
+        for n, value in (regs or {}).items():
+            self.cpu.reg_write(REG[n], value & 0xffffffff)
         if len(args) > 4:
             self.write(STACK, *args[4:])
         self.cpu.reg_write(arm.UC_ARM_REG_SP, STACK)

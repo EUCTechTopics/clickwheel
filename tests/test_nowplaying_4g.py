@@ -141,3 +141,27 @@ class NowPlaying4G(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(G4, 'needs a 4G firmware copy on this Mac')
+class Catalog4G(unittest.TestCase):
+    """The 4G's catalog order: an extension feature (its code in actions_4g.bin; the emulator runs it:
+    tests/native/test_4g_native.py, Catalog4G)."""
+
+    def test_two_of_apples_instructions_branch_to_the_code(self):
+        blob, meta = N.code_4g()
+        for features in ({'catalog'}, {'catalog', 'npmenu'}):
+            out = X.extend(G4, features)
+            self.assertEqual(X.strip(out), G4)
+            self.assertTrue(X.is_current(out))
+            lay = X.layout(out)
+            osos = out[lay['start']:lay['start'] + lay['profile'].osos_len]
+            self.assertEqual(osos[meta['address']:meta['address'] + len(blob)], blob)
+            for at, name, op in ((0x4A224, 'catalog4g_albums', 0xEB), (0x79418, 'catalog4g_songs', 0xEA)):
+                w = N.u32(osos, at)
+                off = w & 0xFFFFFF
+                off = off - (1 << 24) if off & 0x800000 else off
+                self.assertEqual((w >> 24, at + 8 + 4 * off), (op, meta['symbols'][name]))
+        lay = X.layout(X.extend(G4, {'npmenu'}))
+        osos = X.extend(G4, {'npmenu'})[lay['start']:lay['start'] + 0x380000]
+        self.assertEqual((N.u32(osos, 0x4A224), N.u32(osos, 0x79418)), (0xE3A0B006, 0xE5900A74))   # Apple's

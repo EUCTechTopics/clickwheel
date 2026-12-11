@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catalog order (iPod Video): adds a sorted list "by catalog number" to the music database, for the
+"""Catalog order (iPod Video, iPod 4G): adds a sorted list "by catalog number" to the music database, for the
 catalog patch (patch.py --catalog).
 
 The iPod Video builds its album lists in osos 0xD080C from the playlist's sorted list for the album field

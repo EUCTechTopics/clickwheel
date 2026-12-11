@@ -68,7 +68,9 @@ BMAP_WORDS = {ROOT + 12 + 4: 403, ROOT + 12 + 12: 0x8C}
 # npmenu: the Now Playing menu (hold Center), scripts/nowplaying.py and nowplaying/actions.bin.
 # exp-darkbg: picture 21997 becomes a full-screen dark background, and the title bar and progress bar
 # pictures are recoloured (scripts/darkmode.py); the background shows with experiment exp-dark.
-FEATURES = {'exp-layout': 1, 'npmenu': 2, 'exp-darkbg': 4}
+# catalog: the iPod 4G's catalog order (the Video's is a byte patch in Apple's padding, which the 4G
+# hasn't got): its code in actions_4g.bin, two of Apple's instructions branch to it.
+FEATURES = {'exp-layout': 1, 'npmenu': 2, 'exp-darkbg': 4, 'catalog': 1 << 16}
 # The Now Playing menu's rows that don't show (none set, as in older headers: all show), in the
 # menu's order; each row keeps its bit (label came later: bit 15).
 NP_HIDE = 'np-hide-'
@@ -104,7 +106,7 @@ class Profile:
 
 
 _VIDEO_IMAGES = (['osos', 'rsrc', 'aupd', 'hibe'], ['osos', 'rsrc', 'aupd'])
-_VIDEO_FEATURES = frozenset(FEATURES)
+_VIDEO_FEATURES = frozenset(FEATURES) - {'catalog'}
 # The iPod 4G 3.1.1 (osos 0x356F14 bytes, ending with its 55AA55AA marker; one word of Apple's after it,
 # before aupd's sector). Resource root at 0x1A507C with 7 tags: BMap 0, LDTm 1, Menu 2, Str 3, TCmd 4,
 # Type 5, View 6. The firmware's data starts at 0x10390004 (the startup code compares the image end with
@@ -120,6 +122,9 @@ _G4_WORDS = {
     _G4_ROOT + 12 + 16 * 6 + 4: 327, _G4_ROOT + 12 + 16 * 6 + 12: 0x2590,
     # the native table's select functions (artist, composer, album, genre): the Browse code (actions_4g.c)
     0x1E0060: 0xC560C, 0x1E0064: 0xC593C, 0x1E0068: 0xC5430, 0x1E006C: 0xC5FFC,
+    # the catalog order: the browse-list builder's mov r11, #6 (album list) and the category switch's first
+    # instruction (ldr r0, [r0, #0xA74])
+    0x4A224: 0xE3A0B006, 0x79418: 0xE5900A74,
 }
 PROFILES = [
     Profile('5g', 0x4000000, 0x200, 0x735A00, EXT_START, OSOS_LEN, _VIDEO_IMAGES, OLD_MARKER, ROOT,
@@ -129,8 +134,9 @@ PROFILES = [
     Profile('4g', 0x2000000, 0x200, 0x356F14, 0x357000, 0x380000, (['osos', 'aupd'],), 0x356F10, _G4_ROOT,
             {'Menu': 2, 'Str ': 3, 'TCmd': 4, 'View': 6}, _G4_WORDS,
             {_G4_ROOT + 12 + 4: 94, _G4_ROOT + 12 + 12: 0x7C}, 0x390000,
-            frozenset({'exp-layout', 'npmenu'} | {NP_HIDE + r for r in ('album', 'artist', 'composer', 'label',
-                                                                       'shuffle', 'repeat', 'sleep')})),
+            frozenset({'exp-layout', 'npmenu', 'catalog'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
+                                                                                  'label', 'shuffle', 'repeat',
+                                                                                  'sleep')})),
 ]
 
 
@@ -358,12 +364,18 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         tags[BMAP_TAG] = BMAP_INDEX
     updates = {tag: {} for tag in tags}                # {tag: {key: new payload}}
     tcmd = resource(base_osos, 'TCmd', 0x2380)
-    if 'npmenu' in features and p.name == '4g':
-        # the 4G's menu (nowplaying.changes_4g): its native Browse code (actions_4g.bin) first in the payload
+    if p.name == '4g' and {'npmenu', 'catalog'} & set(features):
+        # the 4G's native code (actions_4g.bin: Browse and the catalog order), first in the payload
         nowplaying = _nowplaying()
         blob, meta = nowplaying.code_4g()
         if meta['address'] != p.payload or put(blob) != p.payload:
             raise ExtensionError('actions_4g.bin was not linked for this address')
+        if 'catalog' in features:
+            # bl at the builder's mov r11, #6; b at the switch's first instruction
+            for o, name, link in ((0x4A224, 'catalog4g_albums', True), (0x79418, 'catalog4g_songs', False)):
+                words[o] = (0xEB000000 if link else 0xEA000000) | (((meta['symbols'][name] - o - 8) >> 2) & 0xFFFFFF)
+    if 'npmenu' in features and p.name == '4g':
+        # the 4G's menu (nowplaying.changes_4g): the select methods point at the Browse code
         for o, (apple, name) in nowplaying.METHODS_4G.items():
             words[o] = meta['symbols'][name]
         try:

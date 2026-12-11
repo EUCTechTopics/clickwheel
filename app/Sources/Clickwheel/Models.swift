@@ -94,7 +94,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .logo: return model == .photo || model == .nano || model?.isVideo == true
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
-        case .catalog, .clicker, .musicorder: return model?.isVideo == true
+        case .clicker, .musicorder: return model?.isVideo == true
+        case .catalog: return model?.isVideo == true || model == .g4    // (the 4G's: in the extension)
         case .npmenu: return model?.isVideo == true || model == .g4      // (the 4G: Apple's own rows only)
         case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
@@ -114,6 +115,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         switch self {
         case .npmenu: return "Beta"
         case .volume: return model == .photo ? "Not tested on an iPod yet" : nil
+        case .catalog: return model == .g4 ? "Not tested on an iPod yet" : nil
         default: return nil
         }
     }

@@ -193,3 +193,50 @@ class Built4G(Browse4G):
     def run_action(self, m, operation, kind='album'):
         word = {'artist': 0x1E0060, 'composer': 0x1E0064, 'album': 0x1E0068, 'genre': 0x1E006C}[kind]
         return m.call(m.read(word), m.ui, operation & 0xFFFFFFFF)      # (as Apple's code calls the method)
+
+
+def branch(at, target, link):
+    """The ARM b / bl at `at` to `target`."""
+    return (0xEB000000 if link else 0xEA000000) | (((target - at - 8) >> 2) & 0xFFFFFF)
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class Catalog4G(unittest.TestCase):
+    """The catalog order's code (actions_4g.c, catalog4g_albums / catalog4g_songs) on Apple's 4G code: the
+    builder's slot choice and Apple's own category switch with its first instruction patched."""
+
+    def machine(self, label=True, catalog=True, category=3):
+        with open(os.path.join(NATIVE, 'actions_4g.bin'), 'rb') as f:
+            code = f.read()
+        with open(os.path.join(NATIVE, 'actions_4g.json')) as f:
+            self.meta = json.load(f)
+        m = H.Machine4G(BASE[H.OSOS:H.OSOS + H.APPLE_LEN])
+        self.assertEqual(m.read(0x4A224), 0xE3A0B006)                 # Apple's mov r11, #6
+        self.assertEqual(m.read(0x79418), 0xE5900A74)                 # Apple's ldr r0, [r0, #0xA74]
+        for base in (0, 0x10000000):
+            m.cpu.mem_write(base + self.meta['address'], code)
+            m.write(base + 0x79418, branch(0x79418, self.meta['symbols']['catalog4g_songs'], False))
+        query, playlist = m.new(0xB00), m.new(0x400)
+        m.cpu.mem_write(query + 0x70, struct.pack('<H', 6 if label else 0))
+        m.write(query + 0xA74, category)
+        m.write(playlist + 0x2F4, m.new(0x40) if catalog else 0)
+        m.hook(0x6BDAC, lambda: playlist)
+        m.query, m.playlist = query, playlist
+        return m
+
+    def test_album_lists_take_the_catalog_list_with_a_label(self):
+        for label, catalog, slot in ((True, True, 0x24), (False, True, 6), (True, False, 6), (False, False, 6)):
+            with self.subTest(label=label, catalog=catalog):
+                m = self.machine(label, catalog)
+                m.call(self.meta['symbols']['catalog4g_albums'], regs={5: m.query, 8: m.playlist, 11: 0x55})
+                self.assertEqual(m.reg(11), slot)
+
+    def test_category_switch(self):
+        apple = {0: 9, 1: 7, 2: 24, 3: 6, 4: 5, 5: 1, 6: 36, 7: 7}
+        for category, slot in apple.items():
+            for label, catalog in ((True, True), (False, True), (True, False)):
+                with self.subTest(category=category, label=label, catalog=catalog):
+                    m = self.machine(label, catalog, category)
+                    want = 0x24 if category == 3 and label and catalog else slot
+                    self.assertEqual(m.call(0x79418, m.query, regs={1: 0x111, 2: 0x222, 3: 0x333}), want)
+                    self.assertEqual((m.reg(1), m.reg(2), m.reg(3)), (0x111, 0x222, 0x333))

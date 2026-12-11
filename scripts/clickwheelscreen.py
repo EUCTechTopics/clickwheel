@@ -125,9 +125,10 @@ def lines(partition, features, built_by=None):
     dark = accent and patch.state(partition, {'edits': darkmode.edits(accent, start), 'context': []}) == 'applied'
     out = [VERSION_ROW + built_by] if built_by else []
     for n in NAMES:
+        if n in ('npmenu', 'catalog') and n in features:    # (extension features; the 4G's catalog is one)
+            out.append(NAMES[n])
+            continue
         if n == 'npmenu':
-            if 'npmenu' in features:
-                out.append(NAMES[n])
             continue
         if n == 'dark':
             if dark:

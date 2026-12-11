@@ -132,7 +132,7 @@ MODELS = {
         # Can hold the extension too (scripts/extension.py, profile 4g): its layout test and the Now Playing
         # menu with Apple's own rows (Shuffle, Repeat, Sleep Timer; nowplaying.changes_4g).
         'extension': True,
-        'extension_features': ('exp-layout', 'npmenu'),
+        'extension_features': ('exp-layout', 'npmenu', 'catalog'),
         'patches': {
             'title': {
                 # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
@@ -1320,7 +1320,12 @@ def main():
                                                       'place, Apple\'s kept on the iPod',
                                               'experimental': True, 'extension': True, 'edits': [], 'context': [],
                                               'pictures': darkmode.APPLE_SHA256}
-            ext_names = {'exp-layout'} | (offered & {'npmenu', 'exp-darkbg'})
+            if 'catalog' in offered:        # (the 4G's: in the extension; the Video's is a byte patch)
+                patches = dict(patches, catalog={
+                    'desc': 'Albums and songs under a label sorted by the catalog number in the album name '
+                            '(in the extension; the list itself: scripts/catalog_list.py)',
+                    'extension': True, 'edits': [], 'context': []})
+            ext_names = {'exp-layout'} | (offered & {'npmenu', 'exp-darkbg', 'catalog'})
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')

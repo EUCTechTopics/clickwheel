@@ -90,3 +90,51 @@ int actions4g_genre(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,GENRE);
     return F(0xc5ffc,int (*)(u8 *,int))(ui,operation);
 }
+
+/* The catalog order (patch.py --catalog on the 4G, an extension feature): a label's albums by catalog
+ * number, as the iPod Video's (docs/DEVELOPERS.md, "--catalog"). Finder's sorted lists load into the
+ * playlist at +0x264 + slot * 4; scripts/catalog_list.py adds sort number 24, which the 4G's loader puts in
+ * slot 0x24 (+0x2F4), as the Video's. A label is selected when the query's genre filter (+0x70, u16 length)
+ * isn't empty. */
+
+/* Apple's browse-list builder (0x4A1D0) picks the album list with mov r11, #6 at 0x4A224; that
+ * instruction calls this instead (r5 the query, r8 the playlist; only r11 and the flags change, and the
+ * builder sets its flags again right after). */
+__attribute__((naked)) void catalog4g_albums(void) {
+    __asm__ volatile(
+        "ldrh   r11, [r5, #0x70]\n"     /* a label is selected? */
+        "cmp    r11, #0\n"
+        "ldrne  r11, [r8, #0x2f4]\n"    /* and the catalog list (slot 0x24) is there? */
+        "cmpne  r11, #0\n"
+        "movne  r11, #0x24\n"           /* then the catalog list */
+        "moveq  r11, #6\n"              /* else the album list, as before */
+        "mov    pc, lr\n");
+}
+
+/* Song lists (a label's albums' songs, and what plays from them) take their list from Apple's category
+ * switch (0x79418: query+0xA74, category 3 = albums -> slot 6); its first instruction jumps here. For
+ * albums with a label selected and the catalog list there: slot 0x24; otherwise Apple's switch, from its
+ * first instruction. Every register but r0 is kept (callers keep values in r1-r3 across it). */
+__attribute__((naked)) void catalog4g_songs(void) {
+    __asm__ volatile(
+        "push   {r1, r2, r3, r4, r12, lr}\n"
+        "mov    r4, r0\n"               /* the query */
+        "ldr    r1, [r4, #0xa74]\n"
+        "cmp    r1, #3\n"               /* albums? */
+        "bne    1f\n"
+        "ldrh   r1, [r4, #0x70]\n"      /* a label selected? */
+        "cmp    r1, #0\n"
+        "beq    1f\n"
+        "bl     apple_playlist\n"       /* the playlist the lists come from (0x6BDAC(query)) */
+        "cmp    r0, #0\n"
+        "ldrne  r0, [r0, #0x2f4]\n"
+        "cmpne  r0, #0\n"
+        "beq    1f\n"
+        "mov    r0, #0x24\n"
+        "pop    {r1, r2, r3, r4, r12, pc}\n"
+        "1:\n"
+        "mov    r0, r4\n"
+        "pop    {r1, r2, r3, r4, r12, lr}\n"
+        "ldr    r0, [r0, #0xa74]\n"     /* Apple's first instruction */
+        "b      apple_category_switch\n");   /* and the rest of Apple's switch (0x7941C) */
+}
