@@ -683,7 +683,7 @@ final class AppState {
         }
         if (mixScan?.mixCount ?? 0) > 0 { enableMixes("the iPod holds mixes Clickwheel made") }
         // the catalog order: right after the Apply that turned it on, or after a sync with the automatic option
-        if catalogNeeded, catalogAfterApply || autoMixies, !working, !addingMix,
+        if catalogNeeded, catalogAfterApply || autoMixies, !musicBlocked, !addingMix,
            let key = musicFrom, key != autoCatalogTried {
             autoCatalogTried = key
             catalogAfterApply = false
@@ -693,7 +693,7 @@ final class AppState {
         guard mixesEnabled else { return }
         if let s = mixScan, s.todo > 0 {
             info("mix playlists: \(s.todo) song(s) not yet under Mixes")
-            if autoMixies, !working, !addingMix, !readyForSync, let key = musicFrom, key != autoMixiesTried {
+            if autoMixies, !musicBlocked, !addingMix, !readyForSync, let key = musicFrom, key != autoMixiesTried {
                 autoMixiesTried = key
                 info("making Mixes automatically (Settings)")
                 Task { await convertMixes(quietly: true) }
@@ -705,10 +705,10 @@ final class AppState {
     /// Clickwheel's Mixes changes, so Finder syncs only what's new (it copies every converted mix again
     /// otherwise). Also the way to undo the Mixes. Refuses when Finder synced in between.
     func prepareForSync() async {
-        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
+        guard let mp = device?.mountPoint, !musicBlocked, !addingMix, !deviceSyncing else { return }
         addingMix = true
-        busy = "Putting back Finder's version"
-        defer { addingMix = false; busy = nil }
+        mixBusy = "Putting back Finder's version"
+        defer { addingMix = false; mixBusy = nil }
         let r = await script("mixes.py", ["restore", mp, "--also", mixBackups.path])
         musicFrom = ""
         if r.ok && r.stdout.contains("OK: put back") {
@@ -730,10 +730,10 @@ final class AppState {
     /// become songs again in playlists named after their series (mixes.py rebuild). The release dates Music has
     /// can't come back, so Finder copies the mixes that have one again.
     func restorePlaylists() async {
-        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
+        guard let mp = device?.mountPoint, !musicBlocked, !addingMix, !deviceSyncing else { return }
         addingMix = true
-        busy = "Putting your mixes back in their playlists"
-        defer { addingMix = false; busy = nil }
+        mixBusy = "Putting your mixes back in their playlists"
+        defer { addingMix = false; mixBusy = nil }
         let r = await script("mixes.py", ["rebuild", mp, "--prefix", mixPrefix])
         musicFrom = ""
         await loadMusic()
@@ -758,12 +758,12 @@ final class AppState {
         preparedForSync = nil
         var done: [String] = []
         let fromBackup = mixScan?.undo == true
-        if fromBackup || (mixScan?.mixCount ?? 0) > 0, let mp = device?.mountPoint, !working, !addingMix {
+        if fromBackup || (mixScan?.mixCount ?? 0) > 0, let mp = device?.mountPoint, !musicBlocked, !addingMix {
             addingMix = true
-            busy = "Putting your mixes back in their playlists"
+            mixBusy = "Putting your mixes back in their playlists"
             // Finder's own database when there's a copy of it; else the playlists are rebuilt from the mixes
             let r = await script("mixes.py", fromBackup ? ["restore", mp, "--also", mixBackups.path] : ["rebuild", mp, "--prefix", mixPrefix])
-            addingMix = false; busy = nil
+            addingMix = false; mixBusy = nil
             musicFrom = ""
             await loadMusic()
             await scanMixes()
@@ -794,11 +794,11 @@ final class AppState {
 
     /// Adds the catalog list to the music database (kept like a Mixes change: Prepare for Sync removes it).
     func addCatalog(quietly: Bool = false, duringApply: Bool = false) async {
-        guard let mp = device?.mountPoint, !working || duringApply, !addingMix, !deviceSyncing else { return }
+        guard let mp = device?.mountPoint, !musicBlocked || duringApply, !addingMix, !deviceSyncing else { return }
         addingMix = true
-        busy = "Sorting the labels' albums by catalog number"
+        mixBusy = "Sorting the labels' albums by catalog number"
         let r = await script("catalog_list.py", [mp])
-        addingMix = false; busy = nil
+        addingMix = false; mixBusy = nil
         if r.ok && r.stdout.contains("OK:") {
             ok("catalog order added to the music database")
             musicFrom = ""
@@ -816,10 +816,10 @@ final class AppState {
 
     /// Turns the songs in every mix_… playlist into podcast episodes (after a Finder sync, again).
     func convertMixes(quietly: Bool = false) async {
-        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
+        guard let mp = device?.mountPoint, !musicBlocked, !addingMix, !deviceSyncing else { return }
         addingMix = true
-        busy = "Making Mixes"
-        defer { addingMix = false; busy = nil }
+        mixBusy = "Making Mixes"
+        defer { addingMix = false; mixBusy = nil }
         let r = await script("mixes.py", ["convert", mp, "--prefix", mixPrefix])
         if r.ok && r.stdout.contains("OK: converted") {
             ok("mix playlists converted")
@@ -1123,6 +1123,13 @@ final class AppState {
     private var paceVerify = false
     private var paceDone = false
     /// A big write (the extension switched on or off moves the images after osos): its real progress
+    /// The music database can't be changed now: Clickwheel works on the iPod's firmware, other than only
+    /// reading it (a read, like the one on connect, never unmounts the music volume: Make Mixes, Prepare for
+    /// Sync and the catalog order go ahead meanwhile).
+    var musicBlocked: Bool { working && stages != [.read] }
+    /// What a music database change is doing (Mixes, Prepare for Sync, the catalog order): kept apart from
+    /// `busy`, the firmware's status, since both can run at once.
+    var mixBusy: String?
     /// (write_sectors' "writing: k/n" lines) and whether the last write was one.
     private var writeFraction: Double = 0
     var lastWriteMovedLayout = false
@@ -1290,6 +1297,8 @@ final class AppState {
                 } else if line.contains("to write:") {
                     self.busy = self.lastWriteMovedLayout ? "Making room and writing (about a minute)" : "Writing to your iPod"
                 } else if line.hasPrefix("writing: "), self.pacing {
+                } else if line.hasPrefix("Same as the last verified copy"), readsTwice {
+                    self.progress = 1                   // (no second read: the copy on this Mac is the same)
                     let p = line.dropFirst(9).split(separator: "/").compactMap { Double($0) }
                     if p.count == 2, p[1] > 0 { self.writeFraction = p[0] / p[1] }
                 } else if line.hasPrefix("readback") {
@@ -1329,7 +1338,8 @@ final class AppState {
     /// selection from that, write only the sectors that differ and read them back. If an earlier
     /// write didn't complete (pending.bin), Apply finishes that one first.
     func apply() async {
-        guard device != nil, current != nil, !working, !deviceSyncing else { return }
+        // (never while the music database is being changed: Apply unmounts the iPod)
+        guard device != nil, current != nil, !working, !deviceSyncing, !addingMix else { return }
         let wanted = selected
         // Re-reading the iPod resets the switches to what's on it; keep the user's choice, including
         // flip vs own picture (e.g. own picture/mirror on the iPod → flip selected must still write).

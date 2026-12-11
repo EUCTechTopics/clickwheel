@@ -877,7 +877,7 @@ struct ActionBar: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!state.canApply || state.busy != nil)
+                .disabled(!state.canApply || state.busy != nil || state.addingMix)
             } else {
             Button {
                 if guideSeen { confirm = true } else { guide = true }
@@ -1273,7 +1273,7 @@ struct MixSettings: View {
                         else if state.mixesOnIPod { askOff = true }
                         else { state.mixesEnabled = false }
                     }))
-                    .disabled(state.working || state.addingMix)
+                    .disabled(state.musicBlocked || state.addingMix)
                     .confirmationDialog("Turn off Mixes?", isPresented: $askOff) {
                         Button("Turn Off Mixes") { Task { await state.turnOffMixes() } }
                         Button("Cancel", role: .cancel) {}

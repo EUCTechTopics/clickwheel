@@ -7,6 +7,10 @@ script never opens the device itself and never writes to it: it only reads from 
 
   backup_fd.py dump MODEL diskNsM FILE   < /dev/rdiskNsM   reads twice, compares, writes FILE (+ .sha256)
 
+The second read is left out when the first one is identical to FILE as it is (its .sha256 and its
+content both match): FILE was itself read twice, or written and read back, so the first read is
+proven already. (A read that goes wrong can't give the same sha256 as a verified copy.)
+
 MODEL is 4g, photo, 5g, 55g or nano. The app keeps FILE in ~/Library/Application Support/Clickwheel.
 write_fd.py uses this file's partition, model and handle checks.
 """
@@ -105,9 +109,25 @@ def read_all(fd, size, h, sink=None):
     return off
 
 
-def read_verified(part, size, out, ok_line, replace=False):
+def verified_sha256(path):
+    """The sha256 of a verified copy at `path` (its .sha256 file names it, and its content has it), or
+    None."""
+    try:
+        with open(path + ".sha256") as f:
+            said = f.read().split()[0]
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for b in iter(lambda: f.read(CHUNK), b""):
+                h.update(b)
+    except (OSError, IndexError):
+        return None
+    return said if h.hexdigest() == said else None
+
+
+def read_verified(part, size, out, ok_line, replace=False, fd=0):
     """Read the partition from the handle on stdin into `out` twice and compare. The file is only put
-    in place (read-only, with a .sha256) when both reads and the saved file agree."""
+    in place (read-only, with a .sha256) when both reads and the saved file agree. With replace: once,
+    when the first read equals the verified copy already at `out` (see the top of this file)."""
     tmp = out + ".partial"
     if os.path.exists(tmp):
         os.unlink(tmp)
@@ -115,17 +135,21 @@ def read_verified(part, size, out, ok_line, replace=False):
     h1 = hashlib.sha256()
     try:
         with open(tmp, "xb") as f:
-            got = read_all(0, size, h1, f)
+            got = read_all(fd, size, h1, f)
         print(f"size: {got} (expected {size})", flush=True)
         if got != size:
             die("SIZE MISMATCH")
-        h2 = hashlib.sha256()
-        print("Reading the iPod a second time to compare", flush=True)
-        read_all(0, size, h2)
-        print(f"sha256 first read  : {h1.hexdigest()}", flush=True)
-        print(f"sha256 second read : {h2.hexdigest()}", flush=True)
-        if h1.hexdigest() != h2.hexdigest():
-            die("CHECKSUM MISMATCH between the two reads")
+        if replace and verified_sha256(out) == h1.hexdigest():
+            print(f"sha256 first read  : {h1.hexdigest()}", flush=True)
+            print("Same as the last verified copy: no second read needed", flush=True)
+        else:
+            h2 = hashlib.sha256()
+            print("Reading the iPod a second time to compare", flush=True)
+            read_all(fd, size, h2)
+            print(f"sha256 first read  : {h1.hexdigest()}", flush=True)
+            print(f"sha256 second read : {h2.hexdigest()}", flush=True)
+            if h1.hexdigest() != h2.hexdigest():
+                die("CHECKSUM MISMATCH between the two reads")
         # Check the file on disk too, not just what we meant to write.
         h3 = hashlib.sha256()
         with open(tmp, "rb") as f:

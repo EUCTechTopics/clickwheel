@@ -108,7 +108,9 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
   (A privileged helper doesn't help: macOS refuses raw access to removable disks for root daemons,
   even with Full Disk Access; only `authopen` is exempt.) Then it:
   1. checks the iPod and unmounts it (`scripts/write_fd.py prepare`);
-  2. reads the firmware partition twice and compares (`scripts/backup_fd.py dump`);
+  2. reads the firmware partition twice and compares (`scripts/backup_fd.py dump`); once, when the
+     first read is identical to the verified `ipod.bin` already on the Mac (its `.sha256` and its
+     content both match: that copy was read twice, or written and read back, so the read is proven);
   3. builds your selection from that read with `patch.py --exact`;
   4. writes only the sectors that differ, inside the osos area, and reads them back
      (`scripts/write_fd.py write`, via `write_sectors.apply`). The iPod must still hold what was read.
@@ -118,6 +120,9 @@ nor Apple's developer tools. After a change to `scripts/`, rebuild the app
   result is checked against Apple's original software. If a write is interrupted, the image is kept
   as `pending.bin` and the next Apply finishes it.
 - **Check** (Details ▸ Read from iPod) reads the iPod the same way and shows which changes are on it.
+- **The read on connect** doesn't unmount the iPod, so the music database actions (Make Mixes, Prepare
+  for Sync, the catalog order) go ahead while it runs (`Store.musicBlocked`: only a firmware stage other
+  than the read blocks them). Apply waits for them: it unmounts the iPod.
 - Why `authopen`: macOS blocks raw disk access (`dd: /dev/rdiskNs2: Operation not permitted`) for
   commands an app starts with `do shell script … with administrator privileges`, even with Full
   Disk Access. `authopen` is Apple's own tool for opening a device after a password prompt.
@@ -650,7 +655,7 @@ A Finder **firmware update or restore** removes the patches. Apply them again in
 ├── scripts/                  # what the app runs (bundled into the app)
 │   ├── patch.py              # builds and inspects firmware files (the patches live in MODELS)
 │   ├── patchdata/            # two small data files for the boot-logo tweaks (see License)
-│   ├── backup_fd.py          # reads the iPod (handle from authopen on stdin) twice and compares
+│   ├── backup_fd.py          # reads the iPod (handle from authopen on stdin) twice and compares (once: same as the verified copy)
 │   ├── write_fd.py           # checks and unmounts the iPod; writes the differing sectors and reads them back
 │   ├── write_sectors.py      # writes only the sectors that differ (512, or 2048 on the 5.5G)
 │   ├── ipod_model.sh         # read-only: which model is this partition?
