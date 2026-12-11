@@ -118,6 +118,8 @@ _G4_WORDS = {
     _G4_ROOT + 12 + 16 * 3 + 4: 550, _G4_ROOT + 12 + 16 * 3 + 12: 0x61C,
     _G4_ROOT + 12 + 16 * 4 + 4: 1, _G4_ROOT + 12 + 16 * 4 + 12: 0x1FE4,
     _G4_ROOT + 12 + 16 * 6 + 4: 327, _G4_ROOT + 12 + 16 * 6 + 12: 0x2590,
+    # the native table's select functions (artist, composer, album, genre): the Browse code (actions_4g.c)
+    0x1E0060: 0xC560C, 0x1E0064: 0xC593C, 0x1E0068: 0xC5430, 0x1E006C: 0xC5FFC,
 }
 PROFILES = [
     Profile('5g', 0x4000000, 0x200, 0x735A00, EXT_START, OSOS_LEN, _VIDEO_IMAGES, OLD_MARKER, ROOT,
@@ -127,7 +129,8 @@ PROFILES = [
     Profile('4g', 0x2000000, 0x200, 0x356F14, 0x357000, 0x380000, (['osos', 'aupd'],), 0x356F10, _G4_ROOT,
             {'Menu': 2, 'Str ': 3, 'TCmd': 4, 'View': 6}, _G4_WORDS,
             {_G4_ROOT + 12 + 4: 94, _G4_ROOT + 12 + 12: 0x7C}, 0x390000,
-            frozenset({'exp-layout', 'npmenu'} | {NP_HIDE + r for r in ('shuffle', 'repeat', 'sleep')})),
+            frozenset({'exp-layout', 'npmenu'} | {NP_HIDE + r for r in ('album', 'artist', 'composer', 'label',
+                                                                       'shuffle', 'repeat', 'sleep')})),
 ]
 
 
@@ -356,8 +359,13 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
     updates = {tag: {} for tag in tags}                # {tag: {key: new payload}}
     tcmd = resource(base_osos, 'TCmd', 0x2380)
     if 'npmenu' in features and p.name == '4g':
-        # the 4G's menu: Apple's own rows only, no native code (nowplaying.changes_4g)
+        # the 4G's menu (nowplaying.changes_4g): its native Browse code (actions_4g.bin) first in the payload
         nowplaying = _nowplaying()
+        blob, meta = nowplaying.code_4g()
+        if meta['address'] != p.payload or put(blob) != p.payload:
+            raise ExtensionError('actions_4g.bin was not linked for this address')
+        for o, (apple, name) in nowplaying.METHODS_4G.items():
+            words[o] = meta['symbols'][name]
         try:
             res, scripts = nowplaying.changes_4g(base_osos, lambda t, k: resource(base_osos, t, k),
                                                  lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))

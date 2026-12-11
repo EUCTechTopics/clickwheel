@@ -639,7 +639,7 @@ struct ChangeRow: View {
                 Text(state.isCustom(patch)
                      ? "Your iPod has its own picture here, put on with another tool (such as iPodWizard). Clickwheel leaves it as it is."
                      : patch == .npmenu && state.model == .g4
-                        ? "Change Shuffle or Repeat, or set the Sleep Timer."      // (Apple's own rows only)
+                        ? "Browse the song's album, artist, composer or label, change Shuffle or Repeat, or set the Sleep Timer."
                         : patch.plainBlurb)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

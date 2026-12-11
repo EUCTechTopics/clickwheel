@@ -174,3 +174,22 @@ class Browse4G(unittest.TestCase):
         self.assertEqual(m.selected, [(m.query, 2)])
         self.assertEqual(m.read(m.ui + 0x1830), 3)
         self.assertEqual(m.read8(m.ui + 0x18A5), 9)
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class Built4G(Browse4G):
+    """The same, on the firmware as the extension builds it: the select methods' native table words lead to
+    the Browse code where the extension put it."""
+
+    def machine(self, **kw):
+        out = H.extension.extend(BASE, {'npmenu'})
+        lay = H.extension.layout(out)
+        osos = out[lay['start']:lay['start'] + lay['profile'].osos_len]
+        m = Browse4G.machine(self, **kw)
+        m.cpu.mem_write(0, osos)                              # the built firmware instead of Apple's
+        m.cpu.mem_write(0x10000000, osos)
+        return m
+
+    def run_action(self, m, operation, kind='album'):
+        word = {'artist': 0x1E0060, 'composer': 0x1E0064, 'album': 0x1E0068, 'genre': 0x1E006C}[kind]
+        return m.call(m.read(word), m.ui, operation & 0xFFFFFFFF)      # (as Apple's code calls the method)

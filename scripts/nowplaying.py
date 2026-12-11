@@ -360,12 +360,39 @@ def changes(osos, resource, keys, hidden=frozenset()):
 
 
 # ---------------------------------------------------------------------------------------------
-# The iPod 4G 3.1.1: the same menu with Apple's own rows only (Shuffle, Repeat, Sleep Timer); Browse and
-# On-The-Go need native code written for the 4G (docs/REVERSE_ENGINEERING.md, "iPod 4G 3.1.1": every
-# Video script here has its 4G counterpart listed there).
+# The iPod 4G 3.1.1: the same menu: Browse Album / Artist / Composer / Genre (native code actions_4g.c) and
+# Apple's own rows Shuffle, Repeat, Sleep Timer; On-The-Go is still to come (docs/REVERSE_ENGINEERING.md,
+# "iPod 4G 3.1.1": every Video script here has its 4G counterpart listed there).
 
-ROWS_4G = ('shuffle', 'repeat', 'sleep')
+ROWS_4G = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep')
 OPEN_4G, SCREEN_4G = 2539, 2540         # (the 4G's table ends at 2535; clickwheelscreen.py uses 2536-2538)
+ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G, PARENTS_4G = 2541, 2542, 2543, 2544, 2545
+# The music screen's select methods (scripts) and the native table's words that hold Apple's functions for
+# them: the Browse code (actions_4g.c) takes their place. (the Video's METHODS)
+MUSIC_4G = 0x09AD
+SELECT_4G = {'artist': 0xE8, 'composer': 0xE9, 'album': 0xEA, 'genre': 0xEB}
+METHODS_4G = {0x1E0060: (0xC560C, 'actions4g_artist'), 0x1E0064: (0xC593C, 'actions4g_composer'),
+              0x1E0068: (0xC5430, 'actions4g_album'), 0x1E006C: (0xC5FFC, 'actions4g_genre')}
+# What Apple's "picked" script for each does after its select: the title (the selected row's name,
+# property group 0x3300) and the list that opens next (2109 artist, 2086 composer, 2093 album, 2115 genre).
+PICKED_4G = {'artist': (2109, 0x331B, (0x82A,)), 'composer': (2086, 0x331C, (0x82A,)),
+             'album': (2093, 0x331D, (0x81A,)),
+             # genre: Artists (Apple's), Composers (patch.py composers) or the label's albums (albums)
+             'genre': (2115, 0x331E, (0x83B, 0x823, 0x82A))}
+# The English strings the rows' names follow (patch.py's renames change them in place)
+GENRES_4G, COMPOSERS_4G = 0x25F6, 0x25F7
+
+
+def code_4g():
+    """actions_4g.bin and its metadata, checked against each other (as code())."""
+    import hashlib
+    with open(os.path.join(HERE, 'nowplaying', 'actions_4g.bin'), 'rb') as f:
+        blob = f.read()
+    with open(os.path.join(HERE, 'nowplaying', 'actions_4g.json')) as f:
+        meta = json.load(f)
+    if len(blob) != meta['size'] or hashlib.sha256(blob).hexdigest() != meta['sha256']:
+        raise ValueError('scripts/nowplaying/actions_4g.bin is damaged (does not match actions_4g.json)')
+    return blob, meta
 G4 = dict(app=0x099D, renderer=0x099E, register=0x6A, remove=0x6B, push=0x76, set_background=0x8A,
           title=0x76B, show_view=0x74A, after_push=0x79E, background=0x261D,
           reset_controls=2030,           # the Video's 4252
@@ -373,7 +400,11 @@ G4 = dict(app=0x099D, renderer=0x099E, register=0x6A, remove=0x6B, push=0x76, se
           menu_keys=1892,                # 4012
           activate=2015, cleanup=2019,   # 4244, 4239
           settings_menu=0x278D, settings_view=0x278E, list_view=0xFFFFFF09, list_at=0x5C, root_view=0x250D,
-          clock_menu=0x4581, sleep_command=2160, setting_group=0x2780, label_at=20)
+          clock_menu=0x4581, sleep_command=2160, setting_group=0x2780, label_at=20,
+          home=1855,                     # the Video's 3969
+          now_playing=2012,              # 4246 (the main menu's Now Playing row)
+          without_drawing=1869,          # 3986: run a script with drawing suppressed
+          title_group=0x3300)
 
 
 def changes_4g(osos, resource, keys, hidden=frozenset()):
@@ -391,10 +422,33 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
               + method(F['set_background'], integer(F['background']), owner=F['renderer'])
               + call(F['show_view'], integer(VIEW)) + finish)
     original = script_functions(resource('TCmd', 0x2380))
-    if {OPEN_4G, SCREEN_4G} & set(original):
+    if {OPEN_4G, SCREEN_4G, ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G, PARENTS_4G} & set(original):
         raise ValueError('script ids already in use')
     scripts = {OPEN_4G: make_record(OPEN_4G, opening, parameters=1),
                SCREEN_4G: make_record(SCREEN_4G, screen, parameters=1)}
+    # Browse: the native code finds the playing song's name in Apple's list and selects its row with Apple's
+    # own select function (actions_4g.c); then what Apple's picked script does next: the title (the selected
+    # row's name) and the next list. Before it, the history is rebuilt as Home, Now Playing, this menu
+    # without drawing (as on the Video), since the browse resets the music screen's selections.
+    scripts[PARENTS_4G] = make_record(PARENTS_4G, call(F['home']) + call(F['now_playing']) + title
+                                      + method(F['push'], symbol(SCREEN_4G), owner=F['app']) + finish)
+    for atom, kind in ((ALBUM_4G, 'album'), (ARTIST_4G, 'artist'), (COMPOSER_4G, 'composer'), (LABEL_4G, 'genre')):
+        picked_atom, prop, targets = PICKED_4G[kind]
+        sel = SELECT_4G[kind]
+        picked = original[picked_atom]
+        size = struct.unpack_from('<H', picked, 8)[0]
+        c = picked[10:10 + size].rstrip(b'\0')
+        head = (symbol(F['renderer']) + op(0x35, 0xAA) + bytes.fromhex('393a0000570000515600003c00011307002a')
+                + method(sel, op(0x56, 0), owner=MUSIC_4G))
+        title_call = call(F['title'], integer(F['title_group']), integer(prop))
+        form = [t for t in targets if c == head + title_call + call(t, op(0x54, 0)) + finish]
+        if len(form) != 1 or struct.unpack_from('<2H', picked, 2) != (1, 1):
+            raise ValueError(f'unexpected "item picked" script {picked_atom} ({kind})')
+        tail = title_call + call(form[0], integer(0))
+        normalize = call(F['without_drawing'], symbol(PARENTS_4G), b'\x43')
+        body = normalize + method(sel, integer(-3), owner=MUSIC_4G, keep=True) + op(0x07, 3 + len(tail)) + tail
+        code_ = method(sel, integer(-2), owner=MUSIC_4G, keep=True) + op(0x07, 3 + len(body)) + body + finish
+        scripts[atom] = make_record(atom, code_, parameters=1)
     # Now Playing's activation registers hold Center; its cleanup removes it (the Video's 4244 / 4239).
     for atom, prefix in ((F['activate'], method(F['register'], integer(2), integer(0x6F), symbol(OPEN_4G), owner=F['app'])),
                          (F['cleanup'], method(F['remove'], integer(2), integer(0x6F), owner=F['app']))):
@@ -425,6 +479,25 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
     if len(sleep) != 1 or (u32(sleep[0], 24), u32(sleep[0], 28)) != (0x27D9, F['setting_group']):
         raise ValueError('unexpected Sleep Timer row')
     built['sleep'] = unconditional(sleep[0])
+    # the Browse rows: Apple's About row (Settings row 0, with its arrow) with the command and label changed
+    about = settings[0]
+    if u32(about, 12) != 1902 * 4 + 2:
+        raise ValueError('unexpected About row')
+
+    def browse_row(command, label):
+        r = bytearray(unconditional(about))
+        struct.pack_into('<I', r, 12, command * 4 + 2)
+        struct.pack_into('<HH', r, label_at, label, 0)
+        struct.pack_into('<I', r, 32, label)
+        return bytes(r)
+    genres = resource('Str ', GENRES_4G).rstrip(b'\0')
+    composers = resource('Str ', COMPOSERS_4G).rstrip(b'\0')
+    if genres not in (b'Genres', b'Labels') or composers not in (b'Composers', b'Producers'):
+        raise ValueError(f'unexpected Genres / Composers strings {genres!r} {composers!r}')
+    person = 'Producer' if composers == b'Producers' else 'Composer'
+    label = 'Label' if genres == b'Labels' else 'Genre'
+    built.update(album=browse_row(ALBUM_4G, S_ALBUM), artist=browse_row(ARTIST_4G, S_ARTIST),
+                 composer=browse_row(COMPOSER_4G, S_COMPOSER), label=browse_row(LABEL_4G, S_LABEL))
     rows = [built[n] for n in ROWS_4G if n not in hidden]
 
     updates = {'View': {}, 'Menu': {}, 'Str ': {}}
@@ -453,6 +526,9 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
     root.append(bytes(r))
     updates['View'][F['root_view']] = struct.pack('<I', len(root)) + b''.join(root)
     updates['Str '][VIEW] = b'Now Playing\0'
+    for key, text in ((S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'), (S_COMPOSER, f'Browse {person}'),
+                      (S_LABEL, f'Browse {label}')):
+        updates['Str '][key] = text.encode() + b'\0'
     for tag, new in updates.items():
         if any(k in keys(tag) for k in new if k != F['root_view']):
             raise ValueError('resource id already in use')

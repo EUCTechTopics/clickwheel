@@ -470,3 +470,18 @@ the position with a binary search (`0x652F4`) of the list's order table (`list+0
 pairs) for the entry's own address; `entry[0]` is the playing list (as the Video's `item[0]` is the
 queue), `entry+0x20` the track (as the Video's `item+0x20`). So the playing track is
 `[[[query]+4]+0x2A8]+0x20`. Then On-The-Go.
+
+### Stage 2d: On-The-Go on the 4G (started 2026-12-11, read-only)
+
+Browse is done and device-tested (Stage 2c). For Add to / Remove from On-The-Go the Video's code calls
+Apple's own functions (`0x93504` adds a copy of the playing entry to the On-The-Go playlist, `0x95958` +
+`0xAD504` remove it; the playlist is `base+0xCE0`, `base = 0x9BC6C(query)`; `base+0xCA0` gets its
+"changed" flag). On the 4G so far:
+
+| What | iPod Video 1.3 | iPod 4G 3.1.1 |
+|---|---|---|
+| Hold Select (lists) | 4220: `MUSIC.0x16F`, keys, a 1 s timer `APP.0x75(1000, 4219)` | 2127: `MUSIC.0x129`, keys, `APP.0x64(1000, 2126)` |
+| The timer's script | 4219: `MUSIC.0x167(true)`, `MUSIC.0x168(false)`, 4052 (keys) | 2126: `MUSIC.0x121(true)` (native `0xCD6D0`: only sets `ui+0x189F`), `MUSIC.0x122(false)` (`0xDE5E8`), 1925 (keys) |
+
+So the add itself happens later, from that flag, in Apple's playlist code: the 4G's counterpart of `0x93504`
+(and of the On-The-Go playlist's place) is still to be found, e.g. from the code that reads `ui+0x189F`.

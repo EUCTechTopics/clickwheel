@@ -74,8 +74,17 @@ class NowPlaying4G(unittest.TestCase):
         rows = N.records(X.resource(self.osos, 'Menu', N.MENU))
         settings = N.records(X.resource(self.apple, 'Menu', 0x278D))
         sleep = [r for r in N.records(X.resource(self.apple, 'Menu', 0x4581)) if N.u32(r, 12) == 2160 * 4 + 2]
-        self.assertEqual(len(rows), 3)
-        for new, apple in zip(rows, (settings[2], settings[3], sleep[0])):
+        self.assertEqual(len(rows), 7)
+        # Browse: About's row (with its arrow), the command and label changed
+        for new, atom, label in zip(rows, (N.ALBUM_4G, N.ARTIST_4G, N.COMPOSER_4G, N.LABEL_4G),
+                                    (N.S_ALBUM, N.S_ARTIST, N.S_COMPOSER, N.S_LABEL)):
+            want = bytearray(settings[0])
+            struct.pack_into('<I', want, 4, 0x22)
+            struct.pack_into('<I', want, 12, atom * 4 + 2)
+            struct.pack_into('<HH', want, 20, label, 0)
+            struct.pack_into('<I', want, 32, label)
+            self.assertEqual(new, bytes(want))
+        for new, apple in zip(rows[4:], (settings[2], settings[3], sleep[0])):
             want = bytearray(apple)
             struct.pack_into('<I', want, 4, 0x22)               # shown always: no visibility condition
             struct.pack_into('<H', want, 22, 0)
@@ -83,7 +92,7 @@ class NowPlaying4G(unittest.TestCase):
         hidden = X.extend(G4, {'npmenu', 'np-hide-repeat'})
         lay = X.layout(hidden)
         o = hidden[lay['start']:lay['start'] + lay['profile'].osos_len]
-        self.assertEqual([N.u32(r, 24) for r in N.records(X.resource(o, 'Menu', N.MENU))], [0x27B5, 0x27D9])
+        self.assertEqual([N.u32(r, 24) for r in N.records(X.resource(o, 'Menu', N.MENU))][4:], [0x27B5, 0x27D9])
 
     def test_screen_and_title(self):
         view = N.records(X.resource(self.osos, 'View', N.VIEW))
@@ -92,11 +101,42 @@ class NowPlaying4G(unittest.TestCase):
         self.assertIn(N.VIEW, [N.u32(r, 12) for r in N.records(X.resource(self.osos, 'View', 0x250D))])
         self.assertEqual(X.resource(self.osos, 'Str ', N.VIEW), b'Now Playing\0')
 
-    def test_only_apples_rows(self):
+    def test_only_its_rows(self):
         with self.assertRaises(X.ExtensionError):
-            X.extend(G4, {'npmenu', 'np-hide-album'})
+            X.extend(G4, {'npmenu', 'np-hide-otg'})          # (On-The-Go: not yet on the 4G)
+        every = {'npmenu'} | {X.NP_HIDE + r for r in N.ROWS_4G}
         with self.assertRaises(X.ExtensionError):
-            X.extend(G4, {'npmenu', 'np-hide-shuffle', 'np-hide-repeat', 'np-hide-sleep'})
+            X.extend(G4, every)
+        self.assertEqual(X.verify(X.extend(G4, every - {X.NP_HIDE + 'album'})), every - {X.NP_HIDE + 'album'})
+
+    def test_browse_scripts_are_apples_picked_scripts_after_the_native_browse(self):
+        F = N.G4
+        music = N.MUSIC_4G
+        for atom, kind in ((N.ALBUM_4G, 'album'), (N.ARTIST_4G, 'artist'), (N.COMPOSER_4G, 'composer'),
+                           (N.LABEL_4G, 'genre')):
+            picked, prop, targets = N.PICKED_4G[kind]
+            apple = code(self.A, picked).rstrip(b'\0')
+            title = N.call(F['title'], N.integer(0x3300), N.integer(prop))
+            target = [t for t in targets if apple.endswith(title + N.call(t, N.op(0x54, 0)) + b'\x43\x05')]
+            self.assertEqual(len(target), 1, kind)                    # Apple's own title and next list
+            sel = N.SELECT_4G[kind]
+            tail = title + N.call(target[0], N.integer(0))
+            body = (N.call(F['without_drawing'], N.symbol(N.PARENTS_4G), b'\x43')
+                    + N.method(sel, N.integer(-3), owner=music, keep=True) + N.op(0x07, 3 + len(tail)) + tail)
+            want = N.method(sel, N.integer(-2), owner=music, keep=True) + N.op(0x07, 3 + len(body)) + body + b'\x43\x05'
+            self.assertEqual(code(self.F, atom).rstrip(b'\0'), want, kind)
+        self.assertEqual(code(self.F, N.PARENTS_4G).rstrip(b'\0'),
+                         N.call(1855) + N.call(2012) + N.call(F['title'], N.integer(0x80), N.integer(N.VIEW))
+                         + N.method(F['push'], N.symbol(N.SCREEN_4G), owner=F['app']) + b'\x43\x05')
+        # Apple's history scripts: 1869 (as the Video's 3986), 1855 Home, 2012 the main menu's Now Playing
+        self.assertEqual(struct.unpack_from('<2H', self.A[1869], 2), (2, 1))
+
+    def test_select_methods_point_at_the_browse_code(self):
+        blob, meta = N.code_4g()
+        self.assertEqual(self.osos[meta['address']:meta['address'] + len(blob)], blob)
+        for o, (apple, name) in N.METHODS_4G.items():
+            self.assertEqual(N.u32(self.apple, o), apple)
+            self.assertEqual(N.u32(self.osos, o), meta['symbols'][name])
 
 
 if __name__ == '__main__':

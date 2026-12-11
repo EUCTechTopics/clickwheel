@@ -344,12 +344,16 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   (header at `0x357000`, 168 KiB). osos isn't sector-aligned: Apple's word between its end and aupd's
   sector stays where it is. Only aupd follows it (moved by `0x29000`). Features: `exp-layout` (shown on
   the 4G in the app's Experiments list), Settings › Clickwheel (`clickwheelscreen.FIRMWARE['4g']`) and
-  the Now Playing menu with Apple's own rows only, Shuffle, Repeat and Sleep Timer
-  (`nowplaying.changes_4g`: the Video's scripts' 4G counterparts, no native code; Browse and On-The-Go
-  need native code written for the 4G). The emulator runs only the Video's firmware: the 4G's builds are
-  checked byte for byte against Apple's own scripts and rows (docs/REVERSE_ENGINEERING.md, "iPod 4G
-  3.1.1"; tests `Extension4G` in tests/test_extension.py, tests/test_clickwheelscreen.py,
-  tests/test_nowplaying_4g.py).
+  the Now Playing menu (`nowplaying.changes_4g`, the Video's scripts' 4G counterparts): Browse Album /
+  Artist / Composer / Genre with native code (`scripts/nowplaying/actions_4g.c`, built into
+  `actions_4g.bin` at the 4G's payload `0x357400`; the native table's select words `0x1E0060`–`6C` point
+  at it; a browse is what picking the name from Apple's list does: reset, find the row, Apple's own
+  select function, then Apple's picked script's title and next list), and Apple's own rows Shuffle,
+  Repeat and Sleep Timer. On-The-Go is still to come. The 4G emulator (`tests/native/harness4g.py`) runs
+  Apple's 4G code and the Browse code (`tests/native/test_4g_native.py`); it has no script VM yet, so the
+  scripts are checked byte for byte against Apple's own (docs/REVERSE_ENGINEERING.md, "iPod 4G 3.1.1";
+  tests `Extension4G` in tests/test_extension.py, tests/test_clickwheelscreen.py,
+  tests/test_nowplaying_4g.py). Device-tested on a 4G: the menu with Browse works.
   Device-tested on a 4G (2026-12-11): it starts and works with the layout.
 
 **Developer toolchain** (not needed for the app or the normal tests): `.venv-dev/` holds Python 3.13
