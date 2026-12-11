@@ -623,7 +623,7 @@ struct PreviewColumn: View {
                         audiobooksName: state.selected.contains(.audiobooks) ? state.chosenName(.audiobooks) : "Audiobooks",
                         musicOrder: state.selected.contains(.musicorder) ? state.musicOrder : AppState.musicRowIDs,
                         mixies: state.mixesEnabled ? state.mixScan?.series : nil,
-                        darkTheme: state.experimentsEnabled && state.model?.isVideo == true && state.selectedExperiments.contains("exp-dark"),
+                        darkTheme: state.model?.isVideo == true && state.selectedExperiments.contains("exp-dark"),
                         darkPictures: state.selectedExperiments.contains("exp-darkbg"),
                         accent: state.darkAccent)
                 .help(state.previewMode == .menus
@@ -647,7 +647,7 @@ struct PreviewColumn: View {
                         Text("\(scan.mixCount) mix\(scan.mixCount == 1 ? "" : "es") on this iPod aren't in their playlists. Before you sync in Finder:")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Restore Playlists") { askRestore = true }
-                            .disabled(state.working || state.addingMix)
+                            .disabled(state.working || state.addingMix || state.deviceSyncing)
                             .help("Turns your mixes back into songs in playlists named after their series. This iPod has no copy of Finder's music list to put back, so Finder will copy again the mixes that have a release date in Music.")
                             .confirmationDialog("Restore the playlists?", isPresented: $askRestore) {
                                 Button("Restore Playlists") { Task { await state.restorePlaylists() } }
@@ -660,7 +660,7 @@ struct PreviewColumn: View {
                         Text("Before you sync in Finder:")
                             .font(.callout).foregroundStyle(.secondary)
                         Button("Prepare for Sync") { Task { await state.prepareForSync() } }
-                            .disabled(state.working || state.addingMix)
+                            .disabled(state.working || state.addingMix || state.deviceSyncing)
                             .help(mixes
                                   ? "Puts back the music database Finder wrote, so Finder only syncs what's new (it would copy every mix again otherwise). Also undoes the Mixes."
                                   : "Puts back the music database Finder wrote, without the catalog order, so the sync starts from Finder's own version.")
@@ -673,13 +673,13 @@ struct PreviewColumn: View {
                         Text("\(scan.todo) song\(scan.todo == 1 ? "" : "s") in your \(state.mixPrefix) playlists \(scan.todo == 1 ? "isn't" : "aren't") under Mixes yet")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Make Mixes") { Task { await state.convertMixes() } }
-                            .disabled(state.working || state.addingMix)
+                            .disabled(state.working || state.addingMix || state.deviceSyncing)
                     }
                     if state.catalogNeeded, !(mixes && scan.todo > 0) {   // (Make Mixes adds it too)
                         Text("Under Labels, the albums aren't in catalog order yet")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Add Catalog Order") { Task { await state.addCatalog() } }
-                            .disabled(state.working || state.addingMix)
+                            .disabled(state.working || state.addingMix || state.deviceSyncing)
                             .help("Adds the list by catalog number that the iPod uses for a label's albums (Finder removes it when it syncs).")
                     }
                 }

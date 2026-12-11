@@ -1274,8 +1274,10 @@ def main():
             p['edits'] = darkmode.edits(accent, start)
             p['earlier'] = ([darkmode.edits(x, start) for x in darkmode.ACCENTS if x != accent]
                             + [darkmode.edits(c, start) for c in darkmode.earlier_colours()]
-                            + [darkmode.edits(x, start, v) for v in (3, 4, 5, 6, 7) for x in darkmode.ACCENTS]
-                            + [darkmode.edits(c, start, v) for v in (3, 4, 5, 6, 7) for c in darkmode.earlier_colours()]
+                            + [darkmode.edits(x, start, v) for v in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) for x in darkmode.ACCENTS]
+                            + [darkmode.edits(c, start, v) for v in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) for c in darkmode.earlier_colours()]
+                            + [darkmode.edits(x, start, v, rs) for v, rs in darkmode.AS_WRITTEN.items()
+                               for x in list(darkmode.ACCENTS) + darkmode.earlier_colours()]
                             + [darkmode.edits('blue', start, 2)])
         if state(orig, p) != 'mismatch':
             experimental[n] = p
@@ -1288,9 +1290,10 @@ def main():
         except extension.ExtensionError:
             ext_ok = False              # e.g. another firmware build: then no extension features
         if ext_ok or ext_have:
-            experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos 256 KiB longer, images moved; '
-                                                  'scripts and menus read from copies), no visible change',
-                                          'experimental': True, 'extension': True, 'edits': [], 'context': []}
+            if 'exp-layout' in ext_have:        # (the layout's own test, retired: offered only to take it off)
+                experimental['exp-layout'] = {'desc': 'Test: the extension layout (osos 256 KiB longer, images moved; '
+                                                      'scripts and menus read from copies), no visible change',
+                                              'experimental': True, 'extension': True, 'edits': [], 'context': []}
             patches = dict(patches, npmenu={
                 'desc': 'Now Playing menu (hold Center): Browse Album / Artist / Composer, Shuffle, Repeat, '
                         'Sleep Timer, On-The-Go (in the extension)', 'extension': True, 'edits': [], 'context': []})
@@ -1336,7 +1339,8 @@ def main():
         states[n] = ('applied' if ext_current else 'outdated') if n in ext_have else 'original'
     if states.get('exp-darkbg') == 'applied':   # its pictures and scrub screen in Apple's place (an earlier
         pics = picture_set(orig, patches['exp-darkbg'])     # Clickwheel kept them in the extension): else outdated
-        if pics is None or any(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in pics.items()) \
+        if pics is None or any(hashlib.sha256(v).hexdigest() == darkmode.APPLE_SHA256[k] for k, v in pics.items()
+                               if darkmode.RECOLOUR.get(k) != 'apple') \
                 or any(bytes(orig[start + o:start + o + len(new)]) != new for o, old, new in darkmode.SCRUB_EDITS):
             states['exp-darkbg'] = 'outdated'
         else:                                   # and what this version makes of Apple's (when they are saved)

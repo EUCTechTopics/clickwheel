@@ -19,6 +19,7 @@ struct MainView: View {
             case .searching: ProgressView("Looking for your iPod…").frame(maxWidth: .infinity, maxHeight: .infinity)
             case .connect: ConnectScreen()
             case .unsupported(let why): UnsupportedScreen(reason: why)
+            case .choose: ChooseScreen()
             case .ready: DeviceScreen()
             }
         }
@@ -105,11 +106,61 @@ struct ConnectScreen: View {
     }
 }
 
+/// Several iPods are connected: which one to change (the others are left alone).
+struct ChooseScreen: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Hero(symbol: "rectangle.stack", title: "Which iPod?",
+             text: "Several iPods are connected. Choose the one to change; Clickwheel leaves the others alone, so one can keep syncing in Finder meanwhile. You can switch later.") {
+            VStack(spacing: 10) {
+                ForEach(state.connectedIPods, id: \.partition) { d in
+                    IPodChoiceRow(device: d)
+                }
+            }
+            .frame(maxWidth: 440)
+        }
+    }
+}
+
+/// One connected iPod: its name, model and size, and a button to work on it.
+struct IPodChoiceRow: View {
+    @Environment(AppState.self) private var state
+    var device: Device
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "ipod")
+                .font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
+                .frame(width: 44, height: 52)
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(device.volumeName ?? "iPod").font(.headline).lineLimit(1)
+                Text(Self.facts(device, syncing: state.syncingDisks.contains(device.disk))).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Use This iPod") { state.choose(device) }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.working)
+        }
+        .padding(12)
+        .background(.background.secondary.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    static func facts(_ d: Device, syncing: Bool = false) -> String {
+        var parts = [d.model?.displayName ?? "iPod"]
+        if let c = d.capacity { parts.append(ByteCountFormatter.string(fromByteCount: Int64(c), countStyle: .file)) }
+        if d.mountPoint == nil { parts.append("not in Finder") }
+        if syncing { parts.append("syncing in Finder") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct UnsupportedScreen: View {
     @Environment(AppState.self) private var state
     var reason: String
     var body: some View {
-        let several = state.macIPodCount + state.otherIPods.count > 1
+        let several = state.device == nil && state.otherIPods.count > 1
         Hero(symbol: several ? "rectangle.stack" : "exclamationmark.triangle", tint: Theme.amber,
              title: several ? "Several iPods are connected" : "Clickwheel can't change this iPod",
              text: LocalizedStringKey(reason)) {
@@ -178,7 +229,32 @@ struct DeviceHeader: View {
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 10) {
-                    Text(state.device?.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
+                    if state.connectedIPods.count > 1, let cur = state.device {
+                        // several iPods: the name is a menu to switch (not while Clickwheel works on this one)
+                        Menu {
+                            ForEach(state.connectedIPods, id: \.partition) { d in
+                                Button { state.choose(d) } label: {
+                                    if d.partition == cur.partition && d.disk == cur.disk {
+                                        Label("\(d.volumeName ?? "iPod") (\(IPodChoiceRow.facts(d, syncing: state.syncingDisks.contains(d.disk))))", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(d.volumeName ?? "iPod") (\(IPodChoiceRow.facts(d, syncing: state.syncingDisks.contains(d.disk))))")
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(cur.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .disabled(state.working)
+                        .help(state.working ? "Clickwheel is busy with this iPod; switch when it's done"
+                                            : "\(state.connectedIPods.count) iPods are connected: click to switch")
+                    } else {
+                        Text(state.device?.volumeName ?? "iPod").font(.title.weight(.semibold)).lineLimit(1)
+                    }
                     // While Clickwheel reads the iPod (the bar at the bottom says what it's doing).
                     if state.checking || state.stage == .read {
                         ProgressView().controlSize(.small)
@@ -188,6 +264,7 @@ struct DeviceHeader: View {
                 }
                 .animation(.easeInOut(duration: 0.2), value: state.checking || state.stage == .read)
                 Text(facts).foregroundStyle(.secondary)
+
             }
         }
     }
@@ -221,7 +298,7 @@ struct PendingBanner: View {
 /// when one of them is chosen or on the iPod).
 struct ChangeList: View {
     @Environment(AppState.self) private var state
-    @AppStorage("organisingOpen") private var organisingOpen = false
+    @AppStorage("advancedOpen") private var organisingOpen = false
 
     private var broad: [PatchID] { state.patchIDs.filter { !$0.organising } }
     private var organising: [PatchID] { state.patchIDs.filter(\.organising) }
@@ -234,19 +311,19 @@ struct ChangeList: View {
     }
 
     var body: some View {
-        if !broad.isEmpty { card(broad) }
+        if !broad.isEmpty { card(broad, dark: state.darkAvailable) }
         if !organising.isEmpty {
             if broad.isEmpty {
                 card(organising)                                     // (e.g. the 1st generation: only these)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     organisingHeader
-                    if organisingOpen || organisingInUse { card(organising) }
+                    if organisingOpen { card(organising) }
                 }
-                .animation(.snappy, value: organisingOpen || organisingInUse)
+                .animation(.snappy, value: organisingOpen)
             }
         }
-        if state.experimentsEnabled && !state.experimentNames.isEmpty {
+        if state.experimentsEnabled && !state.devExperimentNames.isEmpty {
             ExperimentList()
                 .padding(.top, 16)
                 .disabled(state.working || state.hasPending)
@@ -255,11 +332,21 @@ struct ChangeList: View {
 }
 
 extension ChangeList {
-    private func card(_ ids: [PatchID]) -> some View {
+    private func card(_ ids: [PatchID], dark: Bool = false) -> some View {
         VStack(spacing: 0) {
-            ForEach(Array(ids.enumerated()), id: \.element) { i, p in
+            // (Albums and Composers per label: one row with a choice, at the Albums place)
+            let rows = ids.filter { !($0 == .composers && ids.contains(.albums)) }
+            ForEach(Array(rows.enumerated()), id: \.element) { i, p in
                 if i > 0 { Divider().padding(.leading, 60) }
-                ChangeRow(patch: p)
+                if p == .albums && ids.contains(.composers) {
+                    LabelOpensRow()
+                } else {
+                    ChangeRow(patch: p)
+                }
+                if i == 0 && dark {                              // dark mode: second in the list
+                    Divider().padding(.leading, 60)
+                    DarkModeRow()
+                }
             }
         }
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -268,20 +355,19 @@ extension ChangeList {
     }
 
     private var organisingHeader: some View {
-        let fixed = organisingInUse                                  // open because it matters: no chevron
+        let on = organising.filter { state.selected.contains($0) }.count
         return Button {
-            if !fixed { organisingOpen.toggle() }
+            organisingOpen.toggle()
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(organisingOpen || fixed ? 90 : 0))
-                    .opacity(fixed ? 0 : 1)
+                    .rotationEffect(.degrees(organisingOpen ? 90 : 0))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("For organising your music").font(.headline)
-                        + Text("  \(organising.count)").font(.callout).foregroundStyle(.secondary)
-                    Text("Browse by record label and producer, and DJ mixes under their own menu.")
+                    Text("Advanced features").font(.headline)
+                        + Text(on > 0 ? "  \(on) on" : "").font(.callout).foregroundStyle(.secondary)
+                    Text("Reorder and rename menus, browse by record label and producer, and DJ mixes under their own menu.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -290,7 +376,7 @@ extension ChangeList {
         }
         .buttonStyle(.plain)
         .padding(.top, 8)
-        .accessibilityLabel(fixed ? "For organising your music" : (organisingOpen ? "Hide the changes for organising your music" : "Show the changes for organising your music"))
+        .accessibilityLabel(organisingOpen ? "Hide the advanced features" : "Show the advanced features")
     }
 }
 
@@ -304,7 +390,7 @@ struct ExperimentList: View {
             Label("Experiments: for development, not for everyday use", systemImage: "flask")
                 .font(.callout.weight(.semibold)).foregroundStyle(.orange)
             VStack(spacing: 0) {
-                ForEach(Array(state.experimentNames.enumerated()), id: \.element) { i, n in
+                ForEach(Array(state.devExperimentNames.enumerated()), id: \.element) { i, n in
                     if i > 0 { Divider().padding(.leading, 14) }
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -396,6 +482,138 @@ struct DarkAccentPicker: View {
     }
 }
 
+/// What opening a label shows: its albums or its composers (two patches on the same bytes), as one switch
+/// with a choice.
+struct LabelOpensRow: View {
+    @Environment(AppState.self) private var state
+    @State private var showChoice = false
+
+    var body: some View {
+        let albums = state.selected.contains(.albums), composers = state.selected.contains(.composers)
+        let on = albums || composers
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: composers ? PatchID.composers.symbol : PatchID.albums.symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(on ? Color.white : .secondary)
+                .frame(width: 32, height: 32)
+                .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Open a label to see its albums or composers").font(.headline)
+                Text("Picking a label (or genre) lists its albums or its composers straight away, instead of its artists.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if on {
+                    HStack(spacing: 8) {
+                        // (always the same text, so the button and its panel stay in place, as the Music menu's)
+                        Text("Your choice is set.").font(.callout).foregroundStyle(.secondary)
+                        Button("Options…") { showChoice = true }
+                            .controlSize(.small)
+                            .popover(isPresented: $showChoice, arrowEdge: .bottom) { choice }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: Binding(get: { on }, set: { v in set(v ? (composers ? .composers : .albums) : nil) }))
+                .toggleStyle(.switch).labelsHidden()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var composersName: String { state.selected.contains(.producers) ? "Producers" : "Composers" }
+
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Opening a label").font(.headline)
+            Text("What picking a label (or genre) shows first:")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Picker("", selection: Binding(
+                get: { state.selected.contains(.composers) ? PatchID.composers : PatchID.albums },
+                set: { set($0) })) {
+                Text("Albums: all its albums straight away").tag(PatchID.albums)
+                Text("\(composersName): its \(composersName.lowercased()), then their albums").tag(PatchID.composers)
+            }
+            .pickerStyle(.radioGroup).labelsHidden()
+        }
+        .padding(16)
+        .frame(width: 320)
+    }
+
+    private func set(_ p: PatchID?) {
+        withAnimation(.snappy(duration: 0.2)) {
+            state.selected.remove(.albums)
+            state.selected.remove(.composers)
+            if let p { state.selected.insert(p) }
+            state.flashed = nil
+        }
+        state.schedulePlan()
+    }
+}
+
+/// Dark mode (iPod Video): one switch for its layouts and pictures; the accent colour under Options…
+struct DarkModeRow: View {
+    @Environment(AppState.self) private var state
+    @State private var showAccents = false
+
+    var body: some View {
+        let on = state.darkMode
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "moon.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(on ? Color.white : .secondary)
+                .frame(width: 32, height: 32)
+                .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("Dark mode").font(.headline)
+                    Text("Beta").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                }
+                Text("Black menus with white text, a dark title bar, progress bar and icons, and the selection in a colour you choose.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.check?.patches?["exp-darkbg"]?.original_available == false {
+                    Text("Apple's pictures aren't saved on this iPod or on this Mac, so switching this off can't put them back here.")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if on {
+                    HStack(spacing: 8) {
+                        Circle().fill(DarkAccentPicker.colour(state.darkAccent)).frame(width: 12, height: 12)
+                        // (the same length for every colour would keep the button still; the name is short)
+                        Text(DarkAccentPicker.title(state.darkAccent)).font(.callout).foregroundStyle(.secondary)
+                        Button("Options…") { showAccents = true }
+                            .controlSize(.small)
+                            .popover(isPresented: $showAccents, arrowEdge: .bottom) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("Dark mode").font(.headline)
+                                    Text("The colour of the selection, the progress bar and the icons.")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    DarkAccentPicker()
+                                }
+                                .padding(16)
+                                .frame(width: 360)
+                            }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: Binding(get: { on }, set: { v in
+                withAnimation(.snappy(duration: 0.2)) { state.setDarkMode(v) }
+            }))
+            .toggleStyle(.switch)
+            .labelsHidden()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+}
+
 struct ChangeRow: View {
     @Environment(AppState.self) private var state
     var patch: PatchID
@@ -437,6 +655,7 @@ struct ChangeRow: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Button("Choose Another…") { choose() }.controlSize(.small)
                     }
+                    .padding(.top, 4)
                 } else if patch.freeName {
                     Text(!on ? (patch.defaultName == nil ? "Turning it on asks for the name (up to \(patch.nameMax) characters)."
                                                           : "Option-click the switch to choose your own name (up to \(patch.nameMax) characters).")
@@ -452,6 +671,7 @@ struct ChangeRow: View {
                             .controlSize(.small)
                             .popover(isPresented: $showRows, arrowEdge: .bottom) { MusicOrder() }
                     }
+                    .padding(.top, 4)
                 } else if patch == .npmenu && on {
                     HStack(spacing: 8) {
                         // (short and the same length, so the button and its panel stay in place)
@@ -463,6 +683,7 @@ struct ChangeRow: View {
                             .controlSize(.small)
                             .popover(isPresented: $showRows, arrowEdge: .bottom) { NowPlayingRows() }
                     }
+                    .padding(.top, 4)
                 } else if patch.ownPictureOptional(on: state.model) {
                     Text("Option-click the switch to use your own \(patch.pictureSize(on: state.model).width)×\(patch.pictureSize(on: state.model).height) BMP instead.")
                         .font(.caption).foregroundStyle(.tertiary)
@@ -627,14 +848,23 @@ struct ActionBar: View {
     private var confirmMessage: String {
         (state.passwordApproved ? "" : "macOS asks for your Mac password. ")
             + "Keep the iPod connected until Clickwheel is done. Your music isn't touched."
-            + (state.movesLayout ? "\n\nThe Now Playing menu is new (beta). Clickwheel makes room on the iPod: this takes about a minute. "
+            + (state.movesLayout ? "\n\nThe Now Playing menu and dark mode are new (beta). Clickwheel makes room on the iPod: this takes about a minute. "
                + "If the iPod doesn't start afterwards, hold Menu + Select to restart it, then Select + Play for disk mode, "
-               + "and Apply again with the menu off." : "")
+               + "and Apply again with them off." : "")
     }
 
     // Idle: just the Apply button (a firmware file: Save for Another Mac).
     private var idle: some View {
         HStack(spacing: 16) {
+            if state.deviceSyncing {           // (Apply is off meanwhile: it would unmount the iPod)
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Finder is syncing this iPod").font(.headline)
+                        Text("Clickwheel waits until the sync is done.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Spacer()
             if state.firmwareFile != nil {
                 Text("A firmware file: the iPod is changed on the Mac it connects to.")
@@ -1000,9 +1230,12 @@ extension View {
         }
     }
 
-    /// No title bar background: the window's content shows through, also on hover.
+    /// The title bar: on macOS 26 and later its own Liquid Glass (the list blurs softly under it as it
+    /// scrolls, user 2026-12-08: it ran through the title); before, no background (the content shows through).
     @ViewBuilder func hiddenToolbarBackground() -> some View {
-        if #available(macOS 15, *) {
+        if #available(macOS 26, *) {
+            self.toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
+        } else if #available(macOS 15, *) {
             self.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else {
             self.toolbarBackground(.hidden, for: .windowToolbar)

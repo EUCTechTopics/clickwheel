@@ -101,12 +101,13 @@ enum PatchID: String, CaseIterable, Identifiable {
     }
     /// Changes the same bytes as another switch, with another behaviour: turning one on turns the other off.
     var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
-    /// For organising a music library (labels, producers, mixes): listed below the changes most people
-    /// want, in a section of its own ("For organising your music").
-    var organising: Bool { [.labels, .albums, .composers, .producers, .catalog, .mixes, .audiobooks].contains(self) }
-    /// The order of the switches in the app: the broad changes first, then the organising ones.
-    static let displayOrder: [PatchID] = [.npmenu, .musicorder, .logo, .dnd, .title, .clicker, .volume,
-                                          .labels, .albums, .composers, .producers, .catalog, .mixes, .audiobooks]
+    /// Advanced (menus reordered and renamed, browsing by label and producer, mixes): listed below the
+    /// changes most people want, in a section of its own that starts collapsed (user, 2026-12-08).
+    var organising: Bool { [.musicorder, .labels, .mixes, .producers, .albums, .composers, .catalog, .title, .audiobooks].contains(self) }
+    /// The order of the switches in the app (dark mode, not a PatchID, comes second: Pages.swift).
+    static let displayOrder: [PatchID] = [.npmenu, .clicker, .volume, .logo, .dnd,
+                                          .musicorder, .labels, .producers, .mixes, .albums, .composers, .catalog,
+                                          .title, .audiobooks]
     /// Not yet proven on this model: a badge next to the switch (the README and the site say the same).
     func caution(on model: IPodModel?) -> String? {
         switch self {
@@ -196,11 +197,11 @@ enum PatchID: String, CaseIterable, Identifiable {
     }
     var plainBlurb: String {
         switch self {
-        case .labels: return "For collections sorted by record label. The Genres menu is called Labels."
+        case .labels: return "For collections sorted by record label."
         case .composers: return "Picking a label (or genre) lists its composers, then albums, then songs. Normally it lists artists."
         case .albums: return "Picking a label (or genre) lists all its albums straight away. Normally it lists artists first."
-        case .producers: return "For people who keep the producer in the Composer field. The Composers menu is called Producers."
-        case .mixes: return "The Podcasts menu is called Mixes. Playlists in Music named mix_… become series there: press Make Mixes after syncing."
+        case .producers: return "For people who keep the producer in the Composer field."
+        case .mixes: return "Playlists in Music named mix_… become series there: press Make Mixes after syncing."
         case .catalog: return "Under Labels, albums are listed by the catalog number in their name, like Unity [AL040]: the first release first. Albums and Artists stay A–Z."
         case .title: return "The main menu's title says your own text instead of iPod. Turn it on to choose it (up to 7 characters)."
         case .audiobooks: return "The Audiobooks menu is called Mixies (or a name you choose)."
@@ -208,8 +209,8 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return "Shown while the iPod is connected to the Mac: a drawing of an iPod with its cable, instead of Apple's picture."
         case .volume: return "Lifts the built-in (European) maximum volume. Then raise Settings → Volume Limit. Loud music can damage your hearing."
         case .clicker: return "Settings → Clicker also offers Speaker (only the iPod's own speaker, not in your headphones) and Headphones."
-        case .musicorder: return "Put the Music menu's items in your own order, for example Composers (or Producers) where Artists is, and hide the ones you don't use. Items you've added to the main menu, and their list in Settings › Main Menu, follow the same order."
-        case .npmenu: return "Browse the song's album, artist, composer or label, change Shuffle or Repeat, set the Sleep Timer, or add the song to On-The-Go. Switching it on or off takes about a minute: Clickwheel makes room on the iPod."
+        case .musicorder: return "Put the Music menu's items in your own order, and hide the ones you don't use."
+        case .npmenu: return "Browse the song's album, artist, composer or label, change Shuffle or Repeat, set the Sleep Timer, or add the song to On-The-Go."
         }
     }
     var shortName: String {

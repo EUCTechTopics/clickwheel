@@ -8,6 +8,8 @@ import CryptoKit
 enum Phase: Equatable {
     case searching, connect
     case unsupported(String)
+    /// Several iPods Clickwheel can change are connected and none is chosen yet.
+    case choose
     case ready
 }
 
@@ -63,6 +65,32 @@ final class AppState {
     var otherIPods: [OtherIPod] = []
     /// Mac-formatted iPods found (Clickwheel only works when exactly one iPod is connected).
     var macIPodCount = 0
+    /// Every connected iPod Clickwheel can change (Mac-formatted, with a firmware partition).
+    var connectedIPods: [Device] = []
+    /// The iPod chosen when several are connected (its identity, else its disk); Clickwheel works on
+    /// that one only, and doesn't switch while it's reading or writing.
+    var chosenIPod: String?
+    static func choiceKey(_ d: Device) -> String { d.identity ?? d.disk }
+    /// iPods (by disk) that Finder is syncing now: its lock file iPod_Control/iTunes/iTunesLock exists.
+    var syncingDisks: Set<String> = []
+    /// Finder is syncing this iPod: Clickwheel doesn't read it, Apply (which unmounts it) and Mixes (which
+    /// write its music database) wait until the sync is done.
+    var deviceSyncing: Bool { device.map { syncingDisks.contains($0.disk) } ?? false }
+    private var saidSyncing: String?
+
+    /// Finder's sync lock on a mounted iPod, off the main thread.
+    nonisolated static func finderSyncing(_ mount: String) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            FileManager.default.fileExists(atPath: mount + "/iPod_Control/iTunes/iTunesLock")
+        }.value
+    }
+
+    /// Use this iPod (when several are connected). Not while Clickwheel is busy with the current one.
+    func choose(_ d: Device) {
+        guard !working else { return }
+        chosenIPod = Self.choiceKey(d)
+        Task { await scan(quiet: true) }
+    }
 
     struct AlertInfo: Identifiable {
         let id = UUID()
@@ -299,13 +327,25 @@ final class AppState {
             otherIPods = others
         }
         macIPodCount = found.count
-        let dev = found.first
+        connectedIPods = found
+        var syncing: Set<String> = []
+        for d in found { if let mp = d.mountPoint, await Self.finderSyncing(mp) { syncing.insert(d.disk) } }
+        if syncing != syncingDisks { syncingDisks = syncing }
+        // One iPod: that one. Several: the chosen one, and never another while Clickwheel works on one.
+        let dev: Device?
+        if found.count <= 1 {
+            dev = found.first
+        } else if working, let cur = device, let same = found.first(where: { $0.partition == cur.partition && $0.disk == cur.disk }) {
+            dev = same
+        } else {
+            dev = found.first { chosenIPod != nil && Self.choiceKey($0) == chosenIPod }
+        }
         if let dev, !dev.sysInfo.isEmpty { cachedSysInfo["\(dev.partition)|\(dev.partitionSize)|\(dev.capacity ?? 0)"] = dev.sysInfo }
         if dev != device {
             if let dev {
                 info("found iPod on /dev/\(dev.disk): firmware partition \(dev.partition), \(dev.partitionSize) bytes"
                      + (dev.board.map { ", \($0)" } ?? "") + (dev.visibleBuildID.map { ", fw \($0)" } ?? ""))
-                if found.count + others.count > 1 { err("several iPods connected: Clickwheel waits until only one is connected") }
+                if found.count > 1 { info("\(found.count) iPods connected: working on this one (\(dev.volumeName ?? dev.disk))") }
             } else if device != nil {
                 info("iPod disconnected")
                 flashed = nil
@@ -317,7 +357,7 @@ final class AppState {
             device = dev
             if let dev {
                 // (lastModel: iPod Videos often have no serial in SysInfo; a model change is another iPod too)
-                if otherIPod { authCache = nil }
+                if otherIPod { authCache = nil; readOnConnect = false }   // (another iPod: read it too)
                 if otherIPod && (lastIdentity != nil || lastModel != nil) { check = nil; plan = nil; built = nil; flashed = nil; customPictures = [:]; customNames = [:]; selectedExperiments = []; ownPicture = []; mirrored = []; npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
                     music = nil; songs = nil; musicFrom = nil }
                 lastIdentity = dev.identity; lastModel = dev.model
@@ -343,6 +383,11 @@ final class AppState {
     /// being ejected to restart), and not repeated if the user cancels the password dialog.
     private func readIfNewlyConnected() {
         guard !readOnConnect, demoLibrary == nil, device != nil, phase == .ready, !working, let lib = library else { return }
+        if deviceSyncing {                     // read it once Finder is done (the next scans look again)
+            if saidSyncing != device?.disk { info("Finder is syncing this iPod: Clickwheel reads it when the sync is done") }
+            saidSyncing = device?.disk
+            return
+        }
         readOnConnect = true
         if knownThisSession.contains(lib.path) { return }
         info("new iPod connected: reading its firmware to see what's on it")
@@ -660,7 +705,7 @@ final class AppState {
     /// Clickwheel's Mixes changes, so Finder syncs only what's new (it copies every converted mix again
     /// otherwise). Also the way to undo the Mixes. Refuses when Finder synced in between.
     func prepareForSync() async {
-        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
         addingMix = true
         busy = "Putting back Finder's version"
         defer { addingMix = false; busy = nil }
@@ -685,7 +730,7 @@ final class AppState {
     /// become songs again in playlists named after their series (mixes.py rebuild). The release dates Music has
     /// can't come back, so Finder copies the mixes that have one again.
     func restorePlaylists() async {
-        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
         addingMix = true
         busy = "Putting your mixes back in their playlists"
         defer { addingMix = false; busy = nil }
@@ -749,7 +794,7 @@ final class AppState {
 
     /// Adds the catalog list to the music database (kept like a Mixes change: Prepare for Sync removes it).
     func addCatalog(quietly: Bool = false, duringApply: Bool = false) async {
-        guard let mp = device?.mountPoint, !working || duringApply, !addingMix else { return }
+        guard let mp = device?.mountPoint, !working || duringApply, !addingMix, !deviceSyncing else { return }
         addingMix = true
         busy = "Sorting the labels' albums by catalog number"
         let r = await script("catalog_list.py", [mp])
@@ -771,7 +816,7 @@ final class AppState {
 
     /// Turns the songs in every mix_… playlist into podcast episodes (after a Finder sync, again).
     func convertMixes(quietly: Bool = false) async {
-        guard let mp = device?.mountPoint, !working, !addingMix else { return }
+        guard let mp = device?.mountPoint, !working, !addingMix, !deviceSyncing else { return }
         addingMix = true
         busy = "Making Mixes"
         defer { addingMix = false; busy = nil }
@@ -818,8 +863,10 @@ final class AppState {
     }
     /// Apply switches the Now Playing menu on or off: the images after osos move (about a minute).
     var movesLayout: Bool {
-        let on = ["applied", "outdated"].contains(check?.patches?[PatchID.npmenu.rawValue]?.state)
-        return check != nil && on != selected.contains(.npmenu)
+        // the extension (the Now Playing menu, dark mode's pictures) switched on or off as a whole
+        let on = !(check?.extension ?? []).isEmpty
+        let wanted = selected.contains(.npmenu) || selectedExperiments.contains("exp-darkbg")
+        return check != nil && on != wanted
     }
     /// The order Apply puts on the iPod: the rows the Music menu shows (patch.py --musicorder hides the rest).
     var musicOrder: [String] { musicOrderChosen ?? musicOrderOnIPod ?? Self.defaultMusicOrder }
@@ -1000,6 +1047,20 @@ final class AppState {
         (check?.patches ?? [:]).filter { $0.value.experimental == true }.keys.sorted()
     }
     func experimentDesc(_ n: String) -> String { check?.patches?[n]?.desc ?? n }
+    /// Dark mode (scripts/darkmode.py): its layouts (exp-dark) and pictures (exp-darkbg), one switch in the
+    /// list for everyone (no longer behind the Experiments setting); the iPod Video only.
+    static let darkParts = ["exp-dark", "exp-darkbg"]
+    /// The experiments the developer list shows (dark mode has its own switch; exp-layout only to take it off).
+    var devExperimentNames: [String] { experimentNames.filter { !Self.darkParts.contains($0) && $0 != "exp-layout" } }
+    var darkAvailable: Bool { model?.isVideo == true && check?.patches?["exp-dark"] != nil }
+    var darkMode: Bool { selectedExperiments.contains("exp-dark") }
+    func setDarkMode(_ on: Bool) {
+        for n in Self.darkParts where experimentNames.contains(n) {
+            if on { selectedExperiments.insert(n) } else { selectedExperiments.remove(n) }
+        }
+        flashed = nil
+        schedulePlan()
+    }
     /// The experiments to have on the iPod after Apply (the ones on it, after reading it).
     var selectedExperiments: Set<String> = []
     /// The dark mode experiment's accent: the one picked, else the one on the iPod, else blue.
@@ -1015,8 +1076,9 @@ final class AppState {
     /// patch.py flags for the selection. `--exact`: switches that are off put Apple's original bytes back
     /// (also experiments that aren't selected).
     var selectionFlags: [String] {
-        ["--exact"] + (experimentsEnabled ? selectedExperiments.sorted().flatMap { ["--experiment", $0] } : [])
-        + (experimentsEnabled && selectedExperiments.contains("exp-dark") ? ["--dark-accent", darkAccent] : [])
+        ["--exact"] + selectedExperiments.filter { experimentsEnabled || Self.darkParts.contains($0) }.sorted()
+            .flatMap { ["--experiment", $0] }
+        + (selectedExperiments.contains("exp-dark") ? ["--dark-accent", darkAccent] : [])
         + patchIDs.filter { selected.contains($0) }.flatMap { p -> [String] in
             if p.freeName { return [p.flag, chosenName(p)] }
             if p == .npmenu { return [p.flag, npRows.joined(separator: ",")] }
@@ -1256,7 +1318,7 @@ final class AppState {
     /// selection from that, write only the sectors that differ and read them back. If an earlier
     /// write didn't complete (pending.bin), Apply finishes that one first.
     func apply() async {
-        guard device != nil, current != nil, !working else { return }
+        guard device != nil, current != nil, !working, !deviceSyncing else { return }
         let wanted = selected
         // Re-reading the iPod resets the switches to what's on it; keep the user's choice, including
         // flip vs own picture (e.g. own picture/mirror on the iPod → flip selected must still write).
@@ -1472,8 +1534,9 @@ final class AppState {
     var phase: Phase {
         guard scannedOnce else { return .searching }
         let works = "Clickwheel works with the " + IPodModel.connectable.map(\.displayName).joined(separator: ", ") + "."
-        if macIPodCount + otherIPods.count > 1 {
-            return .unsupported("Clickwheel changes one iPod at a time, so it doesn't choose one for you. Eject the others in Finder and leave only the iPod you want to change connected.")
+        if device == nil && macIPodCount > 1 { return .choose }
+        if device == nil && otherIPods.count > 1 {
+            return .unsupported("None of the connected iPods is one Clickwheel can change. Eject them in Finder and connect the iPod you want to change.")
         }
         guard let d = device else {
             if let o = otherIPods.first {
@@ -1505,7 +1568,7 @@ final class AppState {
     }
 
     var canApply: Bool {
-        phase == .ready && !working && !checking && (hasPending || !selectionIsInstalled)
+        phase == .ready && !working && !checking && !deviceSyncing && (hasPending || !selectionIsInstalled)
     }
 
     /// What the selection changes compared with the iPod (nil when the iPod's state isn't known).
@@ -1577,6 +1640,7 @@ final class AppState {
         case .connect: return "connect"
         case .ready: return "ready"
         case .unsupported(let why): return "unsupported: " + (why.split(separator: "\n").first.map(String.init) ?? why)
+        case .choose: return "choose an iPod"
         }
     }
 

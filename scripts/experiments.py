@@ -21,13 +21,6 @@ DARK = ('Test: dark mode: black background, white text, an accent colour for the
 
 EXPERIMENTS = {
     '5g': {
-        'exp-lab': {
-            # A harmless, visible change to test the experimental build route end to end: the English
-            # "Extras" (main menu and two lists, 7-byte slots) becomes "Lab".
-            'desc': 'Test: the English "Extras" menu is called "Lab"',
-            'edits': [(o, b'Extras', b'Lab\x00\x00\x00') for o in (0x4B5AA0, 0x4B7F68, 0x4B8910)],
-            'context': [],
-        },
         'exp-dark': {'desc': DARK, 'edits': darkmode.edits('blue', 0x4600), 'context': [],
                      'earlier': [darkmode.edits('blue', 0x4600, 2)]},
     },

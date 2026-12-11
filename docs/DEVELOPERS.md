@@ -524,7 +524,11 @@ are still recognised so Apply brings them up to date.
 `exp-darkbg` is the extension feature (bit 4) that goes with it: pictures recoloured at build time from
 Apple's own (`darkmode.RECOLOUR`): title bar, progress and scroll bars, battery, Hold, play state,
 shuffle, repeat, volume, rating, the scrub diamond, the "Do not disconnect" pictures and a new sync
-spinner.
+spinner. List pictures that come from the list (class 0x5200 elements: the songs' "now playing"
+speaker, the videos' TV icon, the menu's ">"): Apple draws them multiplied on plain rows (invisible on
+black) and as a white mask on the selected row; `exp-dark` (version 16, `darkmode.LIST_SPEAKER`) gives
+plain rows the white mask too, in 84 layout records (also the fixed ">" elements, 0x5ECC) (not Search's colour icons, element 0x7637), so
+the ">" shows on every row, as in Apple's own design.
 
 - **In Apple's place** (`darkmode.INPLACE`, 55 pictures, about 113 KB): each recoloured picture is
   exactly as long as Apple's with the same header, so `patch.py` writes it over Apple's (since

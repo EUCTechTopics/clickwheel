@@ -412,8 +412,8 @@ WORDS = [   # 111
 # corner (no stretching). Version 3: back to 21997, which the extension feature exp-darkbg replaces
 # with a 320x240 picture (BACKGROUND below).
 DRAW_PICTURE = 0x4DDAAC
-PICTURES = {1: 21997, 2: 25024, 3: 21997, 4: 21997, 5: 21997, 6: 21997, 7: 21997, 8: 21997}
-VERSION = 8
+PICTURES = {1: 21997, 2: 25024, 3: 21997, 4: 21997, 5: 21997, 6: 21997, 7: 21997, 8: 21997, 9: 21997, 10: 21997, 11: 21997, 12: 21997, 13: 21997, 14: 21997, 15: 21997, 16: 21997}
+VERSION = 16
 # Version 7 (user, 2026-12-07: dark mode felt slower): the full-screen background was a picture element
 # (class 0x1280, Apple's title bar element in layout 24506, made 240 rows high by the theme) showing
 # the 320x240 picture 21997, copied on every redraw. Now that element is a 'Draw' element (class
@@ -425,6 +425,90 @@ BACKGROUND_FILL = [(DRAW_PICTURE - 8, '80120000', '805b0000'),     # class: pict
 # (0x139418) draws in mode 0x20 (multiplied: invisible on black) unless flags bit 0x2000000 (copy);
 # the pictures themselves are made light on dark in the extension (RECOLOUR, 'negative-grey').
 DND_COPY = [(0x4EFC94, '010a0000', '010a0002')]
+# Version 9: the "now playing" speaker in song lists (picture 25568, handed to the list row by the code
+# at 0x2475CC and others) is element 0x63EB of class 0x5200, a picture element whose paint (0x1AB83C)
+# takes its blend mode from the layout record (offsets from the class word): +0x5C for a plain row
+# (Apple's 1: multiplied, so black on the black background), +0x5D for the selected row (0x21: drawn
+# as a mask in the colour at +0x60, white). Device test 2026-12-09: it showed only on the selected row.
+# The plain row now uses 0x21 too, so it looks as on the selected row: white. (The 4-bit blitter
+# 0x109758: mode 0 copy, 1 OR, 2 AND, 0x20 copy with the key colour see-through, 0x21 the picture's
+# value as the alpha of the colour, 0xCA7C8.) The selected flag is bit 3 of the element's flags, set
+# on the highlighted row only (0x21AC0C).
+# Version 10 (device test 2026-12-11: version 9 changed nothing in the list the user looked at): the
+# speaker is also element 0x7804 (code 0x194A84; layouts -537 and -536), which shows nothing else.
+# Not changed: element 0x7637 (code 0x156954; layouts -560, -559, -556, -555), which also shows 16-bit
+# icons (30240-30254, ARGB 4444) that mode 0x21 would turn into white blocks.
+LIST_SPEAKER_RECORDS = {9: (0x4D2A74, 0x4ED5AC, 0x4F0FFC, 0x4F11F0, 0x4F1C28, 0x4F1D6C, 0x4F1F88, 0x4F20CC)}
+LIST_SPEAKER_RECORDS[10] = LIST_SPEAKER_RECORDS[9] + (0x4EA664, 0x4EA7A8)
+# Version 10 changed nothing either (device test 2026-12-11, written and verified, iPod reset).
+# Version 11 is a DIAGNOSTIC, not a fix: plain-row mode 0 (copy: a white box with a black icon, if plain
+# rows use +0x5C at all) and the colour at +0x60 red (if the selected row's white icon comes from it).
+LIST_SPEAKER_RECORDS[11] = LIST_SPEAKER_RECORDS[10]
+# Device result (2026-12-11): the Videos lists changed (element 0x63EB: plain rows do use +0x5C), Music's
+# Songs list did not. Version 12, the fix again (plain rows 0x21, white), now also for element 0x305:
+# the generic list row's icon, which asks the row's item for its picture (virtual +0x2C, code
+# 0x17FC38), in 7 layouts. (0x307, the row's second picture element, is left as it is.)
+LIST_SPEAKER_RECORDS[12] = LIST_SPEAKER_RECORDS[10] + (0x4DC6EC, 0x4E8BA0, 0x4E9054, 0x4EEA70, 0x4EF29C,
+                                                      0x4F2CEC, 0x4F2FCC)
+# Device result v12: Movies' icons white on every row; Music's Songs list unchanged; 0x305 is the menu
+# chevron (">"), now on every row: the user didn't want that. Version 13: every list picture element
+# (class 0x5200) whose picture comes from the list (+0xC = -1) and has Apple's 01 21 modes, except
+# 0x305 (chevron) and 0x7637 (Search results: colour icons, 30240-30254): 45 records, element IDs 0
+# 0x307 0x36A3 0x3D20 0x4185 0x418B 0x5406 0x540C 0x5ECC 0x5EE8 0x5F41 0x5F42 0x619D 0x63E9 0x63EA
+# 0x63EB 0x641F 0x642A 0x7804 0x7805. Apple's mode 1 can't show anything on black, so this only makes
+# invisible icons visible (white, as on the selected row).
+LIST_SPEAKER_RECORDS[13] = (
+    0x4CD6D4, 0x4CD73C, 0x4CD7A4, 0x4CD80C, 0x4CD874, 0x4CD8DC, 0x4CD944, 0x4CD9AC, 0x4CDDB8, 0x4CE02C,
+    0x4D115C, 0x4D11C4, 0x4D1FE0, 0x4D2264, 0x4D2A74, 0x4DC754, 0x4E2CF0, 0x4E2DC8, 0x4E8548, 0x4E8F74,
+    0x4E94B4, 0x4E95E8, 0x4E97F8, 0x4E9984, 0x4EA664, 0x4EA6CC, 0x4EA7A8, 0x4EA810, 0x4ED5AC, 0x4EE180,
+    0x4F0FFC, 0x4F11F0, 0x4F1BC0, 0x4F1C28, 0x4F1D04, 0x4F1D6C, 0x4F1F20, 0x4F1F88, 0x4F2064, 0x4F20CC,
+    0x4F2418, 0x4F2480, 0x4F255C, 0x4F25C4, 0x4F3034)
+# Device result v13: Songs' speaker shows on every row (works); the main menu's ">" (picture 24268) too
+# (Apple's light mode shows it on every row; the user wants it on the selected row only). That was
+# version 12's 0x305 records, still changed (see AS_WRITTEN). Version 14: v13 without the four 0x5ECC
+# elements (named after the ">" picture; layouts -560, -559, -556, -555), and every record an earlier
+# version changed is listed, with Apple's bytes where version 14 doesn't change it.
+LIST_SPEAKER_RECORDS[14] = tuple(o for o in LIST_SPEAKER_RECORDS[13]
+                                 if o not in (0x4E94B4, 0x4E95E8, 0x4E97F8, 0x4E9984))
+# Version 15: Apple's own design shows the ">" on every row that opens a menu (iPod Features Guide, 5th
+# generation, page 8: black on the white rows, white on the selected one), so dark mode shows it white
+# on every row too: version 13 plus the ">" elements 0x305 (seven records). (Version 14, ">" on the
+# selected row only, was on the user's second 5.5G for a while.)
+LIST_SPEAKER_RECORDS[15] = LIST_SPEAKER_RECORDS[13] + tuple(
+    o for o in LIST_SPEAKER_RECORDS[12] if o not in LIST_SPEAKER_RECORDS[13])
+# Device result v15: the main menu right; the Music menu and below still had the ">" on the selected
+# row only: those lists draw it with a fixed-picture element (0x5ECC with +0xC = 8, picture 24268 in
+# the layout itself). Version 16: version 15 plus those 32 records.
+LIST_SPEAKER_RECORDS[16] = LIST_SPEAKER_RECORDS[15] + (
+    0x4D192C, 0x4D28C4, 0x4D2CE4, 0x4D2EF4, 0x4E59B4, 0x4E84DC, 0x4E8B34, 0x4E91E0, 0x4EA404, 0x4EAAF0,
+    0x4EABBC, 0x4ED0D0, 0x4ED2DC, 0x4EDDD4, 0x4EE040, 0x4EE990, 0x4F0960, 0x4F0A2C, 0x4F0B7C, 0x4F0C48,
+    0x4F0D98, 0x4F0E64, 0x4F13F0, 0x4F152C, 0x4F1798, 0x4F18C4, 0x4F1A14, 0x4F1AE0, 0x4F226C, 0x4F2774,
+    0x4F2840, 0x4F2E8C)
+LIST_SPEAKER_BYTES = {9: '21210000ffffffff', 10: '21210000ffffffff', 11: '00210000ff0000ff',
+                      12: '21210000ffffffff', 13: '21210000ffffffff', 14: '21210000ffffffff',
+                      15: '21210000ffffffff', 16: '21210000ffffffff'}
+
+
+def list_speaker(version=None):
+    """[(osos offset, Apple's bytes, new bytes)]: the plain-row blend mode (and colour) of the list
+    picture elements that show the speaker."""
+    v = min(version or VERSION, max(LIST_SPEAKER_RECORDS))
+    out = [(o + 0x5C, APPLE_LIST_BYTES, LIST_SPEAKER_BYTES[v]) for o in LIST_SPEAKER_RECORDS[v]]
+    # records an earlier version changed and this one gives back: listed with Apple's bytes as the new
+    # ones, so an iPod with that version counts as 'outdated' (patch.state) and Apply puts them back
+    back = sorted(set(o for w, rs in LIST_SPEAKER_RECORDS.items() if w < v for o in rs)
+                  - set(LIST_SPEAKER_RECORDS[v]))
+    return out + [(o + 0x5C, APPLE_LIST_BYTES, APPLE_LIST_BYTES) for o in back if v >= 14]
+
+
+APPLE_LIST_BYTES = '01210000ffffffff'
+# Versions as Apply really left them (patch.py 'earlier'): until version 14 a record a version dropped
+# from its list kept the earlier version's bytes. On top of 12, version 13 left 12's seven 0x305 records
+# changed: the ">" on every main menu row (device test 2026-12-11), not the four 0x5ECC records.
+AS_WRITTEN = {13: tuple(o for o in LIST_SPEAKER_RECORDS[12] if o not in LIST_SPEAKER_RECORDS[13])}
+
+
+LIST_SPEAKER = list_speaker()
 # Version 4: Now Playing's album art box no longer shows white while the art loads. The art is a
 # 'Draw' element (0x63C7 in layout 25525, 0x63C8 in 25528); without a picture its paint (0x12F21C ->
 # 0x21ACAC -> 0x2193E0) fills it with fill style (flags bits 15-17) 2 = the colour at 0x10823394,
@@ -521,6 +605,13 @@ SCRUB_EDITS = [(SCRUB_RECORD + 4 + 0x66, bytes.fromhex('175f'), bytes.fromhex('1
 for _k in (24265, 24266, 24267, 24282, 24283):
     RECOLOUR[_k] = 'negative'
 
+# The "now playing" speaker in song lists (25568: 4 bits a pixel). On the black background it showed only
+# on the selected row. Its darks made light ('light4', 2026-12-08) only made it fainter (device test
+# 2026-12-09): the list multiplies it with the row. 'apple': Apple's own picture, put back where 'light4'
+# is on an iPod (it stays in the set so Apply can); the fix is the blend mode (LIST_SPEAKER, versions 9
+# and 10).
+RECOLOUR[25568] = 'apple'
+
 # Where the recoloured pictures go (2026-12-08: the extension was 99% full). INPLACE: over Apple's own
 # pictures, at Apple's place (each is exactly as long as Apple's, with the same header: only pixels
 # change), so they take no room in the extension. Apple's pictures are saved first, on the iPod
@@ -571,6 +662,7 @@ APPLE_SHA256 = {
     24336: 'ec3d1ec99477df1ad39d2169c4a6868a2b8d32605b53c86c978ade33ab9798f6',
     24342: '4e071cc5df16ef3a713db967fa8fb98f0da1f1424ffbbd5050bf54cd4f06cd9b',
     24343: '78859e79c640b14c9728f96acbacac93b99a109c97dc6681c465ac0b82e30a25',
+    25568: 'c905e866aebdb1013929ab6fc2ad1800b60151dd68300ebaf72550335c70e2d8',
     24350: 'bd03120e2de5587484bb60ef32e13412aca76dc8a969ca3a0015aa7a8cf21957',
     24351: '03d6d5a0a75b6cef8fe1613991e607d808d0edecc864741ec9d7c058cd496b02',
     24355: '690cb0e525846b8afb18d6cad4c7c6099e490f64b9924182c64467cf228a9d84',
@@ -719,6 +811,16 @@ def pictures(apple, accent='blue', only=None):
     for k, mode in RECOLOUR.items():
         if only is not None and k not in only:
             continue
+        if mode == 'apple':
+            out[k] = apple(k)
+            continue
+        if mode == 'light4':
+            p = apple(k)
+            fmt, _, bpp, _, _, _, _, n = struct.unpack_from('<IHHIIIII', p)
+            if fmt != 4 or bpp != 4:
+                raise ValueError(f'picture {k}: not a 4-bit picture')
+            out[k] = p[:28] + bytes(((b >> 4) // 3) << 4 | (b & 15) // 3 for b in p[28:])
+            continue
         if isinstance(mode, tuple) and mode[0] == 'grey':
             # one grey: a 4-bit picture (as the background), a quarter of the room of Apple's 16-bit
             _, _, _, _, _, h, w, _ = struct.unpack_from('<IHHIIIII', apple(mode[2]))
@@ -795,7 +897,7 @@ def background():
     return {BACKGROUND_ID: grey_picture(*BACKGROUND_SIZE, BACKGROUND_LEVEL)}
 
 
-def edits(accent='blue', osos_start=0x4600, version=VERSION):
+def edits(accent='blue', osos_start=0x4600, version=VERSION, also=()):
     """[(partition offset, Apple's bytes, new bytes)] for a model whose osos starts at osos_start.
     accent: a name in ACCENTS, or the colour bytes themselves (an earlier colour)."""
     new = accent if isinstance(accent, bytes) else ACCENTS[accent]
@@ -816,4 +918,11 @@ def edits(accent='blue', osos_start=0x4600, version=VERSION):
         out += [(osos_start + o, bytes.fromhex(old), bytes.fromhex(nw)) for o, old, nw in BACKGROUND_FILL]
     if version >= 8:
         out += [(osos_start + o, bytes.fromhex(old), bytes.fromhex(nw)) for o, old, nw in DND_COPY]
+    if version >= 9:
+        out += [(osos_start + o, bytes.fromhex(old), bytes.fromhex(nw)) for o, old, nw in list_speaker(version)
+                if o - 0x5C not in also]
+    # also: list records that an earlier Clickwheel left changed although this version doesn't list them
+    # (13 after 12 kept 12's 0x305 records: AS_WRITTEN), with that version's bytes
+    out += [(osos_start + o + 0x5C, bytes.fromhex(APPLE_LIST_BYTES), bytes.fromhex(LIST_SPEAKER_BYTES[version]))
+            for o in also]
     return out

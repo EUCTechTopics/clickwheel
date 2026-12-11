@@ -128,8 +128,12 @@ class RealBackups(unittest.TestCase):
         """The iPod Video's extension with every other switch: on and off give stock back, other
         switches with it on write only osos/aupd, and the copies follow the byte patches."""
         X = extension
+        # exp-layout: the extension with plain copies only (no longer offered in the app: made here with
+        # extension.extend; patch.py takes it as it is on an iPod and can remove it)
         lay = 'exp-layout'
-        ext = go('ext.bin', stock, '--exact', '--experiment', lay)
+        ext = os.path.join(tmp, 'ext.bin')
+        with open(ext, 'wb') as f:
+            f.write(X.extend(read(stock), {lay}))
         rep = build('--model', model, '-i', ext, '--check')
         self.assertTrue(rep['patchable'], rep)
         self.assertEqual(rep['extension'], [lay])
@@ -150,7 +154,10 @@ class RealBackups(unittest.TestCase):
         self.assertEqual(rep['patches'][lay]['state'], 'applied')
         same(go('both-off.bin', both, '--exact'), stock, 'every tweak and the extension, then off')
         same(go('both-ext-off.bin', both, '--exact', *on), every, 'the extension off, tweaks kept')
-        same(go('every-ext-on.bin', every, '--experiment', lay), both, 'the extension added to every tweak')
+        every_ext = os.path.join(tmp, 'every-ext-on.bin')
+        with open(every_ext, 'wb') as f:
+            f.write(X.extend(read(every), {lay}))
+        same(every_ext, both, 'the extension added to every tweak')
 
         # with the extension on, other switches change only osos/aupd (no layout change)
         r = build('--model', model, '-i', ext, '-o', os.path.join(tmp, 'ext-labels.bin'), '--labels')
