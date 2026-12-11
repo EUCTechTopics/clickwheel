@@ -971,8 +971,9 @@ final class AppState {
         return rep
     }
 
-    /// Check ipod.bin; the switches then show what's on the iPod.
-    func runCheck() async {
+    /// Check ipod.bin; the switches then show what's on the iPod (with keepSelection: they keep the
+    /// user's choice, as during Apply, so they and the preview don't flip back and forth).
+    func runCheck(keepSelection: Bool = false) async {
         guard let model, let c = current, FileManager.default.fileExists(atPath: c.path) else { return }
         check = await patchPy(["--model", model.rawValue, "-i", c.path, "--check"] + originalsOnIPodArgs)
         if check?.patches?[PatchID.mixes.rawValue]?.state == "applied" { enableMixes("the iPod's Podcasts menu is renamed") }
@@ -983,8 +984,10 @@ final class AppState {
         }
         // on the iPod, also in an earlier version ("outdated", e.g. another accent colour): shown on, so
         // Apply brings it up to date instead of taking it off
-        selectedExperiments = Set(experimentNames.filter { ["applied", "outdated"].contains(check?.patches?[$0]?.state ?? "") })
-        if let ds = deviceState {
+        if !keepSelection {
+            selectedExperiments = Set(experimentNames.filter { ["applied", "outdated"].contains(check?.patches?[$0]?.state ?? "") })
+        }
+        if !keepSelection, let ds = deviceState {
             selected = Set(ds.applied.compactMap(PatchID.init(rawValue:)))
             // your own picture (e.g. a boot logo) is on: the switch shows on, with that picture kept; a
             // picture chosen but not yet written stays chosen (Apply re-reads the iPod before building)
@@ -1299,7 +1302,8 @@ final class AppState {
     }
 
     /// Read the iPod's firmware into ipod.bin (read twice and compared), then check it.
-    private func readIntoLibrary(_ auth: AuthSession) async -> Bool {
+    /// The old check stays until the new one is in (check = nil would blank the page and the preview).
+    private func readIntoLibrary(_ auth: AuthSession, keepSelection: Bool = false) async -> Bool {
         guard let model, let d = device, let c = current else { return false }
         guard let r = await withHandle(auth, writable: false, "backup_fd.py", ["dump", model.rawValue, d.partition, c.path],
                                        working: "Reading your iPod") else { return false }
@@ -1309,8 +1313,7 @@ final class AppState {
         }
         try? "read\n".write(to: c.appendingPathExtension("how"), atomically: true, encoding: .utf8)
         if let lib = library { knownThisSession.insert(lib.path) }
-        check = nil
-        await runCheck()
+        await runCheck(keepSelection: keepSelection)
         return check?.ok == true
     }
 
@@ -1341,7 +1344,7 @@ final class AppState {
         guard await prepareDevice() else { return }
 
         busy = "Reading your iPod"
-        guard await readIntoLibrary(auth) else { await remount(); return }
+        guard await readIntoLibrary(auth, keepSelection: true) else { await remount(); return }
         selected = wanted
         ownPicture = wantedOwn
         selectedExperiments = wantedExperiments.intersection(experimentNames)
@@ -1400,10 +1403,11 @@ final class AppState {
             if to != p { remove(p) }
             customPictures = [:]
             customNames = [:]
-            npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
             mirrored = []
-            check = nil
+            // the choices are reset only once the new check shows them as on the iPod: resetting
+            // them first (or check = nil) showed the defaults, e.g. the blue accent, in between
             await runCheck()
+            npRowsChosen = nil; musicOrderChosen = nil; darkAccentChosen = nil
             flashed = current
             ok("firmware written and verified")
             return
