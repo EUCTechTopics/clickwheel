@@ -1,0 +1,176 @@
+"""Apple's own iPod 4G 3.1.1 code in the emulator (harness4g.py): the functions the 4G's Browse will use,
+run on objects the tests build, to check the map in docs/REVERSE_ENGINEERING.md ("Stage 2a").
+Developers only:  .venv-dev/python/bin/python3 -m unittest discover -s tests/native -v
+(skipped without unicorn or without a 4G firmware dump on this Mac). No device access.
+"""
+import struct
+import unittest
+
+try:
+    import harness4g as H
+    BASE = H.apple_partition()
+except ImportError:                     # no unicorn (e.g. /usr/bin/python3, CI)
+    BASE = None
+
+# Stage 2a: per category the select function (ui, row), its count (query), its setter (query, i), the
+# row field in the music screen, the mode for a row and for All
+SELECT = {
+    'artist': (0xC560C, 0x7157C, 0xC5594, 0x1828, 5, 4),
+    'composer': (0xC593C, 0x71680, 0xC58C4, 0x182C, 7, 6),
+    'album': (0xC5430, 0x714F8, 0xC53C0, 0x1830, 9, 5),
+    'genre': (0xC5FFC, 0x7170C, 0xC5F78, 0x1834, 3, 2),
+}
+GETTERS = {'artist': (0x785F0, 0x28), 'composer': (0x786D4, 0x38), 'album': (0x785A4, 0x30), 'genre': (0x78840, 0x3C)}
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class Apple4G(unittest.TestCase):
+    def machine(self):
+        return H.Machine4G(BASE[H.OSOS:H.OSOS + H.APPLE_LEN])
+
+    def test_data_is_laid_out_by_the_firmwares_table(self):
+        m = self.machine()
+        osos = BASE[H.OSOS:H.OSOS + H.APPLE_LEN]
+        self.assertEqual(bytes(m.cpu.mem_read(0x10390004, 64)), osos[0x32DE04:0x32DE04 + 64])
+        self.assertEqual(bytes(m.cpu.mem_read(0x1039D970, 64)), bytes(64))        # bss: zeros
+
+    def test_shuffle_order(self):
+        m = self.machine()
+        query, playing = m.new(0xB00), m.new(0x100)
+        self.assertEqual(m.call(0x6BD90, query), 1)                   # nothing playing
+        m.write(query + 0x44, playing)
+        self.assertEqual(m.call(0x6BD90, query), 1)
+        m.cpu.mem_write(playing + 0xE4, b'\x01')
+        self.assertEqual(m.call(0x6BD90, query), 2)                   # shuffled
+
+    def test_playing_position_goes_through_the_player(self):
+        m = self.machine()
+        query, base, owner, player, playing = (m.new(0xB00), m.new(0x10), m.new(0x300), m.new(0x40), m.new(0x100))
+        m.write(query, base)
+        m.write(base + 4, owner)
+        m.write(owner + 0x2A8, player)
+        m.write(query + 0x44, playing)
+        seen = []
+        m.hook(0x7205C, lambda: seen.append((m.reg(0), m.reg(1), m.reg(2))) or 6)
+        self.assertEqual(m.call(0x6BAB4, query), 0xFFFFFFFF)           # the player plays another list
+        m.write(player, playing)
+        self.assertEqual(m.call(0x6BAB4, query), 6)
+        self.assertEqual(seen, [(player, 1, 0)])
+
+    def test_name_getters_read_their_field(self):
+        for kind, (getter, field) in GETTERS.items():
+            with self.subTest(kind=kind):
+                m = self.machine()
+                track, db, buf = m.new(0x60), m.new(0x200), m.new(0x200)
+                m.write(track, db)
+                m.write(track + field, 0x1234)
+                seen = []
+                m.hook(0x76C90, lambda: seen.append((m.reg(1), m.reg(2))) or 0)
+                m.call(getter, track, buf)
+                self.assertEqual(seen, [(0x1234, buf)])
+
+    def test_select_functions_store_row_and_mode(self):
+        for kind, (select, count, setter, row_at, mode, all_mode) in SELECT.items():
+            for row in (3, 0):
+                with self.subTest(kind=kind, row=row):
+                    m = self.machine()
+                    ui, query = m.new(0x2000), m.new(0xB00)
+                    m.write(ui + 0x1C, query)
+                    seen = []
+                    m.hook(count, lambda: 10)
+                    m.hook(setter, lambda: seen.append((m.reg(0), m.reg(1))) or 0)
+                    self.assertEqual(m.call(select, ui, row), 1)
+                    self.assertEqual(seen, [(query, row - 1 if row else 0xFFFFFFFF)])
+                    self.assertEqual(m.read(ui + row_at), row)
+                    self.assertEqual(m.read8(ui + 0x18A5), mode if row else all_mode)
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+import json, os  # noqa: E402
+
+NATIVE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'scripts', 'nowplaying')
+
+
+def utf16(text):
+    return struct.pack('<H', len(text)) + text.encode('utf-16le')
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class Browse4G(unittest.TestCase):
+    """actions_4g.c on Apple's 4G code: the playing track and the lists are stand-ins (no music database in
+    the emulator); Apple's own reset and select functions run."""
+
+    def setUp(self):
+        with open(os.path.join(NATIVE, 'actions_4g.bin'), 'rb') as f:
+            self.code = f.read()
+        with open(os.path.join(NATIVE, 'actions_4g.json')) as f:
+            self.meta = json.load(f)
+
+    def machine(self, names=('Help!', 'Abbey Road', 'Revolver'), playing='Abbey Road', kind='album'):
+        m = H.Machine4G(BASE[H.OSOS:H.OSOS + H.APPLE_LEN])
+        for base in (0, 0x10000000):                                  # the code where the extension puts it
+            m.cpu.mem_write(base + self.meta['address'], self.code)
+        ui, query, base, owner, entry, track, playing_list = (m.new(0x2000), m.new(0xB00), m.new(0x10), m.new(0x300),
+                                                              m.new(0x40), m.new(0x60), m.new(0x100))
+        m.write(ui + 0x1C, query)
+        m.write(query, base)
+        m.write(base + 4, owner)
+        m.write(owner + 0x2A8, entry)
+        m.write(entry, playing_list)
+        m.write(entry + 0x20, track)
+        m.write(query + 0x44, playing_list)
+        select, count, setter, row_at, mode, _ = SELECT[kind]
+        getter = GETTERS[kind][0]
+        name_at = {'artist': 0x6E60C, 'composer': 0x6E774, 'album': 0x6E5D0, 'genre': 0x6E81C}[kind]
+        m.selected = []
+        m.hook(getter, lambda: m.cpu.mem_write(m.reg(1), utf16(playing)) if playing is not None else None)
+        m.hook(count, lambda: len(names))
+        m.hook(name_at, lambda: m.cpu.mem_write(m.reg(2), utf16(names[m.reg(1)])))
+        m.hook(setter, lambda: m.selected.append((m.reg(0), m.reg(1))) or 0)
+        m.hook(0xC6724, lambda: 0)          # (the reset's query part: Apple's database code)
+        m.ui, m.query, m.track = ui, query, track
+        return m
+
+    def run_action(self, m, operation, kind='album'):
+        return m.call(self.meta['symbols'][f'actions4g_{kind}'], m.ui, operation & 0xFFFFFFFF)
+
+    def test_browse_selects_the_playing_songs_row_with_apples_select(self):
+        for kind in SELECT:
+            with self.subTest(kind=kind):
+                m = self.machine(kind=kind)
+                _, _, _, row_at, mode, _ = SELECT[kind]
+                self.assertEqual(self.run_action(m, -2, kind), 1)           # there is a name
+                self.assertEqual(m.selected, [])                            # (nothing changed)
+                self.assertEqual(self.run_action(m, -3, kind), 1)
+                self.assertEqual(m.selected, [(m.query, 1)])                # Apple's setter: row 2 - 1
+                self.assertEqual(m.read(m.ui + row_at), 2)
+                self.assertEqual(m.read8(m.ui + 0x18A5), mode)
+                self.assertEqual(self.run_action(m, -8, kind), 1)           # found: the title can be the name
+
+    def test_name_not_in_the_list_changes_nothing(self):
+        m = self.machine(playing='Let It Be')
+        self.assertEqual(self.run_action(m, -2), 1)
+        self.assertEqual(self.run_action(m, -3), 0)
+        self.assertEqual(m.selected, [])
+
+    def test_no_playing_song_or_no_name(self):
+        m = self.machine(playing='')
+        self.assertEqual(self.run_action(m, -2), 0)
+        self.assertEqual(self.run_action(m, -3), 0)
+        m = self.machine()
+        m.write(m.query + 0x44, 0)                                   # nothing playing
+        self.assertEqual(self.run_action(m, -2), 0)
+        m = self.machine()
+        m.write(m.query + 0x44, m.new(0x100))                         # the entry plays another list
+        self.assertEqual(self.run_action(m, -3), 0)
+        self.assertEqual(m.selected, [])
+
+    def test_ordinary_rows_go_to_apples_select(self):
+        m = self.machine()
+        self.assertEqual(self.run_action(m, 3), 1)
+        self.assertEqual(m.selected, [(m.query, 2)])
+        self.assertEqual(m.read(m.ui + 0x1830), 3)
+        self.assertEqual(m.read8(m.ui + 0x18A5), 9)

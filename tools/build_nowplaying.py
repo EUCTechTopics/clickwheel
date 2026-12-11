@@ -1,4 +1,5 @@
-"""Build scripts/nowplaying/actions.bin and actions.json from actions.c (developers only).
+"""Build scripts/nowplaying/actions.bin and actions.json from actions.c (the iPod Video), and
+actions_4g.bin / actions_4g.json from actions_4g.c (the iPod 4G) (developers only).
 
 Needs the dev toolchain in .venv-dev (see docs/DEVELOPERS.md): Apple's clang for the ARM7TDMI
 code and ld.lld from the ziglang package to link it at its fixed address. The app never compiles:
@@ -12,21 +13,27 @@ import hashlib, json, os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'scripts', 'nowplaying')
-ADDRESS = 0x736400                  # extension.PAYLOAD
-SYMBOLS = ('actions_artist', 'actions_composer', 'actions_album', 'actions_genre')
+# target: (source, linker script, address (the profile's payload), output name, symbols)
+TARGETS = {
+    'video': ('actions.c', 'link.ld', 0x736400, 'actions',
+              ('actions_artist', 'actions_composer', 'actions_album', 'actions_genre')),
+    '4g': ('actions_4g.c', 'link_4g.ld', 0x357400, 'actions_4g',
+           ('actions4g_artist', 'actions4g_composer', 'actions4g_album', 'actions4g_genre')),
+}
 
 
-def build():
+def build(target='video'):
+    source, script, ADDRESS, _, SYMBOLS = TARGETS[target]
     from elftools.elf.elffile import ELFFile
     import ziglang
     with tempfile.TemporaryDirectory() as tmp:
         obj, elf = os.path.join(tmp, 'actions.o'), os.path.join(tmp, 'actions.elf')
         subprocess.run(['clang', '--target=armv4t-none-eabi', '-mcpu=arm7tdmi', '-marm', '-O2',
                         '-ffreestanding', '-fno-builtin', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
-                        '-fno-ident', '-Wall', '-Wextra', '-Werror', '-c', os.path.join(SRC, 'actions.c'), '-o', obj],
+                        '-fno-ident', '-Wall', '-Wextra', '-Werror', '-c', os.path.join(SRC, source), '-o', obj],
                        check=True)
         zig = os.path.join(os.path.dirname(ziglang.__file__), 'zig')
-        subprocess.run([zig, 'ld.lld', '-m', 'armelf', '-T', os.path.join(SRC, 'link.ld'), '--build-id=none',
+        subprocess.run([zig, 'ld.lld', '-m', 'armelf', '-T', os.path.join(SRC, script), '--build-id=none',
                         '-o', elf, obj], check=True)
         with open(elf, 'rb') as f:
             e = ELFFile(f)
@@ -56,19 +63,24 @@ def build():
 
 
 def main():
-    code, meta = build()
-    bin_path, json_path = os.path.join(SRC, 'actions.bin'), os.path.join(SRC, 'actions.json')
-    text = json.dumps(meta, indent=2) + '\n'
-    if '--check' in sys.argv:
-        same = open(bin_path, 'rb').read() == code and open(json_path).read() == text
-        print('OK: the committed actions.bin matches a fresh build' if same else 'DIFFERENT: rebuild and commit')
-        sys.exit(0 if same else 1)
-    with open(bin_path, 'wb') as f:
-        f.write(code)
-    with open(json_path, 'w') as f:
-        f.write(text)
-    print(f'wrote actions.bin ({len(code)} bytes) and actions.json: ' +
-          ', '.join(f'{k} 0x{v:x}' for k, v in meta['symbols'].items()))
+    ok = True
+    for target, (_, _, _, name, _) in TARGETS.items():
+        code, meta = build(target)
+        bin_path, json_path = os.path.join(SRC, name + '.bin'), os.path.join(SRC, name + '.json')
+        text = json.dumps(meta, indent=2) + '\n'
+        if '--check' in sys.argv:
+            same = (os.path.exists(bin_path) and open(bin_path, 'rb').read() == code
+                    and open(json_path).read() == text)
+            print(f'OK: the committed {name}.bin matches a fresh build' if same else f'DIFFERENT: {name}: rebuild and commit')
+            ok = ok and same
+            continue
+        with open(bin_path, 'wb') as f:
+            f.write(code)
+        with open(json_path, 'w') as f:
+            f.write(text)
+        print(f'wrote {name}.bin ({len(code)} bytes) and {name}.json: ' +
+              ', '.join(f'{k} 0x{v:x}' for k, v in meta['symbols'].items()))
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == '__main__':

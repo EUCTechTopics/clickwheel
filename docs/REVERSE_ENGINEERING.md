@@ -463,4 +463,10 @@ the halfword at `+0x2E`; the position is `0x6BAB4(query)` + 1: the player `[[que
 the playing list in its first word, then `0x7205C(player, order, 0)` with the order from `0x6BD90`
 (the list's byte `+0xE4` bit 0: shuffle 2, else 1; as the Video's `queue+0xEC`). The playing track is
 most likely `player+0x20`: Apple's database code passes it to its track-record copy (`0xE1C20`, which
-calls all four name getters) at `0xA8F1C`. To be confirmed in the emulator (Stage 2b). Then On-The-Go.
+calls all four name getters) at `0xA8F1C`.
+
+Stage 2b: the "player" is the **playing entry**, as the Video's item: `0x7205C(entry, order, 0)` finds
+the position with a binary search (`0x652F4`) of the list's order table (`list+0x300` per order, 8-byte
+pairs) for the entry's own address; `entry[0]` is the playing list (as the Video's `item[0]` is the
+queue), `entry+0x20` the track (as the Video's `item+0x20`). So the playing track is
+`[[[query]+4]+0x2A8]+0x20`. Then On-The-Go.
