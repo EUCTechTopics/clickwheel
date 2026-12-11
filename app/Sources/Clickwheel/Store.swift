@@ -1331,6 +1331,11 @@ final class AppState {
         begin([.prepare, .install, .verify])
         defer { end() }
         guard let auth = await authorize() else { return }
+        // Look at the iPod again first: renamed in Finder, its music volume has another mount point
+        // (/Volumes/iPod -> /Volumes/iPod55) than the last scan (every 3 s) may have seen.
+        while scanning { try? await Task.sleep(for: .milliseconds(50)) }   // (a timer scan: wait, then our own)
+        await scan(quiet: true)
+        guard device != nil else { return }
 
         if hasPending, let p = pending, let c = current {
             guard await prepareDevice() else { return }
