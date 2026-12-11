@@ -316,6 +316,18 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   (`0xA3450`, `0xA36B4`, `0xA376C`, `0xA37A8`, as its setters do). The script then shows Apple's title
   property (group `0x6380`: `0x63AD` artist, `0x63AE` composer, `0x63AF` album); if the row isn't
   found (operation −8), the fixed titles (Artist Albums etc.).
+- **Settings › Clickwheel** (`scripts/clickwheelscreen.py`), with every extension: a row after About
+  opens a list of the changes on the iPod (one fixed text row each: first the version of Clickwheel
+  that built it, `--built-by`, which the app gives as "0.14.0 (412)": version and build number; then
+  the switches `patch.py` finds applied, the Now Playing menu, the dark mode with its accent). A build
+  without `--built-by` keeps the version on the input, and `is_current()` rebuilds with the version on
+  the iPod (`version_on()`), so a newer Clickwheel alone doesn't make the extension outdated. `extend()` works the rows out from
+  the partition it extends (so `is_current()` stays exact; firmware `patch.py` can't build for gets
+  no screen). The screen is a copy of Apple's Settings screen (View `0x6017`), opened as Apple opens
+  Settings (scripts 4305/4306: title, push, background, `3981` with the view); the Settings row is
+  About's (Menu `0x6016` row 0) without its visibility condition, the list's rows the same without
+  the arrow (`0x7A010000`, as Apple's leaf rows) and with a command that does nothing (5110-5112,
+  views `0x7120`-`0x7122`, strings from `0x7123`). Emulator tests: `tests/native/test_clickwheelscreen_native.py`.
 - Rows left out with `--npmenu ROWS` are recorded in the header as `np-hide-<row>` bits (8–14; older
   headers have none: all rows).
 - The hidden experiment `exp-layout` makes the same layout with only unchanged copies (the device

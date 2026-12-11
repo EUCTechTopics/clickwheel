@@ -1217,6 +1217,9 @@ def main():
     ap.add_argument('--detect', action='store_true', help='read-only: which model is the input? (with --json for the app)')
     ap.add_argument('--experiment', action='append', default=[], metavar='NAME',
                     help='development only: also apply this experiment from scripts/experiments.py (repeatable)')
+    ap.add_argument('--built-by', metavar='VERSION',
+                    help='iPod Video: the Clickwheel version Settings > Clickwheel shows (e.g. "0.14.0 (412)"; the app '
+                         'gives its own); without it, the one on the input stays')
     ap.add_argument('--dark-accent', metavar='NAME',
                     help='development only: the accent colour of experiment exp-dark (blue, red, darkred, purple, violet, magenta, green, orange)')
     a = ap.parse_args()
@@ -1619,7 +1622,8 @@ def main():
     out = bytes(buf)
     if ext_final:
         try:
-            out = extension.extend(out, ext_final)
+            out = extension.extend(out, ext_final,
+                                   a.built_by or extension._clickwheelscreen().version_on(orig_full))
             if extension.strip(out) != bytes(buf) or extension.verify(out) != ext_final:
                 fail('verification failed: the extension does not strip back to the result')
         except extension.ExtensionError as e:

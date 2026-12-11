@@ -1016,7 +1016,7 @@ final class AppState {
             plan = nil; previewPictures = [:]; return
         }
         let dir = lib.appendingPathComponent("preview")
-        plan = await patchPy(["--model", model.rawValue, "-i", c.path, "--plan", "--preview", dir.path] + selectionFlags)
+        plan = await patchPy(["--model", model.rawValue, "-i", c.path, "--plan", "--preview", dir.path] + selectionFlags + builtBy)
         var pics: [PatchID: NSImage] = [:]
         for (n, path) in plan?.previews ?? [:] {
             if let p = PatchID(rawValue: n), let img = NSImage(contentsOfFile: path) { pics[p] = img }
@@ -1029,7 +1029,7 @@ final class AppState {
         guard let model, let c = current, let lib = library, check?.patchable == true else { return nil }
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
         let out = lib.appendingPathComponent("build-\(f.string(from: Date())).bin")
-        guard let rep = await patchPy(["--model", model.rawValue, "-i", c.path] + selectionFlags + ["-o", out.path]), rep.ok else {
+        guard let rep = await patchPy(["--model", model.rawValue, "-i", c.path] + selectionFlags + builtBy + ["-o", out.path]), rep.ok else {
             alert = AlertInfo(title: "Couldn't prepare the new software", message: "Nothing was changed on your iPod. Details ▸ Log shows what went wrong.")
             return nil
         }
@@ -1074,6 +1074,14 @@ final class AppState {
         darkAccentChosen = a
         flashed = nil
         schedulePlan()
+    }
+
+    /// This app's version and build number ("0.14.0 (412)"), which the iPod Video shows under
+    /// Settings > Clickwheel (patch.py --built-by).
+    var builtBy: [String] {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard let v = info["CFBundleShortVersionString"] as? String, let b = info["CFBundleVersion"] as? String else { return [] }
+        return ["--built-by", "\(v) (\(b))"]
     }
 
     /// patch.py flags for the selection. `--exact`: switches that are off put Apple's original bytes back

@@ -13,6 +13,8 @@ import contextlib, glob, hashlib, io, json, os, shutil, subprocess, sys, tempfil
 from helpers import ROOT, SCRIPTS, bmp, patch, read, write_sectors
 import extension
 import write_fd
+import clickwheelscreen as C
+import nowplaying as N
 
 PATCH = os.path.join(SCRIPTS, 'patch.py')
 APP = os.path.expanduser('~/Library/Application Support/Clickwheel')
@@ -177,7 +179,11 @@ class RealBackups(unittest.TestCase):
         for n in ('albums', 'composers'):
             if n in patch.MODELS[model]['patches']:
                 p = read(go(f'ext-{n}.bin', ext, '--' + n))
-                self.assertEqual(tcmd(p), tcmd(X.strip(p)), f'{n}: the copy differs from the patched table')
+                # (the copy also has Settings > Clickwheel's scripts: Apple's own are the patched table's)
+                copy, table = (N.script_functions(tcmd(b)) for b in (p, X.strip(p)))
+                self.assertEqual({k: v for k, v in copy.items() if k in table}, table,
+                                 f'{n}: the copy differs from the patched table')
+                self.assertEqual(set(copy) - set(table), {C.OPEN, C.SCREEN, C.NOTHING})
                 self.assertNotEqual(tcmd(p), tcmd(read(ext)), f'{n}: the copy did not change')
 
         # catalog: its code stays where it is, now inside the image (before the new logical end)

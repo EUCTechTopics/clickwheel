@@ -131,7 +131,8 @@ class SameOnBothModels(unittest.TestCase):
     def test_5g_build_equals_55g_build(self):
         import json, shutil, subprocess, tempfile
         opts = ['--exact', '--npmenu', 'album,artist,composer,label,shuffle,repeat,sleep,otg',
-                '--experiment', 'exp-dark', '--experiment', 'exp-darkbg', '--dark-accent', 'purple']
+                '--experiment', 'exp-dark', '--experiment', 'exp-darkbg', '--dark-accent', 'purple',
+                '--built-by', 'test']      # (else each keeps the version on its own copy: Settings > Clickwheel)
         out = {}
         with tempfile.TemporaryDirectory() as tmp:
             for model in ('5g', '55g'):

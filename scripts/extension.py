@@ -93,6 +93,18 @@ def _darkmode():
     return sys.modules[name]
 
 
+def _clickwheelscreen():
+    """scripts/clickwheelscreen.py, loaded by its path (as _nowplaying)."""
+    mod = sys.modules.get('clickwheelscreen')
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(
+            'clickwheelscreen', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clickwheelscreen.py'))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules['clickwheelscreen'] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
 def _nowplaying():
     """scripts/nowplaying.py, loaded by its path: the app runs Python isolated (-I), which leaves the
     scripts' folder off sys.path."""
@@ -224,9 +236,11 @@ def resource(osos, tag, key):
 # ---------------------------------------------------------------------------------------------
 # building the extension inside osos
 
-def build_osos(base_osos, features, block_len=0):
+def build_osos(base_osos, features, block_len=0, screen=None):
     """Apple's osos (Apple's length, with any in-place patches) -> the extended osos (OSOS_LEN)
-    for these feature names, and the list of (offset, Apple's word, new word) changed in place."""
+    for these feature names, and the list of (offset, Apple's word, new word) changed in place.
+    screen: the rows of Settings > Clickwheel (clickwheelscreen.py; extend() always gives them), or
+    None for none."""
     apple_len = len(base_osos)
     if apple_len not in APPLE_LEN.values():
         raise ExtensionError(f'osos is 0x{apple_len:x} bytes')
@@ -277,6 +291,19 @@ def build_osos(base_osos, features, block_len=0):
             updates[tag].update(new)
         for o, (apple, name) in nowplaying.METHODS.items():
             words[o] = meta['symbols'][name]
+    if screen is not None:
+        # Settings > Clickwheel (on top of the Now Playing menu's changes: both add to the root view)
+        def in_use(t, k):
+            return updates[t][k] if k in updates.get(t, {}) else resource(base_osos, t, k)
+        np_ = _nowplaying()
+        try:
+            res, scripts = _clickwheelscreen().changes(in_use, lambda t: {k for k, _, _ in dirs[t][2]},
+                                                       set(np_.script_functions(tcmd)), list(screen))
+            tcmd = np_.merge_scripts(tcmd, scripts)
+        except ValueError as e:
+            raise ExtensionError(f'Clickwheel screen: {e}')
+        for tag, new in res.items():
+            updates[tag].update(new)
     # Every feature: the script table (rebuilt or a copy) and the Menu, Str and View directories are
     # read from the extension. Apple's rows keep their payloads; changed and new rows point into the
     # extension; rows stay sorted by key (as Apple's are).
@@ -384,8 +411,9 @@ def block_end(buf, lay, shift):
     return None
 
 
-def extend(base, features):
-    """Partition without the extension -> partition with it (a new bytes object)."""
+def extend(base, features, built_by=None):
+    """Partition without the extension -> partition with it (a new bytes object). built_by: the
+    Clickwheel version Settings > Clickwheel names (clickwheelscreen.py), or None."""
     lay = layout(base)
     if lay['extended']:
         raise ExtensionError('this partition already has an extension')
@@ -399,7 +427,11 @@ def extend(base, features):
     bend = block_end(base, lay, shift)
     if bend is None:
         raise ExtensionError('no free space after the images to move them into')
-    osos, _ = build_osos(bytes(base[start:start + apple_len]), features, bend - old_end)
+    try:
+        screen = _clickwheelscreen().lines(base, features, built_by)   # (None: firmware patch.py doesn't know)
+    except ValueError as e:
+        raise ExtensionError(f'Clickwheel screen: {e}')
+    osos, _ = build_osos(bytes(base[start:start + apple_len]), features, bend - old_end, screen)
     out = bytearray(base)
     out[old_end + shift:bend + shift] = base[old_end:bend]
     out[start:start + OSOS_LEN] = osos
@@ -483,8 +515,8 @@ def verify(buf):
 def is_current(buf):
     """True when the extension is exactly what this Clickwheel builds for this firmware (else Apply
     brings it up to date: patch.py reports its features as 'outdated')."""
-    f = features(buf)
-    return not f or extend(strip(buf), f) == bytes(buf)
+    f = features(buf)       # (the version that built it is kept: a newer Clickwheel alone changes nothing)
+    return not f or extend(strip(buf), f, _clickwheelscreen().version_on(buf)) == bytes(buf)
 
 
 def moved_block(buf):
