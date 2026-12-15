@@ -471,6 +471,25 @@ pairs) for the entry's own address; `entry[0]` is the playing list (as the Video
 queue), `entry+0x20` the track (as the Video's `item+0x20`). So the playing track is
 `[[[query]+4]+0x2A8]+0x20`. Then On-The-Go.
 
+### The menu's selected row on the 4G (2026-12-15)
+
+A list view's record holds at `+20`/`+24` a group and property that keep its selected row: Apple's
+Settings list `(0x2B00, 0)`, the Language list `(0x2B00, 0x2863)`, sub-lists such as Clock `0xFFFFFFFF`
+(none: the top row). With Settings' value the menu opened on the row last used (on a device: always
+"Browse Label"), so the menu's list now has none. A Browse rebuilds the history behind it, so going back
+builds the menu again; that copy selects the Browse's row itself:
+
+| What | iPod 4G 3.1.1 |
+|---|---|
+| Group → object (map at `0x1041A218`, filled by `0xBAC78(obj, group)`) | `0x64A48(group)`; the class records (`0x1E1130`, 34 bytes, 43 classes) hold each class's group: app `0x2380`, renderer `0x2500`, music `0x3300`, settings `0x2780` |
+| Method slot | `0x1DFE48` + 4 × (`+0x1C` − `+0x1E` + selector − first selector) of the class record (music `0xE8` → `0x1E0060`, as found before) |
+| The renderer | `0x6C280()` (`0x64A48(0x2500)`, class-checked); table `0x23D7C`; `+0x20` the view shown, `+0x24` the list in focus |
+| Show a view (`RENDERER.0x99` → `0xDD19C`) | builds the view, then gives focus to its first list (`vt+0x178`), at once |
+| Class check | `0x5D4E4(obj, class)` (the object's `vt+0x10`); a list is class `0x1800` (the class id is the view record's `+8`) |
+| List (table `0x291A8`) | menu id `+0x1C` (halfword), menu `+0xE8`, row widget `+0x90`; `vt+0x140` = `0xC60AC(list, row)`: the row widget's setter, then the list's `vt+0x14C` |
+| Row widget (table `0x22EAC`) | selected row `+0x8C` (`vt+0x11C` = `0x96FBC` reads it); `vt+0x110` = `0xC6070`: clamps to the list's rows (`[list+0x9C]`, `[list+0xA0]`), stores, sets `+0x90` |
+| The selected row's fields (`RENDERER.0xA7`/`0xA8` → `vt+0x140`/`+0x144`, `0x704D0`/`0x704B0`) | `0x6BDD4(renderer)`: the focused list's row `0x6CEBC(menu, 0x96FC4(list))` |
+
 ### Stage 2d: On-The-Go on the 4G (started 2026-12-11, read-only)
 
 Browse is done and device-tested (Stage 2c). For Add to / Remove from On-The-Go the Video's code calls

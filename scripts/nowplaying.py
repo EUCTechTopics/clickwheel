@@ -366,7 +366,11 @@ def changes(osos, resource, keys, hidden=frozenset()):
 
 ROWS_4G = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep')
 OPEN_4G, SCREEN_4G = 2539, 2540         # (the 4G's table ends at 2535; clickwheelscreen.py uses 2536-2538)
-ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G, PARENTS_4G = 2541, 2542, 2543, 2544, 2545
+ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G = 2541, 2542, 2543, 2544
+# Per Browse row: the history rebuilt before it (Home, Now Playing, the menu) and the menu's screen there,
+# which shows the menu on that row (operation -16 - row: actions_4g.c), so Menu goes back to it
+PARENTS_4G = {'album': 2545, 'artist': 2546, 'composer': 2547, 'label': 2548}
+BACK_4G = {'album': 2549, 'artist': 2550, 'composer': 2551, 'label': 2552}
 # The music screen's select methods (scripts) and the native table's words that hold Apple's functions for
 # them: the Browse code (actions_4g.c) takes their place. (the Video's METHODS)
 MUSIC_4G = 0x09AD
@@ -418,20 +422,28 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
     # Center release go to Apple's swallow script (so it doesn't pick a row): the Video's OPEN.
     opening = (call(F['reset_controls'], b'\x42') + title + method(F['push'], symbol(SCREEN_4G), owner=F['app'])
                + method(F['register'], integer(3), integer(0x6F), symbol(F['swallow_release']), owner=F['app']) + finish)
-    screen = (call(F['menu_keys']) + call(F['after_push'])
-              + method(F['set_background'], integer(F['background']), owner=F['renderer'])
-              + call(F['show_view'], integer(VIEW)) + finish)
+    shown = (call(F['menu_keys']) + call(F['after_push'])
+             + method(F['set_background'], integer(F['background']), owner=F['renderer'])
+             + call(F['show_view'], integer(VIEW)))
+    screen = shown + finish
     original = script_functions(resource('TCmd', 0x2380))
-    if {OPEN_4G, SCREEN_4G, ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G, PARENTS_4G} & set(original):
+    ours = {OPEN_4G, SCREEN_4G, ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G} | set(PARENTS_4G.values()) | set(BACK_4G.values())
+    if ours & set(original):
         raise ValueError('script ids already in use')
     scripts = {OPEN_4G: make_record(OPEN_4G, opening, parameters=1),
                SCREEN_4G: make_record(SCREEN_4G, screen, parameters=1)}
     # Browse: the native code finds the playing song's name in Apple's list and selects its row with Apple's
     # own select function (actions_4g.c); then what Apple's picked script does next: the title (the selected
     # row's name) and the next list. Before it, the history is rebuilt as Home, Now Playing, this menu
-    # without drawing (as on the Video), since the browse resets the music screen's selections.
-    scripts[PARENTS_4G] = make_record(PARENTS_4G, call(F['home']) + call(F['now_playing']) + title
-                                      + method(F['push'], symbol(SCREEN_4G), owner=F['app']) + finish)
+    # without drawing (as on the Video), since the browse resets the music screen's selections. The menu
+    # there is the Browse row's own screen: the menu shown on that row (hold Center opens it on the top row).
+    showing = [n for n in ROWS_4G if n not in hidden]
+    for name in PARENTS_4G:
+        row = showing.index(name) if name in showing else 0
+        scripts[BACK_4G[name]] = make_record(BACK_4G[name], shown + method(SELECT_4G['album'], integer(-16 - row),
+                                                                          owner=MUSIC_4G) + finish, parameters=1)
+        scripts[PARENTS_4G[name]] = make_record(PARENTS_4G[name], call(F['home']) + call(F['now_playing']) + title
+                                                + method(F['push'], symbol(BACK_4G[name]), owner=F['app']) + finish)
     for atom, kind in ((ALBUM_4G, 'album'), (ARTIST_4G, 'artist'), (COMPOSER_4G, 'composer'), (LABEL_4G, 'genre')):
         picked_atom, prop, targets = PICKED_4G[kind]
         sel = SELECT_4G[kind]
@@ -445,7 +457,7 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
         if len(form) != 1 or struct.unpack_from('<2H', picked, 2) != (1, 1):
             raise ValueError(f'unexpected "item picked" script {picked_atom} ({kind})')
         tail = title_call + call(form[0], integer(0))
-        normalize = call(F['without_drawing'], symbol(PARENTS_4G), b'\x43')
+        normalize = call(F['without_drawing'], symbol(PARENTS_4G['label' if kind == 'genre' else kind]), b'\x43')
         body = normalize + method(sel, integer(-3), owner=MUSIC_4G, keep=True) + op(0x07, 3 + len(tail)) + tail
         code_ = method(sel, integer(-2), owner=MUSIC_4G, keep=True) + op(0x07, 3 + len(body)) + body + finish
         scripts[atom] = make_record(atom, code_, parameters=1)
@@ -510,9 +522,13 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
             raise ValueError('unexpected Settings view layout')
         struct.pack_into('<I', parts[part], at, LIST)
     child = bytearray(resource('View', lv))
-    if u32(child, 16) != F['settings_menu']:
+    if u32(child, 16) != F['settings_menu'] or (u32(child, 20), u32(child, 24)) != (0x2B00, 0):
         raise ValueError('unexpected Settings list view')
     struct.pack_into('<I', child, 16, MENU)
+    # +20/+24: the setting (group, property) that keeps the list's selected row: (0x2B00, language) for the
+    # Language list, (0x2B00, 0) for Settings. Our menu opened on a fixed row with it (device: "Browse
+    # Label" every time), so the list keeps none, as Apple's sub-lists (Clock, …: 0xFFFFFFFF): the top row.
+    struct.pack_into('<I', child, 20, 0xFFFFFFFF)
     updates['View'][VIEW] = struct.pack('<I', len(parts)) + b''.join(parts)
     updates['View'][LIST] = bytes(child)
     updates['View'][MENU] = resource('View', F['settings_menu'])     # the row widget

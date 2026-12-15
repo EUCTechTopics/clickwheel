@@ -359,7 +359,10 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   `actions_4g.bin` at the 4G's payload `0x357400`; the native table's select words `0x1E0060`–`6C` point
   at it; a browse is what picking the name from Apple's list does: reset, find the row, Apple's own
   select function, then Apple's picked script's title and next list), and Apple's own rows Shuffle,
-  Repeat and Sleep Timer. On-The-Go is still to come. The 4G emulator (`tests/native/harness4g.py`) runs
+  Repeat and Sleep Timer. Hold Center opens the menu on its top row (its list keeps no selected row:
+  `0xFFFFFFFF` at the list view's `+20`); each Browse row rebuilds the history with its own copy of the
+  menu's screen (`BACK_4G`), which selects that row (operation −16 − row of the album method), so Menu goes
+  back to the row it came from. On-The-Go is still to come. The 4G emulator (`tests/native/harness4g.py`) runs
   Apple's 4G code and the Browse code (`tests/native/test_4g_native.py`); it has no script VM yet, so the
   scripts are checked byte for byte against Apple's own (docs/REVERSE_ENGINEERING.md, "iPod 4G 3.1.1";
   tests `Extension4G` in tests/test_extension.py, tests/test_clickwheelscreen.py,

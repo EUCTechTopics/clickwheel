@@ -97,9 +97,23 @@ class NowPlaying4G(unittest.TestCase):
     def test_screen_and_title(self):
         view = N.records(X.resource(self.osos, 'View', N.VIEW))
         self.assertEqual(N.u32(view[0], 0x5C), N.LIST)
-        self.assertEqual(N.u32(X.resource(self.osos, 'View', N.LIST), 16), N.MENU)
+        lst = X.resource(self.osos, 'View', N.LIST)
+        self.assertEqual(N.u32(lst, 16), N.MENU)
+        # no setting keeps its selected row (Apple's Settings list: 0x2B00), so it opens on the top row
+        self.assertEqual(N.u32(X.resource(self.apple, 'View', 0xFFFFFF09), 20), 0x2B00)
+        self.assertEqual(N.u32(lst, 20), 0xFFFFFFFF)
+        self.assertEqual(lst[24:], X.resource(self.apple, 'View', 0xFFFFFF09)[24:])
         self.assertIn(N.VIEW, [N.u32(r, 12) for r in N.records(X.resource(self.osos, 'View', 0x250D))])
         self.assertEqual(X.resource(self.osos, 'Str ', N.VIEW), b'Now Playing\0')
+
+    def test_back_screens_follow_the_hidden_rows(self):
+        out = X.extend(G4, {'npmenu', X.NP_HIDE + 'album', X.NP_HIDE + 'composer'})
+        lay = X.layout(out)
+        F = N.script_functions(X.resource(out[lay['start']:lay['start'] + lay['profile'].osos_len], 'TCmd', 0x2380))
+        screen = code(F, N.SCREEN_4G).rstrip(b'\0')[:-2]
+        for name, row in (('artist', 0), ('label', 1)):         # the rows now: artist, label, shuffle, ...
+            self.assertEqual(code(F, N.BACK_4G[name]).rstrip(b'\0'),
+                             screen + N.method(0xEA, N.integer(-16 - row), owner=N.MUSIC_4G) + b'\x43\x05')
 
     def test_only_its_rows(self):
         with self.assertRaises(X.ExtensionError):
@@ -121,13 +135,20 @@ class NowPlaying4G(unittest.TestCase):
             self.assertEqual(len(target), 1, kind)                    # Apple's own title and next list
             sel = N.SELECT_4G[kind]
             tail = title + N.call(target[0], N.integer(0))
-            body = (N.call(F['without_drawing'], N.symbol(N.PARENTS_4G), b'\x43')
+            parents = N.PARENTS_4G['label' if kind == 'genre' else kind]
+            body = (N.call(F['without_drawing'], N.symbol(parents), b'\x43')
                     + N.method(sel, N.integer(-3), owner=music, keep=True) + N.op(0x07, 3 + len(tail)) + tail)
             want = N.method(sel, N.integer(-2), owner=music, keep=True) + N.op(0x07, 3 + len(body)) + body + b'\x43\x05'
             self.assertEqual(code(self.F, atom).rstrip(b'\0'), want, kind)
-        self.assertEqual(code(self.F, N.PARENTS_4G).rstrip(b'\0'),
-                         N.call(1855) + N.call(2012) + N.call(F['title'], N.integer(0x80), N.integer(N.VIEW))
-                         + N.method(F['push'], N.symbol(N.SCREEN_4G), owner=F['app']) + b'\x43\x05')
+        # each rebuilds Home, Now Playing and the menu's screen for its row: the menu as hold Center shows it,
+        # then that row selected (operation -16 - row of the album method: actions_4g.c)
+        screen = code(self.F, N.SCREEN_4G).rstrip(b'\0')
+        for row, name in enumerate(('album', 'artist', 'composer', 'label')):
+            self.assertEqual(code(self.F, N.PARENTS_4G[name]).rstrip(b'\0'),
+                             N.call(1855) + N.call(2012) + N.call(F['title'], N.integer(0x80), N.integer(N.VIEW))
+                             + N.method(F['push'], N.symbol(N.BACK_4G[name]), owner=F['app']) + b'\x43\x05')
+            self.assertEqual(code(self.F, N.BACK_4G[name]).rstrip(b'\0'),
+                             screen[:-2] + N.method(0xEA, N.integer(-16 - row), owner=music) + b'\x43\x05')
         # Apple's history scripts: 1869 (as the Video's 3986), 1855 Home, 2012 the main menu's Now Playing
         self.assertEqual(struct.unpack_from('<2H', self.A[1869], 2), (2, 1))
 

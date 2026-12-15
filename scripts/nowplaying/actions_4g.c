@@ -6,7 +6,9 @@
  * genre; the native table's words 0x1E0060..6C) are pointed here. Ordinary rows go straight to Apple's
  * select functions. Negative "operations" come only from the added scripts, as on the Video:
  *   -2 is there a name to browse to (nothing changes), -3 browse to it, -8 did that browse find the
- *   name's row (then the title can show the name itself).
+ *   name's row (then the title can show the name itself),
+ *   -16 - n (album method only) select row n of the Now Playing menu, if it is the list in focus: the
+ *   screen a Browse goes back to shows the menu on that Browse's row.
  * The browse is what picking the name from Apple's own list does: the music screen's selections are reset
  * (Apple's 0xC6198, the scripts' MUSIC.0xE2), Apple builds the list, the playing song's name is looked up
  * in it, and Apple's own select function gets that row. Nothing is kept between calls.
@@ -74,6 +76,22 @@ static int browse(u8 *ui, int operation, int kind) {
     return F(k->select,int (*)(u8 *,int))(ui,(int)row);
 }
 
+/* The Now Playing menu's list (Menu 0x7102, nowplaying.MENU) in focus: the renderer (Apple's 0x6C280: the
+ * object of group 0x2500) holds it at +0x24 once its screen script has shown it (0x74A: the renderer's
+ * 0xDD19C gives the new view's first list the focus). A list (class 0x1800; Apple's 0x5D4E4 checks the
+ * class) holds its menu's id at +0x1C and its rows' widget at +0x90; slot 0x140 of its table is Apple's
+ * 0xC60AC: the row widget's setter (0xC6070, clamped to the rows there are), then the list's update. */
+#define MENU_4G 0x7102
+static int select_menu_row(int row) {
+    u8 *renderer=F(0x6c280,u8 *(*)(void))();
+    u8 *list=renderer?(u8 *)W(renderer,0x24):0;
+    if (!list || !F(0x5d4e4,u8 *(*)(u8 *,u32))(list,0x1800)) return 0;
+    if (*(u16 *)(list+0x1c)!=MENU_4G || !W(list,0x90)) return 0;
+    u8 *table=(u8 *)W(list,0);
+    F(table+W(table,0x140),void (*)(u8 *,int))(list,row);
+    return 1;
+}
+
 int actions4g_artist(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ARTIST);
     return F(0xc560c,int (*)(u8 *,int))(ui,operation);
@@ -84,6 +102,7 @@ int actions4g_composer(u8 *ui,int operation) {
 }
 int actions4g_album(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ALBUM);
+    if (operation<=-16 && operation>-32) return select_menu_row(-16-operation);
     return F(0xc5430,int (*)(u8 *,int))(ui,operation);
 }
 int actions4g_genre(u8 *ui,int operation) {

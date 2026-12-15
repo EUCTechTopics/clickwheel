@@ -195,6 +195,75 @@ class Built4G(Browse4G):
         return m.call(m.read(word), m.ui, operation & 0xFFFFFFFF)      # (as Apple's code calls the method)
 
 
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class MenuRow4G(Browse4G):
+    """Operation -16 - row (actions_4g.c, select_menu_row): the Now Playing menu's list in focus gets that
+    row. The list and its row widget are stand-ins with Apple's own tables (list 0x291A8, class 0x1800; row
+    widget 0x22EAC), so Apple's class check (0x5D4E4), the list's setter (0xC60AC) and the row widget's
+    (0xC6070, clamped to the rows) run; only the renderer lookup and the list's redraw are supplied."""
+
+    LIST_TABLE, ROWS_TABLE, RENDERER_TABLE = 0x291A8, 0x22EAC, 0x23D7C
+
+    def menu(self, menu_id=0x7102, focus_table=None, renderer=True, rows=7):
+        m = self.machine()
+        ren, lst, widget = m.new(0x40), m.new(0x100), m.new(0xA0)
+        m.write(ren, self.RENDERER_TABLE)
+        m.write(ren + 0x24, lst)
+        m.write(lst, focus_table or self.LIST_TABLE)
+        m.cpu.mem_write(lst + 0x1C, struct.pack('<H', menu_id))
+        m.write(lst + 0x90, widget)
+        m.write(lst + 0x9C, 0, rows)                       # the rows there are: [0, rows)
+        m.write(widget, self.ROWS_TABLE)
+        m.write(widget + 0x10, lst)
+        m.write(widget + 0x8C, 0)
+        m.hook(0x6C280, lambda: ren if renderer else 0)      # Apple's renderer accessor (group 0x2500)
+        image = m.image
+        update = self.LIST_TABLE + struct.unpack_from('<I', image, self.LIST_TABLE + 0x14C)[0]
+        m.updates = []
+        m.hook(update, lambda: m.updates.append(m.reg(0)))   # the list's redraw
+        m.list, m.widget = lst, widget
+        return m
+
+    def test_the_tables_are_apples(self):
+        image = self.machine().image
+        rel = lambda table, slot: (table + struct.unpack_from('<I', image, table + slot)[0]) & 0xFFFFFFFF
+        self.assertEqual(rel(self.LIST_TABLE, 0x140), 0xC60AC)
+        self.assertEqual(rel(self.ROWS_TABLE, 0x110), 0xC6070)
+        self.assertEqual(rel(self.ROWS_TABLE, 0x11C), 0x96FBC)            # its getter: +0x8C
+        self.assertEqual(rel(self.RENDERER_TABLE, 0xC), 0x5E29C)          # class 0x2500 (the renderer)
+
+    def test_selects_the_row_of_the_menu_in_focus(self):
+        for row in (0, 1, 3):
+            m = self.menu()
+            self.assertEqual(self.run_action(m, -16 - row), 1)
+            self.assertEqual(m.read(m.widget + 0x8C), row)
+            self.assertEqual(m.updates, [m.list])
+
+    def test_clamped_to_the_rows_there_are(self):
+        m = self.menu(rows=3)
+        self.assertEqual(self.run_action(m, -16 - 5), 1)
+        self.assertEqual(m.read(m.widget + 0x8C), 2)
+
+    def test_nothing_without_the_menu_in_focus(self):
+        for kw in ({'menu_id': 0x278D}, {'focus_table': self.RENDERER_TABLE}, {'renderer': False}):
+            with self.subTest(**kw):
+                m = self.menu(**kw)
+                self.assertEqual(self.run_action(m, -16 - 2), 0)
+                self.assertEqual(m.read(m.widget + 0x8C), 0)
+                self.assertEqual(m.updates, [])
+
+    def test_only_the_album_method(self):
+        m = self.menu()
+        m.hook(0xC560C, lambda: 0x55)                        # Apple's artist select gets the operation
+        self.assertEqual(self.run_action(m, -18, 'artist'), 0x55)
+        self.assertEqual(m.read(m.widget + 0x8C), 0)
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class BuiltMenuRow4G(MenuRow4G, Built4G):
+    """The same through the select methods' table words of the built firmware."""
+
+
 def branch(at, target, link):
     """The ARM b / bl at `at` to `target`."""
     return (0xEB000000 if link else 0xEA000000) | (((target - at - 8) >> 2) & 0xFFFFFF)
