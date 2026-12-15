@@ -82,7 +82,7 @@ class VerifiedRead(unittest.TestCase):
         def flaky(fd, n, off):
             calls.append(off)
             b = real(fd, n, off)
-            return b if calls.count(0) < 2 or off else b'\x00' + b[1:]     # the second pass differs
+            return b if calls.count(0) < 2 or off else bytes([b[0] ^ 0xFF]) + b[1:]     # the second pass differs
         with mock.patch('os.pread', flaky), self.assertRaises(SystemExit):
             self.read()
         self.assertFalse(os.path.exists(self.out))

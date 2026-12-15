@@ -75,6 +75,7 @@ NAMES = {
     'musicorder': 'Music menu order',
     'labels': 'Genres > Labels',
     'producers': 'Composers > Producers',
+    'releases': 'Albums > Releases',
     'mixes': None,                      # (with its name)
     'albums': 'Label > Albums',
     'composers': 'Label > Composers',
@@ -125,10 +126,10 @@ def lines(partition, features, built_by=None):
     dark = accent and patch.state(partition, {'edits': darkmode.edits(accent, start), 'context': []}) == 'applied'
     out = [VERSION_ROW + built_by] if built_by else []
     for n in NAMES:
-        if n in ('npmenu', 'catalog') and n in features:    # (extension features; the 4G's catalog is one)
+        if n in ('npmenu', 'catalog', 'releases') and n in features:    # (extension features; the 4G's catalog is one)
             out.append(NAMES[n])
             continue
-        if n == 'npmenu':
+        if n in ('npmenu', 'releases'):
             continue
         if n == 'dark':
             if dark:

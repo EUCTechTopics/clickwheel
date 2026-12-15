@@ -70,7 +70,10 @@ BMAP_WORDS = {ROOT + 12 + 4: 403, ROOT + 12 + 12: 0x8C}
 # pictures are recoloured (scripts/darkmode.py); the background shows with experiment exp-dark.
 # catalog: the iPod 4G's catalog order (the Video's is a byte patch in Apple's padding, which the 4G
 # hasn't got): its code in actions_4g.bin, two of Apple's instructions branch to it.
-FEATURES = {'exp-layout': 1, 'npmenu': 2, 'exp-darkbg': 4, 'catalog': 1 << 16}
+# releases: the English "Albums" (the Music menu, the main menu, Settings > Main Menu, Shuffle, "All Albums")
+# reads "Releases": Apple's slots hold 6 letters, so those Str entries point at longer copies in the extension
+# (_RELEASES); the Now Playing menu's "Browse Album" follows.
+FEATURES = {'exp-layout': 1, 'npmenu': 2, 'exp-darkbg': 4, 'catalog': 1 << 16, 'releases': 1 << 17}
 # The Now Playing menu's rows that don't show (none set, as in older headers: all show), in the
 # menu's order; each row keeps its bit (label came later: bit 15).
 NP_HIDE = 'np-hide-'
@@ -126,6 +129,15 @@ _G4_WORDS = {
     # instruction (ldr r0, [r0, #0xA74])
     0x4A224: 0xE3A0B006, 0x79418: 0xE5900A74,
 }
+# The English Str entries that say "Albums" (each checked against Apple's text before it is replaced): the
+# 4G's Music menu, main menu, Settings > Main Menu (with a no-break space before it), Shuffle's choice, "All
+# Albums" and one more list; the Video's the same and a column title (" Albums ").
+_RELEASES = {
+    '4g': {0x25F5: b'Albums\0', 0x27B8: b'Albums\0', 0x3315: b'All Albums\0', 0xFFFFFF7A: b'\xc2\xa0Albums\0',
+           0xFFFFFFA4: b'Albums\0', 0xFFFFFFE9: b'Albums\0'},
+    'video': {0x5F80: b'Albums\0', 0x605A: b'Albums\0', 0x639D: b'All Albums\0', 0x760F: b' Albums \0',
+              0xFFFFFF5D: b'\xe2\x80\x83\xe2\x81\xa0Albums\0', 0xFFFFFF81: b'Albums\0', 0xFFFFFFE5: b'Albums\0'},
+}
 PROFILES = [
     Profile('5g', 0x4000000, 0x200, 0x735A00, EXT_START, OSOS_LEN, _VIDEO_IMAGES, OLD_MARKER, ROOT,
             RESOURCE_TAGS, APPLE_WORDS, BMAP_WORDS, NATIVE_DATA, _VIDEO_FEATURES),
@@ -134,7 +146,7 @@ PROFILES = [
     Profile('4g', 0x2000000, 0x200, 0x356F14, 0x357000, 0x380000, (['osos', 'aupd'],), 0x356F10, _G4_ROOT,
             {'Menu': 2, 'Str ': 3, 'TCmd': 4, 'View': 6}, _G4_WORDS,
             {_G4_ROOT + 12 + 4: 94, _G4_ROOT + 12 + 12: 0x7C}, 0x390000,
-            frozenset({'exp-layout', 'npmenu', 'catalog'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
+            frozenset({'exp-layout', 'npmenu', 'catalog', 'releases'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
                                                                                   'label', 'shuffle', 'repeat',
                                                                                   'sleep')})),
 ]
@@ -415,6 +427,15 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
             raise ExtensionError(f'Clickwheel screen: {e}')
         for tag, new in res.items():
             updates[tag].update(new)
+    if 'releases' in features:
+        for k, apple in _RELEASES['4g' if p.name == '4g' else 'video'].items():
+            if resource(base_osos, 'Str ', k) != apple:
+                raise ExtensionError(f'Albums > Releases: string 0x{k:x} is not Apple\'s')
+            updates['Str '][k] = apple.replace(b'Albums', b'Releases')
+        np_ = _nowplaying()
+        for k in (np_.S_ALBUM, np_.S_ALBUM_TITLE):          # the Now Playing menu's own (if it is there)
+            if k in updates['Str ']:
+                updates['Str '][k] = updates['Str '][k].replace(b'Album', b'Release')
     # Every feature: the script table (rebuilt or a copy) and the Menu, Str and View directories are
     # read from the extension. Apple's rows keep their payloads; changed and new rows point into the
     # extension; rows stay sorted by key (as Apple's are).

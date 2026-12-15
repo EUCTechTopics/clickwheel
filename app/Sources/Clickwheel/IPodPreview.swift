@@ -51,6 +51,7 @@ struct IPodPreview: View {
 
     private var genre: String { patched && patches.contains(.labels) ? "Labels" : "Genres" }
     private var composer: String { patched && patches.contains(.producers) ? "Producers" : "Composers" }
+    private var album: String { patched && patches.contains(.releases) ? "Releases" : "Albums" }
     private var drillsToComposers: Bool { patched && patches.contains(.composers) }
     /// Labels ▸ a label opens its albums straight away (the albums patch).
     private var drillsToAlbums: Bool { patched && patches.contains(.albums) }
@@ -209,7 +210,7 @@ struct IPodPreview: View {
             switch id {
             case "playlists": return "Playlists"
             case "artists": return "Artists"
-            case "albums": return "Albums"
+            case "albums": return album
             case "songs": return "Songs"
             case "podcasts": return mixiesName
             case "genres": return genre
@@ -235,7 +236,7 @@ struct IPodPreview: View {
                           + ["Audiobooks", "EQ", "Sound Check", "Clicker", "Date & Time", "Contacts", "Language", "Legal", "Reset All Settings"], sel: 0)
         case .playlists: return Screen(title: "Playlists", items: ["On-The-Go"], sel: 0)
         case .allAlbums:
-            return Screen(title: "Albums", items: Self.sorted(Array(Set(labels.flatMap { $0.artists.flatMap(\.albums) }))), sel: 0)
+            return Screen(title: album, items: Self.sorted(Array(Set(labels.flatMap { $0.artists.flatMap(\.albums) }))), sel: 0)
         case .labels:
             return Screen(title: genre, items: ["All"] + labels.map(\.name), sel: defaultLabel + 1)
         case .labelPeople(let l):
@@ -317,7 +318,7 @@ struct IPodPreview: View {
         case .labels: return genre
         case .labelPeople: return drillsToComposers ? composer : "Artists"
         case .people(let c): return c ? composer : "Artists"
-        case .albums, .allAlbums: return "Albums"
+        case .albums, .allAlbums: return album
         case .songs: return "Songs"
         case .list(let t, _): return t
         }

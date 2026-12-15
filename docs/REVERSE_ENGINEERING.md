@@ -490,6 +490,17 @@ builds the menu again; that copy selects the Browse's row itself:
 | Row widget (table `0x22EAC`) | selected row `+0x8C` (`vt+0x11C` = `0x96FBC` reads it); `vt+0x110` = `0xC6070`: clamps to the list's rows (`[list+0x9C]`, `[list+0xA0]`), stores, sets `+0x90` |
 | The selected row's fields (`RENDERER.0xA7`/`0xA8` → `vt+0x140`/`+0x144`, `0x704D0`/`0x704B0`) | `0x6BDD4(renderer)`: the focused list's row `0x6CEBC(menu, 0x96FC4(list))` |
 
+### The Music menu order on the 4G (2026-12-15)
+
+The Video's `--musicorder` on the 4G: the same three menus, rearranged in place.
+
+| What | iPod Video 1.3 | iPod 4G 3.1.1 |
+|---|---|---|
+| Music menu | `Menu 0x5F78`, 10 rows | `Menu 0x25EE` (osos `0x1B1A9C`), 8 rows: Playlists, Artists, Albums, Songs, Podcasts, Genres, Composers, Audiobooks |
+| Main menu's music rows | `Menu 0x5E1E` rows 3–11 (no Radio) | `Menu 0x2512` (osos `0x1B1474`, 23 rows) rows 1–8, the same eight |
+| Shown or hidden by string id | scripts 3995 / 3993 | 1878 (`SETTINGS.0x153(id)`, then 1877) / 1876 (`RENDERER.0xA1(id, menu 0x2512, show)`) |
+| Settings › Main Menu | `Menu 0x6018` rows 1–10 | `Menu 0x278F` (osos `0x1B1E90`, 21 rows) rows 1–8: setting (string id, group `0x2780`) |
+
 ### Stage 2d: On-The-Go on the 4G (started 2026-12-11, read-only)
 
 Browse is done and device-tested (Stage 2c). For Add to / Remove from On-The-Go the Video's code calls

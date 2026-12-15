@@ -850,7 +850,7 @@ struct ActionBar: View {
     private var confirmMessage: String {
         (state.passwordApproved ? "" : "macOS asks for your Mac password. ")
             + "Keep the iPod connected until Clickwheel is done. Your music isn't touched."
-            + (state.movesLayout ? "\n\nThe Now Playing menu and dark mode are new (beta). Clickwheel makes room on the iPod: this takes about a minute. "
+            + (state.movesLayout ? "\n\nThe Now Playing menu, dark mode and Albums → Releases are new (beta). Clickwheel makes room on the iPod: this takes about a minute. "
                + "If the iPod doesn't start afterwards, hold Menu + Select to restart it, then Select + Play for disk mode, "
                + "and Apply again with them off." : "")
     }
@@ -1055,14 +1055,14 @@ struct MusicOrder: View {
             }
             .frame(height: 360)
             HStack {
-                Button("Apple's Order") { state.musicOrderChosen = AppState.musicRowIDs; state.moveMusicRows(from: [], to: 0) }
+                Button("Apple's Order") { state.musicOrderChosen = state.musicRows; state.moveMusicRows(from: [], to: 0) }
                 Button("Swap Artists and \(state.musicRowLabel("composers"))") {
-                    state.musicOrderChosen = AppState.defaultMusicOrder; state.moveMusicRows(from: [], to: 0)
+                    state.musicOrderChosen = state.defaultMusicOrder; state.moveMusicRows(from: [], to: 0)
                 }
             }
             .controlSize(.small)
             // always there (invisible when it doesn't apply): the panel keeps its size, so macOS doesn't move it
-            let pending = state.selected.contains(.musicorder) && (state.musicOrderOnIPod ?? AppState.musicRowIDs) != state.musicOrder
+            let pending = state.selected.contains(.musicorder) && (state.musicOrderOnIPod ?? state.musicRows) != state.musicOrder
             Text("Apply puts this order on the iPod.").font(.caption).foregroundStyle(.tertiary)
                 .opacity(pending ? 1 : 0)
         }

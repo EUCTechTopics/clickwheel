@@ -847,12 +847,18 @@ final class AppState {
     /// The name a free rename will have after Apply.
     // MARK: the Music menu's order (patch.py --musicorder ORDER)
 
-    /// The Music menu's rows in Apple's order (patch.py MUSIC_ROWS).
+    /// The iPod Video's Music menu rows in Apple's order (patch.py MUSIC_ROWS).
     static let musicRowIDs = ["playlists", "artists", "albums", "compilations", "songs", "podcasts", "radio",
                               "genres", "composers", "audiobooks"]
+    /// The connected iPod's Music menu rows in Apple's order: the 4G's has no Compilations or Radio
+    /// (patch.py MUSIC_ROWS_4G).
+    var musicRows: [String] {
+        model == .g4 ? Self.musicRowIDs.filter { $0 != "compilations" && $0 != "radio" } : Self.musicRowIDs
+    }
     /// What turning the switch on gives: Composers (Producers) where Artists is.
-    static let defaultMusicOrder = ["playlists", "composers", "albums", "compilations", "songs", "podcasts", "radio",
-                                    "genres", "artists", "audiobooks"]
+    var defaultMusicOrder: [String] {
+        musicRows.map { $0 == "artists" ? "composers" : $0 == "composers" ? "artists" : $0 }
+    }
     /// An order chosen in Options… and not yet on the iPod: the rows the Music menu shows (the others hidden).
     var musicOrderChosen: [String]?
     /// The shown rows on the iPod now, in their order (nil: Apple's, all ten).
@@ -865,19 +871,20 @@ final class AppState {
     var movesLayout: Bool {
         // the extension (the Now Playing menu, dark mode's pictures) switched on or off as a whole
         let on = !(check?.extension ?? []).isEmpty
-        let wanted = selected.contains(.npmenu) || selectedExperiments.contains("exp-darkbg")
+        let wanted = selected.contains(.npmenu) || selectedExperiments.contains("exp-darkbg") || selected.contains(.releases)
+            || (model == .g4 && selected.contains(.catalog))
         return check != nil && on != wanted
     }
     /// The order Apply puts on the iPod: the rows the Music menu shows (patch.py --musicorder hides the rest).
-    var musicOrder: [String] { musicOrderChosen ?? musicOrderOnIPod ?? Self.defaultMusicOrder }
+    var musicOrder: [String] { musicOrderChosen ?? musicOrderOnIPod ?? defaultMusicOrder }
     /// The rows Apply hides (in Apple's order).
-    var musicHidden: [String] { Self.musicRowIDs.filter { !musicOrder.contains($0) } }
+    var musicHidden: [String] { musicRows.filter { !musicOrder.contains($0) } }
     /// What a row is called, with the renames that are switched on.
     func musicRowLabel(_ id: String) -> String {
         switch id {
         case "playlists": return "Playlists"
         case "artists": return "Artists"
-        case "albums": return "Albums"
+        case "albums": return selected.contains(.releases) ? "Releases" : "Albums"
         case "compilations": return "Compilations"
         case "songs": return "Songs"
         case "podcasts": return selected.contains(.mixes) ? chosenName(.mixes) : "Podcasts"
@@ -897,7 +904,7 @@ final class AppState {
             order.removeAll { $0 == id }
         }
         musicOrderChosen = order
-        if order == Self.musicRowIDs { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
+        if order == musicRows { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
         flashed = nil
         schedulePlan()
     }
@@ -907,7 +914,7 @@ final class AppState {
         var order = musicOrder
         order.move(fromOffsets: from, toOffset: to)
         musicOrderChosen = order
-        if order == Self.musicRowIDs { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
+        if order == musicRows { selected.remove(.musicorder) } else { selected.insert(.musicorder) }
         flashed = nil
         schedulePlan()
     }
@@ -922,7 +929,7 @@ final class AppState {
     /// with Genres → Labels).
     func npRowLabel(_ id: String) -> String {
         switch id {
-        case "album": return "Browse Album"
+        case "album": return selected.contains(.releases) ? "Browse Release" : "Browse Album"
         case "artist": return "Browse Artist"
         case "composer": return selected.contains(.producers) ? "Browse Producer" : "Browse Composer"
         case "label": return selected.contains(.labels) ? "Browse Label" : "Browse Genre"

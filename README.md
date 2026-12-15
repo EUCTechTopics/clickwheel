@@ -29,7 +29,7 @@ everything off and press Apply to put Apple's original software back.
 | Change | What it does |
 |---|---|
 | **Now Playing menu** *(beta)* | Hold the center button on Now Playing: **Browse Album**, **Browse Artist**, **Browse Composer** (Producer, with that rename), **Browse Genre** (Label, with that rename; it opens what picking the label opens), **Shuffle**, **Repeat**, **Sleep Timer**, **Add to On-The-Go**. Browsing shows the album, artist, composer or label's name as the title. **Options…** chooses which of these the menu shows. The first Apply takes about a minute: Clickwheel makes room on the iPod. With it, **Settings › Clickwheel** (right after About) lists every change Clickwheel made on that iPod, and the Clickwheel version that made them. *iPod Video and iPod 4th generation (on the 4th generation without On-The-Go so far).* |
-| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them, and untick the ones you don't use to hide them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video.* |
+| **Reorder the Music menu** | Put Playlists, Artists, Albums, Songs, Genres, Composers and the others in your own order, for example Composers (or Producers) where Artists is. **Options…** lets you drag them, and untick the ones you don't use to hide them. The same order applies to the items you've added to the main menu and to the list of them in Settings › Main Menu. *iPod Video and iPod 4th generation.* |
 | **Flip the Apple logo upside down** | The Apple logo you see while the iPod starts up is upside down. Or use your own picture. |
 | **A new "Do not disconnect" picture** | Shown while the iPod is connected to your Mac: a drawing of an iPod with its cable instead of Apple's picture, or your own (Option-click the switch). |
 | **Rename the main menu title** | The main menu says your own text (up to 7 characters) instead of **iPod**. |
@@ -40,6 +40,7 @@ everything off and press Apply to put Apple's original software back.
 | **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch below. *iPod 4th generation, photo / color and Video.* |
 | **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
+| **Rename Albums to Releases** | The Albums menus are called **Releases** (also Shuffle's choice and All Releases), and Browse Album in the Now Playing menu becomes Browse Release. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod 4th generation and iPod Video (not yet tested on an iPod Video).* |
 | **List a label's albums by catalog number** | Under Labels, albums are listed by the catalog number in their name, like `Unity [AL040]`: the first release first. Albums and Artists stay A–Z. *iPod Video and iPod 4th generation (not yet tested on a 4th generation).* |
 | **Mixes** (for DJ sets) | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *Off until you turn it on in Clickwheel ▸ Settings. iPod 4th generation, photo / color and Video.* |
 
@@ -54,7 +55,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 
 | iPod | Software | What you can change |
 |---|---|---|
-| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes, the Now Playing menu (all but On-The-Go), the catalog order (not yet tested) |
+| iPod 4th generation (click wheel, grey screen) | 3.1.1 | Menus, composers, volume limit, Mixes, the Now Playing menu (all but On-The-Go), the Music menu order, Albums → Releases, the catalog order (not yet tested) |
 | iPod photo / iPod color | 1.2.1 | Everything except the catalog order, the clicker choices and the Now Playing menu |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |

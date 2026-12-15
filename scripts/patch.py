@@ -122,6 +122,46 @@ def music_menu(names):
     return b''.join(rows[n] for n in names)
 
 
+
+# The iPod 4G 3.1.1 (docs/REVERSE_ENGINEERING.md, "Music menu order on the 4G"): its Music menu (Menu 0x25EE,
+# partition 0x1B609C: a u32 count, then 8 rows of 40 bytes) has no Compilations or Radio. The main menu's
+# music rows (Menu 0x2512 rows 1-8, partition 0x1B5AA0) and Settings > Main Menu's (Menu 0x278F rows 1-8,
+# partition 0x1B64BC) list the same eight in the same order; the main menu shows or hides each by its
+# string id (scripts 1878/1876: the setting for that id, then the renderer finds the row by id), and each
+# Settings row toggles the setting of its own id, so both can follow any order, as on the Video.
+MUSIC_ROWS_4G = ('playlists', 'artists', 'albums', 'songs', 'podcasts', 'genres', 'composers', 'audiobooks')
+_MUSIC_MENU_4G = bytes.fromhex(
+    '2400000024000000921d00001a20000000000000a6ff07030000000001500000a6ff000000000000'    # Playlists (2054)
+    '2400000024000000921d0000ea20000000000000a5ff08030000000001500000a5ff000000000000'    # Artists (2106)
+    '2400000024000000921d0000ae20000000000000a4ff09030000000001500000a4ff000000000000'    # Albums (2091)
+    '2400000024000000921d00006620000000000000a3ff0a030000000001500000a3ff000000000000'    # Songs (2073)
+    '2400000024000000921d0000c620000000000000a2ff0b030000000001500000a2ff000000000000'    # Podcasts (2097)
+    '2400000024000000921d00000621000000000000a1ff0c030000000001500000a1ff000000000000'    # Genres (2113)
+    '2400000024000000921d00009220000000000000a0ff0d030000000001500000a0ff000000000000'    # Composers (2084)
+    '2400000024000000921d00004a200000000000009fff0e0300000000015000009fff000000000000'    # Audiobooks (2066)
+)
+_MAIN_MENU_4G = bytes.fromhex(
+    '24000000260000008e1d00001a2000000000000005260803ae250000080000000526000000000000'    # Playlists
+    '24000000260000008e1d0000e620000000000000f1250903ae25000008000000f125000000000000'    # Artists
+    '24000000260000008e1d0000a620000000000000f5250a03ae25000008000000f525000000000000'    # Albums
+    '24000000260000008e1d00006620000000000000f2250b03ae25000008000000f225000000000000'    # Songs
+    '24000000260000008e1d0000c2200000000000000c260c03ae250000080000000c26000000000000'    # Podcasts
+    '24000000260000008e1d00000221000000000000f6250d03ae25000008000000f625000000000000'    # Genres
+    '24000000260000008e1d00008a20000000000000f7250e03ae25000008000000f725000000000000'    # Composers
+    '24000000260000008e1d00004a2000000000000006260f03ae250000080000000626000000000000'    # Audiobooks
+)
+_SETTINGS_MENU_4G = bytes.fromhex(
+    '2400000026000000921d0000ae210000000000007cff080305260000802700007cff000000000000'    # Playlists
+    '2400000026000000921d0000ae210000000000007bff0903f1250000802700007bff000000000000'    # Artists
+    '2400000026000000921d0000ae210000000000007aff0a03f5250000802700007aff000000000000'    # Albums
+    '2400000026000000921d0000ae2100000000000079ff0b03f22500008027000079ff000000000000'    # Songs
+    '2400000026000000921d0000ae2100000000000078ff0c030c2600008027000078ff000000000000'    # Podcasts
+    '2400000026000000921d0000ae2100000000000077ff0d03f62500008027000077ff000000000000'    # Genres
+    '2400000026000000921d0000ae2100000000000076ff0e03f72500008027000076ff000000000000'    # Composers
+    '2400000026000000921d0000ae2100000000000075ff0f03062600008027000075ff000000000000'    # Audiobooks
+)
+_SWAPPED_4G = ('playlists', 'composers', 'albums', 'songs', 'podcasts', 'genres', 'artists', 'audiobooks')
+
 MODELS = {
     '4g': {
         'name': 'iPod 4G firmware 3.1.1',
@@ -132,8 +172,30 @@ MODELS = {
         # Can hold the extension too (scripts/extension.py, profile 4g): its layout test and the Now Playing
         # menu with Apple's own rows (Shuffle, Repeat, Sleep Timer; nowplaying.changes_4g).
         'extension': True,
-        'extension_features': ('exp-layout', 'npmenu', 'catalog'),
+        'extension_features': ('exp-layout', 'npmenu', 'catalog', 'releases'),
         'patches': {
+            'musicorder': {
+                # As the Video's (below): the Music menu's 8 rows rearranged in place, the hidden ones after
+                # the shown ones and its count (Apple's 8) how many the iPod shows; the main menu's and
+                # Settings > Main Menu's music rows follow. Without a list: Composers where Artists is.
+                'desc': 'The Music menu in your own order, with the rows you hide left out (rearranged in place)',
+                'permute': {'names': MUSIC_ROWS_4G, 'row': 40, 'apple': _MUSIC_MENU_4G,
+                            'also': [{'offset': 0x1B5AA0, 'names': MUSIC_ROWS_4G, 'apple': _MAIN_MENU_4G},
+                                     {'offset': 0x1B64BC, 'names': MUSIC_ROWS_4G, 'apple': _SETTINGS_MENU_4G}]},
+                'edits': [(0x1B60A0, _MUSIC_MENU_4G, rows_in_order(_MUSIC_MENU_4G, MUSIC_ROWS_4G, _SWAPPED_4G)),
+                          (0x1B5AA0, _MAIN_MENU_4G, rows_in_order(_MAIN_MENU_4G, MUSIC_ROWS_4G, _SWAPPED_4G)),
+                          (0x1B64BC, _SETTINGS_MENU_4G, rows_in_order(_SETTINGS_MENU_4G, MUSIC_ROWS_4G, _SWAPPED_4G)),
+                          (0x1B609C, struct.pack('<I', 8), struct.pack('<I', 8))],     # its row count: all shown
+                # the Music menu: the menu before it (ends 0xFF59, 0) and the one after (2 rows); the main
+                # menu: its count (23) and Music row before the music rows, Extras after them; Settings >
+                # Main Menu: its count (21) and Music row before, Extras after
+                'context': [(0x1B6094, bytes.fromhex('59ff0000' '00000000'),
+                             0x1B61E0, bytes.fromhex('02000000' '24000000')),
+                            (0x1B5A74, bytes.fromhex('17000000' '24000000260000008e1d00005e20000000000000f3250703ae25000008000000f325000000000000'),
+                             0x1B5BE0, bytes.fromhex('24000000220000008e1d0000c61e00000000000004260000ae250000080000000426000000000000')),
+                            (0x1B6490, bytes.fromhex('15000000' '2400000026000000921d0000ae210000000000007dff0703f3250000802700007dff000000000000'),
+                             0x1B65FC, bytes.fromhex('2400000022000000921d0000ae2100000000000074ff0000042600008027000074ff000000000000'))],
+            },
             'title': {
                 # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod): your own text,
                 # at most 7 characters (the slot is 8 bytes; one NUL stays as the end).
@@ -1192,14 +1254,17 @@ def main():
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
     ap.add_argument('--musicorder', nargs='?', const='', metavar='ORDER',
-                    help='iPod Video: the Music menu in this order, comma-separated, from ' + ','.join(MUSIC_ROWS) +
-                         ' (rows left out are hidden; default: all ten, Composers where Artists is)')
+                    help='iPod Video and 4G: the Music menu in this order, comma-separated, from ' + ','.join(MUSIC_ROWS) +
+                         ' (the 4G has no compilations or radio; rows left out are hidden; default: all, Composers '
+                         'where Artists is)')
     ap.add_argument('--npmenu', nargs='?', const='', metavar='ROWS',
                     help='iPod Video: hold Center on Now Playing for a menu (needs the extension: the images move); '
                          'ROWS: the rows to show, comma-separated, from album,artist,composer,label,shuffle,repeat,sleep,otg '
                          '(default: the ones on the iPod now, or all)')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
+    ap.add_argument('--releases', action='store_true',
+                    help='iPod Video and 4G: English "Albums" -> "Releases" (in the extension: the images move)')
     ap.add_argument('--catalog', action='store_true',
                     help='iPod Video: albums under a label sorted by catalog number (needs the list from mixes.py catalog)')
     ap.add_argument('--dnd', metavar='FILE.bmp',
@@ -1302,7 +1367,7 @@ def main():
             ext_ok = False              # e.g. another firmware build: then no extension features
         # what the extension offers on this model (the iPod Video: the Now Playing menu and the dark
         # mode's pictures; the 4G so far only the layout's own test)
-        offered = set(m.get('extension_features', ('npmenu', 'exp-darkbg')))
+        offered = set(m.get('extension_features', ('npmenu', 'exp-darkbg', 'releases')))
         if ext_ok or ext_have:
             # the layout's own test: retired on the iPod Video (offered only to take it off), the 4G's
             # first device test of its extension
@@ -1325,7 +1390,12 @@ def main():
                     'desc': 'Albums and songs under a label sorted by the catalog number in the album name '
                             '(in the extension; the list itself: scripts/catalog_list.py)',
                     'extension': True, 'edits': [], 'context': []})
-            ext_names = {'exp-layout'} | (offered & {'npmenu', 'exp-darkbg', 'catalog'})
+            if 'releases' in offered:       # (longer than Apple's slots: the strings live in the extension)
+                patches = dict(patches, releases={
+                    'desc': 'English "Albums" -> "Releases" (menus, Shuffle, "All Albums"; Browse Release in the Now '
+                            'Playing menu; in the extension)',
+                    'extension': True, 'edits': [], 'context': []})
+            ext_names = {'exp-layout'} | (offered & {'npmenu', 'exp-darkbg', 'catalog', 'releases'})
     for n in a.experiment:
         if n not in experimental:
             fail(f'experiment "{n}" is not available for this firmware')
@@ -1334,7 +1404,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu', 'musicorder'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu', 'musicorder', 'releases'):
         if getattr(a, n) not in (None, False) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:
