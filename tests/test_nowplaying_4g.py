@@ -54,12 +54,22 @@ class NowPlaying4G(unittest.TestCase):
         self.assertEqual(code(self.F, N.OPEN_4G).rstrip(b'\0'),
                          N.call(F['reset_controls'], b'\x42') + N.call(F['title'], N.integer(0x80), N.integer(N.VIEW))
                          + N.method(F['push'], N.symbol(N.SCREEN_4G), owner=app)
+                         + N.method(0xEA, N.integer(-16), owner=N.MUSIC_4G)          # the top row
                          + N.method(F['register'], N.integer(3), N.integer(0x6F), N.symbol(F['swallow_release']), owner=app)
                          + b'\x43\x05')
         self.assertEqual(code(self.F, N.SCREEN_4G).rstrip(b'\0'),
                          N.call(F['menu_keys']) + N.call(F['after_push'])
                          + N.method(F['set_background'], N.integer(F['background']), owner=F['renderer'])
-                         + N.call(F['show_view'], N.integer(N.VIEW)) + b'\x43\x05')
+                         + N.call(F['show_view'], N.method(0xEA, N.integer(-5), owner=N.MUSIC_4G, keep=True))
+                         + b'\x43\x05')
+        # Add / Remove: the native operation, then on success Apple's flash of the selected row (as script 2078)
+        flash = N.method(0xAF, N.method(0xAA, owner=F['renderer'], keep=True), owner=F['renderer'])
+        apple = code(self.A, 2078)        # Apple's: the selected row (0xAA) kept in a local, then 0xAF of it
+        self.assertIn(N.symbol(F['renderer']) + N.op(0x35, 0xAA), apple)
+        self.assertIn(N.symbol(F['renderer']) + N.op(0x35, 0xAF) + b'\x39' + N.op(0x56, 0) + N.op(0x3A, 1), apple)
+        for atom, operation in ((N.ADD_4G, -6), (N.REMOVE_4G, -7)):
+            body = N.method(0xEA, N.integer(operation), owner=N.MUSIC_4G, keep=True)
+            self.assertEqual(code(self.F, atom).rstrip(b'\0'), body + N.op(0x07, 3 + len(flash)) + flash + b'\x43\x05')
         # Apple's activation and cleanup: a prefix, then their own code unchanged
         for atom, prefix in ((F['activate'], N.method(F['register'], N.integer(2), N.integer(0x6F), N.symbol(N.OPEN_4G), owner=app)),
                              (F['cleanup'], N.method(F['remove'], N.integer(2), N.integer(0x6F), owner=app))):
@@ -74,7 +84,16 @@ class NowPlaying4G(unittest.TestCase):
         rows = N.records(X.resource(self.osos, 'Menu', N.MENU))
         settings = N.records(X.resource(self.apple, 'Menu', 0x278D))
         sleep = [r for r in N.records(X.resource(self.apple, 'Menu', 0x4581)) if N.u32(r, 12) == 2160 * 4 + 2]
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 8)
+        # On-The-Go: a plain row (no arrow, as the main menu's Shuffle Songs) in the Add and Remove copies
+        for menu, atom, label in ((N.MENU, N.ADD_4G, N.S_ADD), (N.REMOVE_MENU, N.REMOVE_4G, N.S_REMOVE)):
+            last = N.records(X.resource(self.osos, 'Menu', menu))[-1]
+            self.assertEqual((N.u32(last, 12), struct.unpack_from('<H', last, 20)[0], N.u32(last, 24), N.u32(last, 28)),
+                             (atom * 4 + 2, label, 0, 0x5001))
+            self.assertEqual(N.records(X.resource(self.osos, 'Menu', menu))[:-1], rows[:-1])
+        self.assertEqual(N.records(X.resource(self.osos, 'Menu', N.EMPTY_MENU)), rows[:-1])
+        self.assertEqual(X.resource(self.osos, 'Str ', N.S_ADD), b'Add to On-The-Go\0')
+        self.assertEqual(X.resource(self.osos, 'Str ', N.S_REMOVE), b'Remove from On-The-Go\0')
         # Browse: About's row (with its arrow), the command and label changed
         for new, atom, label in zip(rows, (N.ALBUM_4G, N.ARTIST_4G, N.COMPOSER_4G, N.LABEL_4G),
                                     (N.S_ALBUM, N.S_ARTIST, N.S_COMPOSER, N.S_LABEL)):
@@ -92,7 +111,7 @@ class NowPlaying4G(unittest.TestCase):
         hidden = X.extend(G4, {'npmenu', 'np-hide-repeat'})
         lay = X.layout(hidden)
         o = hidden[lay['start']:lay['start'] + lay['profile'].osos_len]
-        self.assertEqual([N.u32(r, 24) for r in N.records(X.resource(o, 'Menu', N.MENU))][4:], [0x27B5, 0x27D9])
+        self.assertEqual([N.u32(r, 24) for r in N.records(X.resource(o, 'Menu', N.MENU))][4:6], [0x27B5, 0x27D9])
 
     def test_screen_and_title(self):
         view = N.records(X.resource(self.osos, 'View', N.VIEW))
@@ -103,7 +122,8 @@ class NowPlaying4G(unittest.TestCase):
         self.assertEqual(N.u32(X.resource(self.apple, 'View', 0xFFFFFF09), 20), 0x2B00)
         self.assertEqual(N.u32(lst, 20), 0xFFFFFFFF)
         self.assertEqual(lst[24:], X.resource(self.apple, 'View', 0xFFFFFF09)[24:])
-        self.assertIn(N.VIEW, [N.u32(r, 12) for r in N.records(X.resource(self.osos, 'View', 0x250D))])
+        for view in (N.VIEW, N.REMOVE_VIEW, N.EMPTY_VIEW):
+            self.assertIn(view, [N.u32(r, 12) for r in N.records(X.resource(self.osos, 'View', 0x250D))])
         self.assertEqual(X.resource(self.osos, 'Str ', N.VIEW), b'Now Playing\0')
 
     def test_back_screens_follow_the_hidden_rows(self):
@@ -116,11 +136,11 @@ class NowPlaying4G(unittest.TestCase):
                              screen + N.method(0xEA, N.integer(-16 - row), owner=N.MUSIC_4G) + b'\x43\x05')
 
     def test_only_its_rows(self):
-        with self.assertRaises(X.ExtensionError):
-            X.extend(G4, {'npmenu', 'np-hide-otg'})          # (On-The-Go: not yet on the 4G)
         every = {'npmenu'} | {X.NP_HIDE + r for r in N.ROWS_4G}
         with self.assertRaises(X.ExtensionError):
             X.extend(G4, every)
+        with self.assertRaises(X.ExtensionError):           # On-The-Go alone isn't enough
+            X.extend(G4, every - {X.NP_HIDE + 'otg'})
         self.assertEqual(X.verify(X.extend(G4, every - {X.NP_HIDE + 'album'})), every - {X.NP_HIDE + 'album'})
 
     def test_browse_scripts_are_apples_picked_scripts_after_the_native_browse(self):

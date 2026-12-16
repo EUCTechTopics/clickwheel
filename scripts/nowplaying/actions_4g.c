@@ -8,7 +8,9 @@
  *   -2 is there a name to browse to (nothing changes), -3 browse to it, -8 did that browse find the
  *   name's row (then the title can show the name itself),
  *   -16 - n (album method only) select row n of the Now Playing menu, if it is the list in focus: the
- *   screen a Browse goes back to shows the menu on that Browse's row.
+ *   screen a Browse goes back to shows the menu on that Browse's row,
+ *   -5 (album method) which copy of the menu shows: with Add to On-The-Go, with Remove from On-The-Go (the
+ *   song plays from On-The-Go) or without either; -6 add the playing song to On-The-Go, -7 remove it.
  * The browse is what picking the name from Apple's own list does: the music screen's selections are reset
  * (Apple's 0xC6198, the scripts' MUSIC.0xE2), Apple builds the list, the playing song's name is looked up
  * in it, and Apple's own select function gets that row. Nothing is kept between calls.
@@ -81,14 +83,54 @@ static int browse(u8 *ui, int operation, int kind) {
  * 0xDD19C gives the new view's first list the focus). A list (class 0x1800; Apple's 0x5D4E4 checks the
  * class) holds its menu's id at +0x1C and its rows' widget at +0x90; slot 0x140 of its table is Apple's
  * 0xC60AC: the row widget's setter (0xC6070, clamped to the rows there are), then the list's update. */
-#define MENU_4G 0x7102
 static int select_menu_row(int row) {
     u8 *renderer=F(0x6c280,u8 *(*)(void))();
     u8 *list=renderer?(u8 *)W(renderer,0x24):0;
     if (!list || !F(0x5d4e4,u8 *(*)(u8 *,u32))(list,0x1800)) return 0;
-    if (*(u16 *)(list+0x1c)!=MENU_4G || !W(list,0x90)) return 0;
+    u16 menu=*(u16 *)(list+0x1c);              /* the menu's three copies: Add, Remove, neither */
+    if ((menu!=0x7102 && menu!=0x7109 && menu!=0x710c) || !W(list,0x90)) return 0;
     u8 *table=(u8 *)W(list,0);
     F(table+W(table,0x140),void (*)(u8 *,int))(list,row);
+    return 1;
+}
+
+/* On-The-Go, as Apple's own "add the selected row" (0xB1C0C) does it: the On-The-Go playlist is query+0x48
+ * (the playing list +0x44); a playlist is valid when Apple's 0xAA4F4 says so (its tag 'plst'); its entries
+ * counted at [+0x24]+0x2E, at most 1000; Apple's 0x47EA4(entry, playlist, 0, 0) adds a copy of an entry
+ * (the Video's 0x93504), 0x515E0(entry) removes one (the Video's 0x95958: it tells the player first), then
+ * 0xAA490(playlist) (the Video's 0xAD504) and the lists built from it are dropped (0x9129C, 0x912C4). After
+ * a change [[query]]+0xB46 = 1, so the iPod saves it; 0xE0DE4(ui) updates Now Playing (its "n of m").
+ * The song is the playing entry (playing_track's), not a copy: duplicates are distinct entries. */
+struct context { u8 *query,*list,*otg,*entry; int removing; };
+static int current(u8 *ui, struct context *c) {
+    if (!ui || !(c->query=(u8 *)W(ui,0x1c))) return 0;
+    u8 *base=(u8 *)W(c->query,0);
+    c->list=(u8 *)W(c->query,0x44);
+    c->otg=(u8 *)W(c->query,0x48);
+    if (!base || !W(base,4) || !c->list || !c->otg) return 0;
+    if (!F(0xaa4f4,int (*)(u8 *))(c->list) || !F(0xaa4f4,int (*)(u8 *))(c->otg) || !W(c->otg,0x24)) return 0;
+    c->entry=(u8 *)W((u8 *)W(base,4),0x2a8);
+    if (!c->entry || W(c->entry,0)!=(u32)c->list || !W(c->entry,0x20) || (c->entry[0x1d]&1)) return 0;
+    c->removing=c->list==c->otg;
+    return 1;
+}
+
+static int otg(u8 *ui,int operation) {
+    struct context c;
+    int valid=current(ui,&c);
+    if (operation==-5) return valid?(c.removing?0x7107:0x7100):0x710a;
+    if (!valid || c.removing!=(operation==-7)) return 0;
+    if (operation==-6) {
+        if (*(u16 *)((u8 *)W(c.otg,0x24)+0x2e)>=1000) return 0;
+        if (!F(0x47ea4,u8 *(*)(u8 *,u8 *,int,int))(c.entry,c.otg,0,0)) return 0;
+    } else {
+        if (F(0x515e0,int (*)(u8 *))(c.entry)) return 0;          /* (the entry is gone after this) */
+        F(0xaa490,void (*)(u8 *))(c.otg);
+        F(0x9129c,void (*)(u8 *))(c.query);
+        F(0x912c4,void (*)(u8 *))(c.query);
+    }
+    ((u8 *)W(c.query,0))[0xb46]=1;
+    F(0xe0de4,void (*)(u8 *))(ui);
     return 1;
 }
 
@@ -103,6 +145,7 @@ int actions4g_composer(u8 *ui,int operation) {
 int actions4g_album(u8 *ui,int operation) {
     if (operation==-2 || operation==-3 || operation==-8) return browse(ui,operation,ALBUM);
     if (operation<=-16 && operation>-32) return select_menu_row(-16-operation);
+    if (operation>=-7 && operation<=-5) return otg(ui,operation);
     return F(0xc5430,int (*)(u8 *,int))(ui,operation);
 }
 int actions4g_genre(u8 *ui,int operation) {

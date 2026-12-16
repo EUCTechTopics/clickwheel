@@ -515,3 +515,22 @@ Apple's own functions (`0x93504` adds a copy of the playing entry to the On-The-
 
 So the add itself happens later, from that flag, in Apple's playlist code: the 4G's counterpart of `0x93504`
 (and of the On-The-Go playlist's place) is still to be found, e.g. from the code that reads `ui+0x189F`.
+
+Found (2026-12-15) from the Video's functions' shapes (same code, an older build) and Apple's own 4G "add the
+selected row to On-The-Go", `0xB1C0C(query, row)`:
+
+| What | iPod Video 1.3 | iPod 4G 3.1.1 |
+|---|---|---|
+| The On-The-Go playlist | `base+0xCE0` (`base = 0x9BC6C(query)`) | `query+0x48` (the playing list `+0x44`) |
+| Add a copy of an entry `(entry, playlist, 0, 0)` | `0x93504` | `0x47EA4` |
+| Remove an entry (tells the player, 'ilpd') | `0x95958` | `0x515E0` |
+| The playlist changed ('dlpc') | `0xAD504` | `0xAA490` |
+| Is a playlist (tag 'plst' at `+4`) | `0xAD56C` | `0xAA4F4` |
+| Entry at index `(list, order, podcast, i)` | `0x9C838` | `0x6E400` |
+| Entries (at most 1000) | `[otg+0x28]+0x32` | `[otg+0x24]+0x2E` |
+| Saved: a flag | `[base+0xCA0]+0xB76` | `[[query]]+0xB46` (as `0xB1C0C` sets it) |
+| Now Playing updated after it | `0x1EA6F8(ui)` | `0xE0DE4(ui)` (as `0xB1BE0` calls it) |
+| The selected row flashes | `RENDERER.0xCC(row)` | `RENDERER.0xAF(RENDERER.0xAA())` (scripts 2078 ff.) |
+
+Apple's 4G add takes no lock (the Video's code wraps its changes in `0x17CA6C`/`0x17CA8C`); the 4G's follows
+Apple's.

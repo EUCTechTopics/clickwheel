@@ -364,13 +364,14 @@ def changes(osos, resource, keys, hidden=frozenset()):
 # Apple's own rows Shuffle, Repeat, Sleep Timer; On-The-Go is still to come (docs/REVERSE_ENGINEERING.md,
 # "iPod 4G 3.1.1": every Video script here has its 4G counterpart listed there).
 
-ROWS_4G = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep')
+ROWS_4G = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep', 'otg')
 OPEN_4G, SCREEN_4G = 2539, 2540         # (the 4G's table ends at 2535; clickwheelscreen.py uses 2536-2538)
 ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G = 2541, 2542, 2543, 2544
 # Per Browse row: the history rebuilt before it (Home, Now Playing, the menu) and the menu's screen there,
 # which shows the menu on that row (operation -16 - row: actions_4g.c), so Menu goes back to it
 PARENTS_4G = {'album': 2545, 'artist': 2546, 'composer': 2547, 'label': 2548}
 BACK_4G = {'album': 2549, 'artist': 2550, 'composer': 2551, 'label': 2552}
+ADD_4G, REMOVE_4G = 2553, 2554          # Add to / Remove from On-The-Go (operations -6 / -7)
 # The music screen's select methods (scripts) and the native table's words that hold Apple's functions for
 # them: the Browse code (actions_4g.c) takes their place. (the Video's METHODS)
 MUSIC_4G = 0x09AD
@@ -414,24 +415,35 @@ G4 = dict(app=0x099D, renderer=0x099E, register=0x6A, remove=0x6B, push=0x76, se
 def changes_4g(osos, resource, keys, hidden=frozenset()):
     """(resource updates, script updates) of the Now Playing menu on the 4G, as changes() for the Video."""
     F = G4
-    if set(hidden) - set(ROWS_4G) or set(ROWS_4G) <= set(hidden):
-        raise ValueError(f'rows to hide: {sorted(hidden)} (at least one of {", ".join(ROWS_4G)} must show)')
+    if set(hidden) - set(ROWS_4G) or set(ROWS_4G) - {'otg'} <= set(hidden):
+        raise ValueError(f'rows to hide: {sorted(hidden)} (at least one of {", ".join(ROWS_4G[:-1])} must show)')
     finish = b'\x43\x05'
     title = call(F['title'], integer(0x80), integer(VIEW))
-    # Hold Center: Now Playing's own controls back to normal, the title, push the screen, and let the pending
-    # Center release go to Apple's swallow script (so it doesn't pick a row): the Video's OPEN.
+    # Hold Center: Now Playing's own controls back to normal, the title, push the screen, its top row (the
+    # screen is kept between opens, so its list would keep the row last used: operation -16 - 0, which
+    # changes nothing unless the menu has the focus), and let the pending Center release go to Apple's
+    # swallow script (so it doesn't pick a row): the Video's OPEN.
     opening = (call(F['reset_controls'], b'\x42') + title + method(F['push'], symbol(SCREEN_4G), owner=F['app'])
+               + method(SELECT_4G['album'], integer(-16), owner=MUSIC_4G)
                + method(F['register'], integer(3), integer(0x6F), symbol(F['swallow_release']), owner=F['app']) + finish)
     shown = (call(F['menu_keys']) + call(F['after_push'])
              + method(F['set_background'], integer(F['background']), owner=F['renderer'])
-             + call(F['show_view'], integer(VIEW)))
+             # the menu's copy for what plays: with Add to / Remove from On-The-Go, or neither (operation -5)
+             + call(F['show_view'], method(SELECT_4G['album'], integer(-5), owner=MUSIC_4G, keep=True)))
     screen = shown + finish
     original = script_functions(resource('TCmd', 0x2380))
-    ours = {OPEN_4G, SCREEN_4G, ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G} | set(PARENTS_4G.values()) | set(BACK_4G.values())
+    ours = ({OPEN_4G, SCREEN_4G, ALBUM_4G, ARTIST_4G, COMPOSER_4G, LABEL_4G, ADD_4G, REMOVE_4G}
+            | set(PARENTS_4G.values()) | set(BACK_4G.values()))
     if ours & set(original):
         raise ValueError('script ids already in use')
     scripts = {OPEN_4G: make_record(OPEN_4G, opening, parameters=1),
                SCREEN_4G: make_record(SCREEN_4G, screen, parameters=1)}
+    # On-The-Go: the native code adds or removes the playing song (-6 / -7); on success the selected row
+    # flashes, as Apple's own add does (RENDERER.0xAF of the selected row, RENDERER.0xAA: scripts 2078 ff.)
+    flash = method(0xAF, method(0xAA, owner=F['renderer'], keep=True), owner=F['renderer'])
+    for atom, operation in ((ADD_4G, -6), (REMOVE_4G, -7)):
+        body = method(SELECT_4G['album'], integer(operation), owner=MUSIC_4G, keep=True)
+        scripts[atom] = make_record(atom, body + op(0x07, 3 + len(flash)) + flash + finish, parameters=1)
     # Browse: the native code finds the playing song's name in Apple's list and selects its row with Apple's
     # own select function (actions_4g.c); then what Apple's picked script does next: the title (the selected
     # row's name) and the next list. Before it, the history is rebuilt as Home, Now Playing, this menu
@@ -510,40 +522,54 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
     label = 'Label' if genres == b'Labels' else 'Genre'
     built.update(album=browse_row(ALBUM_4G, S_ALBUM), artist=browse_row(ARTIST_4G, S_ARTIST),
                  composer=browse_row(COMPOSER_4G, S_COMPOSER), label=browse_row(LABEL_4G, S_LABEL))
-    rows = [built[n] for n in ROWS_4G if n not in hidden]
+    rows = [built[n] for n in ROWS_4G if n not in hidden and n != 'otg']
+
+    def action_row(command, label):         # a plain row (no arrow: as the main menu's Shuffle Songs)
+        r = bytearray(browse_row(command, label))
+        struct.pack_into('<II', r, 24, 0, 0x5001)
+        return bytes(r)
+    otg = [] if 'otg' in hidden else None
 
     updates = {'View': {}, 'Menu': {}, 'Str ': {}}
-    # A copy of Apple's Settings screen (View 0x278E: container + list 0xFFFFFF09, row view 0x278D) pointing
-    # at the new list and menu
-    parts = [bytearray(r) for r in records(resource('View', F['settings_view']))]
-    lv = F['list_view']
-    for part, at, apple in ((0, F['list_at'], lv), (1, 0x0C, lv & 0xFFFF), (1, 0x14, lv)):
-        if u32(parts[part], at) != apple:
-            raise ValueError('unexpected Settings view layout')
-        struct.pack_into('<I', parts[part], at, LIST)
-    child = bytearray(resource('View', lv))
-    if u32(child, 16) != F['settings_menu'] or (u32(child, 20), u32(child, 24)) != (0x2B00, 0):
-        raise ValueError('unexpected Settings list view')
-    struct.pack_into('<I', child, 16, MENU)
-    # +20/+24: the setting (group, property) that keeps the list's selected row: (0x2B00, language) for the
-    # Language list, (0x2B00, 0) for Settings. Our menu opened on a fixed row with it (device: "Browse
-    # Label" every time), so the list keeps none, as Apple's sub-lists (Clock, …: 0xFFFFFFFF): the top row.
-    struct.pack_into('<I', child, 20, 0xFFFFFFFF)
-    updates['View'][VIEW] = struct.pack('<I', len(parts)) + b''.join(parts)
-    updates['View'][LIST] = bytes(child)
-    updates['View'][MENU] = resource('View', F['settings_menu'])     # the row widget
-    updates['Menu'][MENU] = struct.pack('<I', len(rows)) + b''.join(rows)
+
+    def clone(view, list_id, menu, menu_rows):
+        # A copy of Apple's Settings screen (View 0x278E: container + list 0xFFFFFF09, row view 0x278D)
+        # pointing at the new list and menu
+        parts = [bytearray(r) for r in records(resource('View', F['settings_view']))]
+        lv = F['list_view']
+        for part, at, apple in ((0, F['list_at'], lv), (1, 0x0C, lv & 0xFFFF), (1, 0x14, lv)):
+            if u32(parts[part], at) != apple:
+                raise ValueError('unexpected Settings view layout')
+            struct.pack_into('<I', parts[part], at, list_id)
+        child = bytearray(resource('View', lv))
+        if u32(child, 16) != F['settings_menu'] or (u32(child, 20), u32(child, 24)) != (0x2B00, 0):
+            raise ValueError('unexpected Settings list view')
+        struct.pack_into('<I', child, 16, menu)
+        # +20/+24: the setting (group, property) that keeps the list's selected row: (0x2B00, language) for
+        # the Language list, (0x2B00, 0) for Settings. Our menu opened on a fixed row with it (device: "Browse
+        # Label" every time), so the list keeps none, as Apple's sub-lists (Clock, …: 0xFFFFFFFF): the top row.
+        struct.pack_into('<I', child, 20, 0xFFFFFFFF)
+        updates['View'][view] = struct.pack('<I', len(parts)) + b''.join(parts)
+        updates['View'][list_id] = bytes(child)
+        updates['View'][menu] = resource('View', F['settings_menu'])     # the row widget
+        updates['Menu'][menu] = struct.pack('<I', len(menu_rows)) + b''.join(menu_rows)
+
+    # three copies, as on the Video: with Add to On-The-Go, with Remove from On-The-Go, with neither
+    clone(VIEW, LIST, MENU, rows + (otg if otg is not None else [action_row(ADD_4G, S_ADD)]))
+    clone(REMOVE_VIEW, REMOVE_LIST, REMOVE_MENU, rows + (otg if otg is not None else [action_row(REMOVE_4G, S_REMOVE)]))
+    clone(EMPTY_VIEW, EMPTY_LIST, EMPTY_MENU, rows)
     root = records(resource('View', F['root_view']))
     template = [r for r in root if u32(r, 12) == F['settings_view']]
     if len(template) != 1:
         raise ValueError('unexpected root view')
-    r = bytearray(template[0])
-    struct.pack_into('<I', r, 12, VIEW)
-    root.append(bytes(r))
+    for view in (VIEW, REMOVE_VIEW, EMPTY_VIEW):
+        r = bytearray(template[0])
+        struct.pack_into('<I', r, 12, view)
+        root.append(bytes(r))
     updates['View'][F['root_view']] = struct.pack('<I', len(root)) + b''.join(root)
     updates['Str '][VIEW] = b'Now Playing\0'
     for key, text in ((S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'), (S_COMPOSER, f'Browse {person}'),
-                      (S_LABEL, f'Browse {label}')):
+                      (S_LABEL, f'Browse {label}'), (S_ADD, 'Add to On-The-Go'), (S_REMOVE, 'Remove from On-The-Go')):
         updates['Str '][key] = text.encode() + b'\0'
     for tag, new in updates.items():
         if any(k in keys(tag) for k in new if k != F['root_view']):

@@ -148,7 +148,7 @@ PROFILES = [
             {_G4_ROOT + 12 + 4: 94, _G4_ROOT + 12 + 12: 0x7C}, 0x390000,
             frozenset({'exp-layout', 'npmenu', 'catalog', 'releases'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
                                                                                   'label', 'shuffle', 'repeat',
-                                                                                  'sleep')})),
+                                                                                  'sleep', 'otg')})),
 ]
 
 

@@ -233,8 +233,8 @@ class MenuRow4G(Browse4G):
         self.assertEqual(rel(self.RENDERER_TABLE, 0xC), 0x5E29C)          # class 0x2500 (the renderer)
 
     def test_selects_the_row_of_the_menu_in_focus(self):
-        for row in (0, 1, 3):
-            m = self.menu()
+        for row, menu in ((0, 0x7102), (1, 0x7102), (3, 0x7102), (2, 0x7109), (2, 0x710C)):   # (the 3 copies)
+            m = self.menu(menu_id=menu)
             self.assertEqual(self.run_action(m, -16 - row), 1)
             self.assertEqual(m.read(m.widget + 0x8C), row)
             self.assertEqual(m.updates, [m.list])
@@ -257,6 +257,81 @@ class MenuRow4G(Browse4G):
         m.hook(0xC560C, lambda: 0x55)                        # Apple's artist select gets the operation
         self.assertEqual(self.run_action(m, -18, 'artist'), 0x55)
         self.assertEqual(m.read(m.widget + 0x8C), 0)
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class OnTheGo4G(Browse4G):
+    """Operations -5 / -6 / -7 (actions_4g.c, otg): the playing entry and the two playlists are stand-ins with
+    Apple's tag, so Apple's playlist check (0xAA4F4) runs; Apple's add (0x47EA4), remove (0x515E0), the
+    playlist's notification (0xAA490), the lists dropped after it (0x9129C, 0x912C4) and the Now Playing
+    update (0xE0DE4) are recorded."""
+
+    PLST = 0x706C7374
+
+    def otg_machine(self, from_otg=False, count=3):
+        m = self.machine()
+        base = m.read(m.query)
+        playing = m.read(m.query + 0x44)
+        otg = playing if from_otg else m.new(0x100)
+        m.write(m.query + 0x48, otg)
+        header = m.new(0x40)
+        for lst in (playing, otg):
+            m.write(lst + 4, self.PLST)
+            m.write(lst + 0x24, header)
+        m.cpu.mem_write(header + 0x2E, struct.pack('<H', count))
+        m.base, m.playing, m.otg = base, playing, otg
+        m.entry = m.read(m.read(base + 4) + 0x2A8)
+        m.calls = []
+        for at, name in ((0x47EA4, 'add'), (0x515E0, 'remove'), (0xAA490, 'changed'), (0x9129C, 'drop1'),
+                         (0x912C4, 'drop2'), (0xE0DE4, 'now playing')):
+            m.hook(at, lambda name=name: m.calls.append((name, m.reg(0), m.reg(1))) or (m.new(0x30) if name == 'add' else 0))
+        return m
+
+    def test_which_copy_of_the_menu(self):
+        self.assertEqual(self.run_action(self.otg_machine(), -5), 0x7100)                  # Add
+        self.assertEqual(self.run_action(self.otg_machine(from_otg=True), -5), 0x7107)     # Remove
+        m = self.otg_machine()
+        m.write(m.query + 0x48, 0)                                     # no On-The-Go playlist
+        self.assertEqual(self.run_action(m, -5), 0x710A)
+        m = self.otg_machine()
+        m.write(m.otg + 4, 0)                                          # not a playlist
+        self.assertEqual(self.run_action(m, -5), 0x710A)
+        m = self.otg_machine()
+        m.write(m.query + 0x44, m.new(0x100))                          # the entry plays another list
+        self.assertEqual(self.run_action(m, -5), 0x710A)
+        self.assertEqual(m.calls, [])
+
+    def test_add(self):
+        m = self.otg_machine()
+        self.assertEqual(self.run_action(m, -6), 1)
+        self.assertEqual(m.calls, [('add', m.entry, m.otg), ('now playing', m.ui, m.calls[-1][2])])
+        self.assertEqual(m.read8(m.base + 0xB46), 1)                   # saved at the next sync / sleep
+        self.assertEqual(self.run_action(m, -7), 0)                    # (not playing from On-The-Go)
+
+    def test_add_refused(self):
+        m = self.otg_machine(count=1000)                               # Apple's limit
+        self.assertEqual(self.run_action(m, -6), 0)
+        m = self.otg_machine()
+        m.hook(0x47EA4, lambda: 0)                                     # Apple's add failed
+        self.assertEqual(self.run_action(m, -6), 0)
+        self.assertEqual(m.read8(m.base + 0xB46), 0)
+        self.assertEqual(self.run_action(self.otg_machine(from_otg=True), -6), 0)
+
+    def test_remove(self):
+        m = self.otg_machine(from_otg=True)
+        self.assertEqual(self.run_action(m, -7), 1)
+        self.assertEqual([c[:2] for c in m.calls], [('remove', m.entry), ('changed', m.otg), ('drop1', m.query),
+                                                    ('drop2', m.query), ('now playing', m.ui)])
+        self.assertEqual(m.read8(m.base + 0xB46), 1)
+        m = self.otg_machine(from_otg=True)
+        m.hook(0x515E0, lambda: 0xFFFFFFCE)                            # Apple's remove refused
+        self.assertEqual(self.run_action(m, -7), 0)
+        self.assertEqual(m.read8(m.base + 0xB46), 0)
+
+
+@unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
+class BuiltOnTheGo4G(OnTheGo4G, Built4G):
+    """The same through the select methods' table words of the built firmware."""
 
 
 @unittest.skipUnless(BASE, 'needs unicorn (.venv-dev) and a 4G firmware dump')
