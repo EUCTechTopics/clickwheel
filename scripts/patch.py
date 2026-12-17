@@ -162,6 +162,40 @@ _SETTINGS_MENU_4G = bytes.fromhex(
 )
 _SWAPPED_4G = ('playlists', 'composers', 'albums', 'songs', 'podcasts', 'genres', 'artists', 'audiobooks')
 
+# The iPod 1G 1.5 (the same scheme as the 4G's, docs/REVERSE_ENGINEERING.md "iPod 1G"): its Music menu (Menu
+# 0x25A6, partition 0x2C57D4: a u32 count, then 7 rows) has no Podcasts, Compilations or Radio; the main
+# menu's music rows (Menu 0x2512 rows 1-7, partition 0x2C5438) and Settings > Main Menu's (Menu 0x2791 rows
+# 1-7, partition 0x2C5C48) follow, as on the 4G (each toggles / is shown by its own string id).
+MUSIC_ROWS_1G = ('playlists', 'artists', 'albums', 'songs', 'genres', 'composers', 'audiobooks')
+_MUSIC_MENU_1G = bytes.fromhex(
+    '240000002400000016130000d614000000000000d4ff070300000000813b0000d4ff000000000000'    # Playlists
+    '2400000024000000161300004a15000000000000d3ff080300000000813b0000d3ff000000000000'    # Artists
+    '2400000024000000161300003615000000000000d2ff090300000000813b0000d2ff000000000000'    # Albums
+    '2400000024000000161300000215000000000000d1ff0a0300000000813b0000d1ff000000000000'    # Songs
+    '2400000024000000161300006215000000000000d0ff0b0300000000813b0000d0ff000000000000'    # Genres
+    '2400000024000000161300001e15000000000000cfff0c0300000000813b0000cfff000000000000'    # Composers
+    '240000002400000016130000e614000000000000ceff0d0300000000813b0000ceff000000000000'    # Audiobooks
+)
+_MAIN_MENU_1G = bytes.fromhex(
+    '240000002600000012130000d614000000000000b62508037725000008000000b625000000000000'    # Playlists
+    '2400000026000000121300004615000000000000a82509037725000008000000a825000000000000'    # Artists
+    '2400000026000000121300002e15000000000000ab250a037725000008000000ab25000000000000'    # Albums
+    '2400000026000000121300000215000000000000a9250b037725000008000000a925000000000000'    # Songs
+    '2400000026000000121300005e15000000000000ac250c037725000008000000ac25000000000000'    # Genres
+    '2400000026000000121300001615000000000000ad250d037725000008000000ad25000000000000'    # Composers
+    '240000002600000012130000e614000000000000b7250e037725000008000000b725000000000000'    # Audiobooks
+)
+_SETTINGS_MENU_1G = bytes.fromhex(
+    '240000002600000016130000f215000000000000aaff0803b625000080270000aaff000000000000'    # Playlists
+    '240000002600000016130000f215000000000000a9ff0903a825000080270000a9ff000000000000'    # Artists
+    '240000002600000016130000f215000000000000a8ff0a03ab25000080270000a8ff000000000000'    # Albums
+    '240000002600000016130000f215000000000000a7ff0b03a925000080270000a7ff000000000000'    # Songs
+    '240000002600000016130000f215000000000000a6ff0c03ac25000080270000a6ff000000000000'    # Genres
+    '240000002600000016130000f215000000000000a5ff0d03ad25000080270000a5ff000000000000'    # Composers
+    '240000002600000016130000f215000000000000a4ff0e03b725000080270000a4ff000000000000'    # Audiobooks
+)
+_SWAPPED_1G = ('playlists', 'composers', 'albums', 'songs', 'genres', 'artists', 'audiobooks')
+
 MODELS = {
     '4g': {
         'name': 'iPod 4G firmware 3.1.1',
@@ -529,6 +563,29 @@ MODELS = {
     },
 }
 
+def _tracks(plain, indented, indent):
+    """Songs -> Tracks: English "Songs" strings (the menus, Shuffle Songs, All Songs, About, Shuffle's choice)
+    in slots with room for "Tracks" (each "Songs" + 2 NULs), and Settings > Main Menu's indented one, whose
+    slot is full: its indent gets shorter (the iPod Video, photo and nano: a no-break space instead of the em
+    space before the word joiner; the 4G and 1G: an ordinary space instead of the no-break space)."""
+    edits = [(o, b'Songs\x00\x00', b'Tracks\x00') for o in plain]
+    if indent == 'em':
+        edits += [(o, b'\xe2\x80\x83\xe2\x81\xa0Songs\x00', b'\xc2\xa0\xe2\x81\xa0Tracks\x00') for o in indented]
+    else:
+        edits += [(o, b'\xc2\xa0Songs\x00', b' Tracks\x00') for o in indented]
+    return {'desc': 'English "Songs" -> "Tracks" (menu strings, Shuffle Songs, All Songs)', 'edits': edits, 'context': []}
+
+
+MODELS['4g']['patches']['tracks'] = _tracks(
+    (0x1B7C24, 0x1B7D08, 0x1B7D40, 0x1B8254, 0x1B9340, 0x1B9574, 0x1B979C, 0x1B9B7C), (0x1B9608,), 'nbsp')
+MODELS['photo']['patches']['tracks'] = _tracks(
+    (0x271744, 0x271840, 0x271880, 0x271D94, 0x273208, 0x273548, 0x2737D8, 0x273DE0), (0x273610,), 'em')
+# the iPod Video 5G (the 5.5G's: _shifted): also the column title " Songs " (as " Albums ")
+MODELS['5g']['patches']['tracks'] = _tracks(
+    (0x4B59DC, 0x4B5AFC, 0x4B5BBC, 0x4B676C, 0x4B7930, 0x4B7EE4, 0x4B8160, 0x4B8858), (0x4B7FE4,), 'em')
+MODELS['5g']['patches']['tracks']['edits'].append((0x4B701C, b' Songs \x00', b' Tracks\x00'))
+
+
 def _shifted(base, name, part_size, osos_len, files, osos_delta, aupd_delta):
     """A model whose osos and aupd hold exactly the same bytes as `base`'s, at other partition offsets
     (the image directory itself, with the checksum fields and the aupd flag, stays at 0x4200)."""
@@ -632,7 +689,52 @@ MODELS['1g'] = {
     'dir_version': 2,
     'input': 'ipod1g_fw_backup.bin',
     'output': 'ipod1g_fw_patched.bin',
+    # Can hold the extension (scripts/extension.py, profile 1g): Settings > Clickwheel and the layout's test.
+    'extension': True,
+    'extension_features': ('exp-layout', 'npmenu', 'releases'),
     'patches': {
+        'musicorder': {
+            # as the 4G's: the Music menu's 7 rows rearranged in place (hidden ones after the shown ones, its
+            # count how many show); the main menu's and Settings > Main Menu's music rows follow
+            'desc': 'The Music menu in your own order, with the rows you hide left out (rearranged in place)',
+            'permute': {'names': MUSIC_ROWS_1G, 'row': 40, 'apple': _MUSIC_MENU_1G,
+                        'also': [{'offset': 0x2C5438, 'names': MUSIC_ROWS_1G, 'apple': _MAIN_MENU_1G},
+                                 {'offset': 0x2C5C48, 'names': MUSIC_ROWS_1G, 'apple': _SETTINGS_MENU_1G}]},
+            'edits': [(0x2C57D8, _MUSIC_MENU_1G, rows_in_order(_MUSIC_MENU_1G, MUSIC_ROWS_1G, _SWAPPED_1G)),
+                      (0x2C5438, _MAIN_MENU_1G, rows_in_order(_MAIN_MENU_1G, MUSIC_ROWS_1G, _SWAPPED_1G)),
+                      (0x2C5C48, _SETTINGS_MENU_1G, rows_in_order(_SETTINGS_MENU_1G, MUSIC_ROWS_1G, _SWAPPED_1G)),
+                      (0x2C57D4, struct.pack('<I', 7), struct.pack('<I', 7))],
+            # the Music menu: the menu before it (ends 0, 0) and the one after (0x10 rows); the main menu: its
+            # count (19) and Music row, Extras after; Settings > Main Menu: its count (17) and Music row, Extras
+            'context': [(0x2C57D0, bytes.fromhex('00000000'), 0x2C58F0, bytes.fromhex('10000000' '24000000')),
+                        (0x2C540C, bytes.fromhex('13000000' '240000002600000012130000fa14000000000000aa2507037725000008000000aa25000000000000'),
+                         0x2C5550, bytes.fromhex('240000002600000012130000fe13000000000000b5250f037725000008000000b525000000000000')),
+                        (0x2C5C1C, bytes.fromhex('11000000' '240000002600000016130000f215000000000000abff0703aa25000080270000abff000000000000'),
+                         0x2C5D60, bytes.fromhex('240000002600000016130000f215000000000000a3ff0f03b525000080270000a3ff000000000000'))],
+        },
+        'title': {
+            # The main menu's title "iPod" (in the list Main Menu, About, Legal, iPod; the script table right
+            # after its 8-byte slot): your own text, at most 7 characters, as on the 4G
+            'desc': 'English main menu title "iPod" -> your own (1 string, up to 7 characters)',
+            'rename': {'old': b'iPod\x00\x00\x00\x00', 'max': 7},
+            'edits': [(0x2C8584, b'iPod\x00\x00\x00\x00', b'Music\x00\x00\x00')],
+            'context': [(0x2C8574, b'About\x00\x00\x00Legal\x00\x00\x00', 0x2C858C, bytes.fromhex('27060000'))],
+        },
+        'composers': {
+            # Picking a label opens its Composers: the label "item picked" script (1370, the 4G's #268) ends
+            # with name 0x553 (open Artists, the 4G's 0x83B) -> 0x546 (open Composers, the 4G's 0x823)
+            'desc': 'Genre/Label list opens Composers instead of Artists (script 1370: name 0x553 -> 0x546)',
+            'edits': [(0x2CBFBE, b'\x53', b'\x46')],
+            'context': [(0x2CBFB8, bytes.fromhex('3a0002023b05'), 0x2CBFBF, bytes.fromhex('395400003a00010243'))],
+        },
+        'albums': {
+            # Picking a label opens its albums: -> 0x54C (open Albums, the 4G's 0x82A), as the artist and
+            # composer "item picked" scripts (1365, 1353) do. Replaces --composers.
+            'desc': 'Genre/Label list opens the label\'s albums (script 1370: name 0x553 -> 0x54C)',
+            'replaces': ['composers'],
+            'edits': [(0x2CBFBE, b'\x53', b'\x4c')],
+            'context': [(0x2CBFB8, bytes.fromhex('3a0002023b05'), 0x2CBFBF, bytes.fromhex('395400003a00010243'))],
+        },
         'audiobooks': {
             # The English "Audiobooks" menu and lists (4 strings; one list indents its items with a UTF-8
             # no-break space before the name, which stays) -> your own name, default Mixies.
@@ -654,6 +756,12 @@ MODELS['1g'] = {
         },
     },
 }
+
+MODELS['nano']['patches']['tracks'] = _tracks(
+    (0x3209AC, 0x320AAC, 0x320B5C, 0x3219B4, 0x323EFC, 0x324354, 0x3245D0, 0x324A74), (0x324434,), 'em')
+MODELS['1g']['patches']['tracks'] = _tracks(
+    (0x2C6E50, 0x2C6EEC, 0x2C6F00, 0x2C7114, 0x2C7E24, 0x2C8188, 0x2C8384, 0x2C84AC), (0x2C81E8,), 'nbsp')
+
 
 def sector(buf):
     """Sector size of a firmware partition: 2048 bytes for the 5.5G's 160 MiB partition, else 512."""
@@ -1116,6 +1224,8 @@ def nowplaying_rows(model=None):
     """The Now Playing menu's rows on this model (scripts/nowplaying.py ROWS; the 4G: ROWS_4G, Apple's own
     rows only)."""
     rows = [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
+    if model == '1g':                                   # (Apple's own rows only on the 1G, so far)
+        rows = [r for r in rows if r in ('shuffle', 'repeat', 'sleep')]
     return rows
 
 def permute_shown(buf, p):
@@ -1252,7 +1362,7 @@ def main():
     ap.add_argument('--volume', action='store_true', help='remove the built-in (European) volume limit')
     ap.add_argument('--clicker', action='store_true', help='iPod Video: Settings > Clicker also offers Speaker and Headphones')
     ap.add_argument('--musicorder', nargs='?', const='', metavar='ORDER',
-                    help='iPod Video and 4G: the Music menu in this order, comma-separated, from ' + ','.join(MUSIC_ROWS) +
+                    help='iPod Video, 4G and 1G: the Music menu in this order, comma-separated, from ' + ','.join(MUSIC_ROWS) +
                          ' (the 4G has no compilations or radio; rows left out are hidden; default: all, Composers '
                          'where Artists is)')
     ap.add_argument('--npmenu', nargs='?', const='', metavar='ROWS',
@@ -1261,6 +1371,7 @@ def main():
                          '(default: the ones on the iPod now, or all)')
     ap.add_argument('--title', nargs='?', const='Music', metavar='NAME',
                     help='the main menu title "iPod" becomes NAME (default Music; 1 to 7 letters, digits, spaces or & \' ! + . -)')
+    ap.add_argument('--tracks', action='store_true', help='English "Songs" -> "Tracks" (menus, Shuffle Songs, All Songs)')
     ap.add_argument('--releases', action='store_true',
                     help='iPod Video and 4G: English "Albums" -> "Releases" (in the extension: the images move)')
     ap.add_argument('--catalog', action='store_true',
@@ -1402,7 +1513,7 @@ def main():
         fail(f'--logo-image is not available for {m["name"]}')
     if a.logo_image and a.logo:
         fail('choose --logo (flip) or --logo-image (your own picture), not both')
-    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu', 'musicorder', 'releases'):
+    for n in ('labels', 'composers', 'albums', 'producers', 'mixes', 'audiobooks', 'catalog', 'title', 'logo', 'dnd', 'volume', 'clicker', 'npmenu', 'musicorder', 'releases', 'tracks'):
         if getattr(a, n) not in (None, False) and n not in patches:
             fail(f'--{n} is not available for {m["name"]}')
     if a.find:

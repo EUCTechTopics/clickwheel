@@ -9,6 +9,11 @@ writes that list: every track in order of the catalog number in its album name (
 also "[AL-040]", "[al 40]"), albums without a number last (by name), and within an album Finder's own order
 (disc, track). It goes into both master playlists (mhod 52, sort number 24), replacing an earlier one.
 
+Where Finder writes letter jump tables next to its lists (mhod 53: the iPod Video's databases; not the 4G's),
+the catalog list gets one too, right after it, as Finder places them: per letter its first place and count.
+The letter is the first of the catalog code (AL040: A); albums without a number are one group at the end,
+letter 0, as Finder's group without a name. Without it the iPod Video scrolls a label's albums very slowly.
+
 Written like a Mixes change: the database must read back byte for byte and have the known layout, and a
 copy of the old one is kept on the iPod, so Clickwheel's Prepare for Sync puts Finder's version back.
 Nothing is written when the iPod already has exactly this list.
@@ -63,8 +68,36 @@ def catalog_order(root, master):
     return sorted(finder, key=key)
 
 
+def jump(master, sort_number):
+    """The letter jump table (mhod 53) of a sorted list, or None."""
+    for x in master.kids(b'mhod'):
+        if x.u32(12) == 53 and len(x.raw) >= 16 and struct.unpack_from('<I', x.raw, 0)[0] == sort_number:
+            return x
+    return None
+
+
+def jump_runs(root, order):
+    """The jump table's entries (letter, first place, count) for the catalog list: the catalog code's first
+    letter, then one group (letter 0) for the albums without a number."""
+    tracks = m.section(root, 1).kids(b'mhit')
+    runs = []
+    for n, i in enumerate(order):
+        c = catalog(m.strings(tracks[i]).get(ALBUM) or '')
+        letter = ord(c[0][0]) if c else 0
+        if runs and runs[-1][0] == letter:
+            runs[-1][2] += 1
+        else:
+            runs.append([letter, n, 1])
+    return [tuple(r) for r in runs]
+
+
+def jump_raw(runs):
+    return struct.pack('<II', SORT_NUMBER, len(runs)) + bytes(8) + b''.join(struct.pack('<III', *r) for r in runs)
+
+
 def current(root):
-    """Whether both master playlists hold exactly the catalog list for this database."""
+    """Whether both master playlists hold exactly the catalog list for this database (and its jump table,
+    where Finder writes them)."""
     for typ in (3, 2):
         lst = m.section(root, typ)
         master = next((p for p in (lst.kids(b'mhyp') if lst else []) if p.header[20] == 1), None)
@@ -73,9 +106,16 @@ def current(root):
             return False
         cnt = struct.unpack_from('<I', x.raw, 4)[0]
         try:
-            if list(struct.unpack_from(f'<{cnt}I', x.raw, 48)) != catalog_order(root, master):
+            order = catalog_order(root, master)
+            if list(struct.unpack_from(f'<{cnt}I', x.raw, 48)) != order:
                 return False
         except SystemExit:
+            return False
+        j = jump(master, SORT_NUMBER)
+        if jump(master, ALBUM_INDEX) is not None:
+            if j is None or j.raw != jump_raw(jump_runs(root, order)):
+                return False
+        elif j is not None:
             return False
     return True
 
@@ -89,14 +129,18 @@ def add_catalog_list(root):
         if master is None:
             raise SystemExit(f'ERROR: no master playlist in section {typ}; not changing anything')
         order = catalog_order(root, master)
-        old = index(master, SORT_NUMBER)
-        if old is not None:
-            master.children.remove(old)
+        for old in (index(master, SORT_NUMBER), jump(master, SORT_NUMBER)):
+            if old is not None:
+                master.children.remove(old)
         template = index(master, ALBUM_INDEX)        # same header as Finder's own lists
         raw = struct.pack('<II', SORT_NUMBER, len(order)) + bytes(40) + b''.join(struct.pack('<I', v) for v in order)
         new = m.Chunk(b'mhod', bytes(template.header), raw=raw)
         last = max(i for i, c in enumerate(master.children) if c.tag == b'mhod')
         master.children.insert(last + 1, new)
+        finder_jump = jump(master, ALBUM_INDEX)      # Finder writes jump tables here: one after the list too
+        if finder_jump is not None:
+            master.children.insert(last + 2, m.Chunk(b'mhod', bytes(finder_jump.header),
+                                                     raw=jump_raw(jump_runs(root, order))))
     return order
 
 

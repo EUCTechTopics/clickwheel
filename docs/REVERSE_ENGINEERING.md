@@ -534,3 +534,37 @@ selected row to On-The-Go", `0xB1C0C(query, row)`:
 
 Apple's 4G add takes no lock (the Video's code wraps its changes in `0x17CA6C`/`0x17CA8C`); the 4G's follows
 Apple's.
+
+## iPod 1G 1.5: the 4G's scheme, older (2026-12-17)
+
+Firmware 1.5 of the 1st generation has the same resource system and script engine as the 4G (an older
+build), so the 4G's work ports: osos offsets below (partition = osos + `0x4400`; the 1G's images start right
+at their directory offsets, image directory version 2).
+
+| What | iPod 4G 3.1.1 | iPod 1G 1.5 |
+|---|---|---|
+| osos | `0x356F14` bytes, marker at `0x356F10` | `0x315AA8` bytes, loaded at `0x28000000`, marker at `0x315AA4` |
+| Image end word | `+0xE8` | none (`+0xE8` is code) |
+| Startup words `0x04000000` + marker | `+0x2E8`, `+0x4A8` | `+0x450`, `+0x1014` (the startup compares the marker, `0x24C`, and its memory setup `0x122C` reads the image end) |
+| Firmware data starts | `0x390004` | `0x347380` (fixed, the memory setup's literal at `0x1388`): the extended osos is `0x338000` |
+| Resource root | `0x1A507C`, 7 tags | `0x2B814C`, the same 7 tags (BMap 53, LDTm 1, Menu 14, Str 386, TCmd 1, Type 77, View 186) |
+| Scripts | 616 (154–2460), the table's top (first halfword) 2536 | 340 (134–1524), top 1575: the names 1525–1574 are global objects (the app is `0x5F5` = 1525), so new scripts start at 1575 (`merge_scripts` refuses lower ids; device: ids 1525–1527 left the screen dark) |
+| App / renderer objects | `0x099D` / `0x099E` | `0x05F5` / `0x05F6` |
+| App methods | register `0x6A`, remove `0x6B`, push `0x76` | the 4G's − `0xC`: `0x5E`, `0x5F`, `0x6A` |
+| Renderer background / picture | `0x8A` / `0x261D` | `0x7D` / `0x25C7` |
+| Title / show view / after push | `0x76B` / `0x74A` / `0x79E` | `0x4CC` / `0x4B2` / `0x4EE` |
+| Settings | menu `0x278D`, view `0x278E`, list `0xFFFFFF09` | menu `0x278E`, view `0x259F` (opener 1389, screen 1390), list `0xFFFFFF33` (`+0x5C`), root view `0x250D` |
+| About row / plain row | (1902, `0xFF97`) / `+28` = `0x5001` | (1231, `0xFFCA`) / `+28` = `0x3B81` |
+| Shuffle / Repeat / Sleep Timer | Settings rows (2155), Clock's Sleep (2160) | Settings rows 2, 3 (1404), Settings' Sleep Timer (1406, `0x27C9`) |
+| Now Playing screen / cleanup | 2015 / 2019 | 1313 / 1316 (no control-reset script) |
+| Center / Menu keys | Center `0x6F` (its release swallowed by 1888) | Center `0x6F`; Menu `0x6E` (1215 swallows Menu's release; hold Menu = backlight, 1375) |
+| Menus | main `0x2512`, Music `0x25EE`, Main Menu `0x278F` | main `0x2512`, Music `0x25A6` (7 rows), Main Menu `0x2791` |
+| Label picked → next list | #268 (2115) → `0x83B`; composers `0x823`, albums `0x82A` | 1370 → `0x553`; composers `0x546`, albums `0x54C` |
+
+Built from it and device-tested (2026-12-17): the extension layout, Settings › Clickwheel (its row at the
+end of Settings: the 1G keeps saved settings by their row's place there, so a row after About scrambled them),
+the Now Playing menu with Apple's own rows (Shuffle, Repeat, Sleep Timer; hold Center = mode 2 of key `0x6F`, as
+the 4G; `0x6E` is Menu, its hold Apple's backlight toggle 1375; the 1G scrubs on Center's press, so that press
+now arms the release: 1308's handler becomes ARM 1581, the release ENTER 1582 starts Apple's 1324), the Music menu
+order, Label → Albums, Songs → Tracks; not yet tested: Label → Composers, the main menu title, Albums → Releases (the 4G's six `Str` entries:
+`0x25AB`, `0x27A8`, `0x3309`, `0xFFFFFFA8`, `0xFFFFFFD2`, `0xFFFFFFEE`). Browse and On-The-Go need the 1G's native functions.

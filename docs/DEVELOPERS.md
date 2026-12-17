@@ -31,6 +31,7 @@ All patches are tiny in-place byte changes, and you can pick any combination:
 | `--composers` | Picking a label shows Composers instead of Artists | 1 byte |
 | `--albums` | iPod 4G, photo and Video: picking a label lists its albums straight away (instead of `--composers`, which changes the same bytes) | 4G/photo 1 byte, Video 41 bytes |
 | `--producers` | *Composers* → *Producers* (English menus) | 5 strings |
+| `--tracks` | *Songs* → *Tracks* (English menus, *Shuffle Songs*, *All Songs*, About's count, Shuffle's choice): in place, each "Songs" has 2 bytes of room; Settings › Main Menu's indented one is full, so its indent gets shorter (Video, photo, nano: a no-break space instead of the em space before the word joiner; 4G, 1G: an ordinary space instead of the no-break space; `patch._tracks`). The Video also renames its " Songs " column title. Not yet tested on a device | 9–10 strings |
 | `--releases` | iPod Video and 4G: *Albums* → *Releases* (English menus, Shuffle's choice, *All Albums*; the Now Playing menu's *Browse Album*). Longer than Apple's 7-byte slots, so an extension feature (`releases`, bit 17): those `Str` entries (`extension._RELEASES`, each checked against Apple's text) point at new strings in the extension. Tested on a 4G; not yet on an iPod Video | 6 (4G) or 7 (Video) strings |
 | `--logo` | iPod photo / color and iPod Video: the boot Apple logo upside down (it lives in the `aupd` image; tested on both) | 15,600 / 9,552 bytes |
 | `--logo-image FILE.bmp` | iPod photo / color (78×100 BMP) and iPod Video (62×78 BMP), both tested on a device: your own boot logo instead of the flipped Apple. Apple's logo is saved first (on the iPod and the Mac: see [Apple's original pictures](#apples-original-pictures-on-the-ipod)), so switching it off puts it back, from any Mac. `--logo-image mirror` puts Apple's logo on mirrored left-right instead (in the app: Command-click the switch) | 15,600 / 9,672 bytes |
@@ -268,7 +269,11 @@ The first version of the patch had only the album lists; `patch.py` knows it (`'
 Slot 0x24 is where the loader puts sort number 24 (osos `0x10A15C`), which Finder never writes.
 `scripts/catalog_list.py` adds it to both master playlists (`mhod 52`, same header as Finder's):
 every track in order of the catalog number in its album name (`[AL040]` → AL, 40), albums without
-one after them by name, and Finder's order (disc, track) within an album. It's written like a Mixes
+one after them by name, and Finder's order (disc, track) within an album. Where Finder writes letter jump tables
+(`mhod 53`, right after each list: the iPod Video's databases, not the 4G's), the catalog list gets one too:
+per letter its first place and count, the letter being the catalog code's first (`AL040` → A), the albums
+without a number one group at the end (letter 0, as Finder's group without a name). Without it the Video
+scrolled a label's albums very slowly (device, 2026-12-16); a list written before it reads as out of date. It's written like a Mixes
 change (read-back check, a copy of Finder's database on the iPod), so Prepare for Sync removes it with
 the rest; after a sync the app adds it again (`mixes.py scan` reports `catalog`). Without the list,
 or with no label selected (Albums, Artists ▸ …, Labels ▸ All), nothing changes. How this was found:
@@ -319,7 +324,7 @@ the partition, which stay put). This is the layout iPod Enhanced uses; tested on
   pass `extension.verify()` and, without the extension, differ only in osos/aupd. It writes the
   moved block in 1 MiB runs, the image directory's sector last (after an `fsync`), and reads
   everything back. Interrupted: Apply again finishes it (the iPod may not start until then; disk
-  mode still works). `package.py` (Save for Another Mac) refuses a layout change.
+  mode still works). `package.py` (Save for Another Mac) allows a layout change too (the 1G connects only to another Mac): its `write.sh` writes the image directory's sector last, as `write_fd.py`, and both scripts finish a run that stopped part way (the iPod may then differ from the target only in the sectors they write).
 - `--npmenu`: `scripts/nowplaying.py` builds the menus, views, strings and scripts (5093–5100; 4244
   and 4239 get a prefix registering / removing hold Center), `actions.c` the native part. Browse
   Composer: track field `+0x3C` (getter `0x9F9D4`), query filter `+0x428`, mode 7, selector `0x110`

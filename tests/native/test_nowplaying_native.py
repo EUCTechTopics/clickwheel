@@ -309,6 +309,23 @@ class NowPlayingNative(unittest.TestCase):
         self.assertEqual(m.run(N.SCREEN, 0), TRUE)
         self.assertEqual(seen, [0x710a])
 
+    def test_otg_flashes_the_selected_row(self):
+        """Add / Remove flash the selected row (Apple's RENDERER.0xC7 on the real menu widgets), as Apple's own
+        add to On-The-Go does, not a fixed row."""
+        for atom, view, row in ((N.ADD, 0x7100, 7), (N.REMOVE, 0x7107, 7), (N.ADD, 0x7100, 2)):   # (row 7: Add)
+            with self.subTest(atom=atom, row=row):
+                m = H.VMWidgets(self.image)
+                menu = self.widget_menu(m, view)
+                m.write(RENDERER + 0x28, menu)
+                m.bind(0x1393, 3, RENDERER)
+                m.bind(0x13a4, 33, UI)
+                m.call(0x17f3b0, m.read(menu + 0xa8), row)          # Apple's setter: the row, and that one is selected
+                m.hook(self.symbols['actions_album'], lambda: 1)      # the add / remove succeeded
+                seen = []
+                self.selector_hook(m, 3, 0xcc, lambda: seen.append(m.reg(1)) or 0)
+                self.assertEqual(m.run(atom, 0), TRUE)
+                self.assertEqual(seen, [row])
+
     def test_native_vm_failed_otg_does_not_flash(self):
         m = self.vm()
         m.write(PLAYING + 4, 0)

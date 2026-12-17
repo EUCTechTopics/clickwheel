@@ -52,6 +52,7 @@ struct IPodPreview: View {
     private var genre: String { patched && patches.contains(.labels) ? "Labels" : "Genres" }
     private var composer: String { patched && patches.contains(.producers) ? "Producers" : "Composers" }
     private var album: String { patched && patches.contains(.releases) ? "Releases" : "Albums" }
+    private var song: String { patched && patches.contains(.tracks) ? "Tracks" : "Songs" }
     private var drillsToComposers: Bool { patched && patches.contains(.composers) }
     /// Labels ▸ a label opens its albums straight away (the albums patch).
     private var drillsToAlbums: Bool { patched && patches.contains(.albums) }
@@ -190,10 +191,11 @@ struct IPodPreview: View {
     }
 
     private var rootItems: [String] {
+        let shuffle = "Shuffle \(song)"
         switch model {
-        case .g5, .g55: return ["Music", "Photos", "Videos", "Extras", "Settings", "Shuffle Songs", "Backlight"]
-        case .photo, .nano: return ["Music", "Photos", "Extras", "Settings", "Shuffle Songs", "Backlight"]
-        default: return ["Music", "Extras", "Settings", "Shuffle Songs", "Backlight"]
+        case .g5, .g55: return ["Music", "Photos", "Videos", "Extras", "Settings", shuffle, "Backlight"]
+        case .photo, .nano: return ["Music", "Photos", "Extras", "Settings", shuffle, "Backlight"]
+        default: return ["Music", "Extras", "Settings", shuffle, "Backlight"]
         }
     }
     /// The Podcasts menu (Mixes, or the name on the iPod) where the iPod has it, right after Songs, on the
@@ -211,7 +213,7 @@ struct IPodPreview: View {
             case "playlists": return "Playlists"
             case "artists": return "Artists"
             case "albums": return album
-            case "songs": return "Songs"
+            case "songs": return song
             case "podcasts": return mixiesName
             case "genres": return genre
             case "composers": return composer
@@ -252,7 +254,7 @@ struct IPodPreview: View {
             return Screen(title: labelTitle ?? (p == 0 || ps.isEmpty ? (c ? composer : "Artists") : ps[min(p - 1, ps.count - 1)].name),
                           items: ["All"] + al, sel: al.isEmpty ? 0 : 1)
         case .songs(let f):
-            return Screen(title: f.album ?? f.person ?? f.genre ?? "Songs", items: songs(f).map(\.title), sel: 0)
+            return Screen(title: f.album ?? f.person ?? f.genre ?? song, items: songs(f).map(\.title), sel: 0)
         case .mixies:
             return Screen(title: mixiesName, items: (mixies ?? []).map(\.name), sel: 0)
         case .mixSeries(let i):
@@ -319,7 +321,7 @@ struct IPodPreview: View {
         case .labelPeople: return drillsToComposers ? composer : "Artists"
         case .people(let c): return c ? composer : "Artists"
         case .albums, .allAlbums: return album
-        case .songs: return "Songs"
+        case .songs: return song
         case .list(let t, _): return t
         }
     }

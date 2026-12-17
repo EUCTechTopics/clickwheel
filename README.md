@@ -40,7 +40,8 @@ everything off and press Apply to put Apple's original software back.
 | **Open a label to see its albums** | Picking a label lists all its albums straight away, without a list of artists or composers first. Instead of the switch below. *iPod 4th generation, photo / color and Video.* |
 | **Open a label to see its composers** | Picking a label (or genre) lists its **composers**, then albums, then songs, instead of artists. |
 | **Rename Composers to Producers** | The Composers menu is called **Producers**. For people who keep the producer in the Composer field. |
-| **Rename Albums to Releases** | The Albums menus are called **Releases** (also Shuffle's choice and All Releases), and Browse Album in the Now Playing menu becomes Browse Release. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod 4th generation and iPod Video (not yet tested on an iPod Video).* |
+| **Rename Albums to Releases** | The Albums menus are called **Releases** (also Shuffle's choice and All Releases), and Browse Album in the Now Playing menu becomes Browse Release. The first Apply takes about a minute: Clickwheel makes room on the iPod. *iPod 4th generation, iPod Video and iPod 1st generation (not yet tested on an iPod Video).* |
+| **Rename Songs to Tracks** | The Songs menus are called **Tracks**, also Shuffle Tracks and All Tracks. *Every iPod Clickwheel supports (tested on a 1st generation so far).* |
 | **List a label's albums by catalog number** | Under Labels, albums are listed by the catalog number in their name, like `Unity [AL040]`: the first release first. Albums and Artists stay A–Z. *iPod Video and iPod 4th generation (not yet tested on a 4th generation).* |
 | **Mixes** (for DJ sets) | The Podcasts menu is called **Mixes** (or a name you choose), and your DJ mixes go there: playlists named `mix_…` in Music become series, with episode numbers and dates, and the iPod remembers where you stopped. *Off until you turn it on in Clickwheel ▸ Settings. iPod 4th generation, photo / color and Video.* |
 
@@ -59,7 +60,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 | iPod photo / iPod color | 1.2.1 | Everything except the catalog order, the clicker choices and the Now Playing menu |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
-| iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, through a firmware file (see below) |
+| iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, the Music menu order, Label → Albums, Albums → Releases, Songs → Tracks, Settings › Clickwheel and the Now Playing menu (Shuffle, Repeat, Sleep Timer); not yet tested: Label → Composers, the main menu title. Through a firmware file (see below) |
 
 The iPod needs:
 

@@ -23,11 +23,14 @@ SCRIPT = '''#!/bin/bash
 # {title}
 # Made by Clickwheel for {model_name}.
 # Usage: sudo ./{name} diskNsM      (the iPod's firmware partition, type Apple_MDFW: see  diskutil list)
+#        sudo ./{name} diskNsM --overwrite   writes the whole partition from {target_file} whatever is on it now
+#        (no check that it is {from_what}; the type, size and read-back checks stay)
 # It only writes when that partition is exactly {from_what} (sha256), writes only the {count} sector(s)
 # that differ, then reads everything back and compares. Run it again and it says there's nothing to do.
 set -u
 cd "$(dirname "$0")"
 PART="${{1:-}}"
+OVERWRITE="${{2:-}}"
 NEW={target_file}
 NEW_SHA={target_sha}
 FROM_SHA={from_sha}
@@ -46,7 +49,27 @@ diskutil unmountDisk "$DISK" >/dev/null || {{ echo "Couldn't unmount $DISK (is s
 echo "Reading the iPod's firmware..."
 NOW=$(dd if=/dev/r$PART bs=1m 2>/dev/null | shasum -a 256 | cut -d' ' -f1)
 if [ "$NOW" = "$NEW_SHA" ]; then echo "OK: the iPod already has this firmware. Nothing to do."; exit 0; fi
-[ "$NOW" = "$FROM_SHA" ] || {{ echo "The iPod's firmware is not {from_what}: nothing written."; exit 1; }}
+if [ "$OVERWRITE" = "--overwrite" ]; then
+  echo "Overwriting the whole firmware partition with $NEW (what is on it now is not checked)..."
+  dd if="$NEW" of=/dev/r$PART bs=1m conv=notrunc 2>/dev/null || {{ echo "WRITE FAILED: do not unplug the iPod; run this script again (with --overwrite)."; exit 1; }}
+  echo "Reading back..."
+  AFTER=$(dd if=/dev/r$PART bs=1m 2>/dev/null | shasum -a 256 | cut -d' ' -f1)
+  if [ "$AFTER" = "$NEW_SHA" ]; then
+    echo "OK: {done}. Eject the iPod (diskutil eject $DISK), then restart it."; exit 0
+  fi
+  echo "MISMATCH after writing: do not unplug the iPod; run this script again (with --overwrite)."; exit 1
+fi
+[ -n "$OVERWRITE" ] && {{ echo "Unknown option $OVERWRITE (only --overwrite): nothing written."; exit 1; }}
+if [ "$NOW" != "$FROM_SHA" ]; then
+  # An earlier run stopped part way? Then the iPod differs from {target_file} only in the sectors this
+  # script writes: a copy of it with those sectors from {target_file} must be {target_file} exactly.
+  TMP=$(mktemp /tmp/clickwheel.XXXXXX) || exit 1
+  dd if=/dev/r$PART of="$TMP" bs=1m 2>/dev/null
+  for S in $SECTORS; do dd if="$NEW" of="$TMP" bs=$BS skip=$S seek=$S count=1 conv=notrunc 2>/dev/null; done
+  MIX=$(shasum -a 256 "$TMP" | cut -d' ' -f1); rm -f "$TMP"
+  [ "$MIX" = "$NEW_SHA" ] || {{ echo "The iPod's firmware is not {from_what}: nothing written."; exit 1; }}
+  echo "An earlier run stopped part way: finishing it."
+fi
 echo "Writing {count} sector(s)..."
 for S in $SECTORS; do
   dd if="$NEW" of=/dev/r$PART bs=$BS skip=$S seek=$S count=1 conv=notrunc 2>/dev/null || {{ echo "WRITE FAILED at sector $S: do not unplug the iPod; run this script again."; exit 1; }}
@@ -76,6 +99,9 @@ On the Mac the iPod connects to, in Terminal:
        cd "<this folder>"
        sudo ./write.sh disk3s2
    It only writes when the iPod's firmware is exactly the backup this folder was made from.
+   No backup of this iPod? sudo ./write.sh disk3s2 --overwrite writes the whole partition anyway (only the
+   partition type, size and the read-back are checked). restore.sh then puts firmware-backup.bin back,
+   not what this iPod had before (with --overwrite too).
 
 3. When it says OK: eject the iPod and restart it.
 
@@ -92,6 +118,11 @@ def script(name, title, model, target_file, target, source, from_what, done):
     m = patch.MODELS[model]
     sec = m.get('sector', 0x200)
     sectors = sorted({i // sec for i in range(len(target)) if target[i] != source[i]})
+    # the image directory's sector last (as write_fd.py): when the extension goes on or off the images move,
+    # and the directory names their new places only once they are there
+    d = patch.extension.ENTRY // sec
+    if d in sectors:
+        sectors = [x for x in sectors if x != d] + [d]
     text = SCRIPT.format(title=title, model_name=m['name'], name=name, from_what=from_what,
                          count=len(sectors), target_file=target_file, target_sha=sha(target),
                          from_sha=sha(source), part_size=m['part_size'], sector=sec,
@@ -128,13 +159,15 @@ def main():
             fail(f'the {what} is not a valid {m["name"]} firmware partition (checksum, layout)')
     if backup == new:
         fail('the new firmware is the same as the backup: nothing to change')
-    if patch.extension.is_extended(backup) != patch.extension.is_extended(new):
-        # (moving the images needs write_fd.py's checks and order: only with the iPod connected)
-        fail('switching the extension on or off is only possible with the iPod connected to Clickwheel')
     if os.path.exists(a.output):
         fail(f'{a.output} exists already')
     states = patch.all_states(new, patch.MODELS[a.model]['patches'])
-    applied = ', '.join(n for n, s in states.items() if s not in ('original', 'mismatch')) or 'Apple\'s original'
+    on = [n for n, s in states.items() if s not in ('original', 'mismatch')]
+    try:                                        # the extension's features (none on firmware it doesn't know)
+        on += sorted(f for f in patch.extension.features(new) if not f.startswith(patch.extension.NP_HIDE))
+    except patch.extension.ExtensionError:
+        pass
+    applied = ', '.join(on) or 'Apple\'s original'
 
     os.makedirs(a.output)
     for name, data in (('firmware-backup.bin', backup), ('firmware-new.bin', new)):

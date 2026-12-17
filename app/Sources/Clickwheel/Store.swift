@@ -853,7 +853,9 @@ final class AppState {
     /// The connected iPod's Music menu rows in Apple's order: the 4G's has no Compilations or Radio
     /// (patch.py MUSIC_ROWS_4G).
     var musicRows: [String] {
-        model == .g4 ? Self.musicRowIDs.filter { $0 != "compilations" && $0 != "radio" } : Self.musicRowIDs
+        model == .g4 ? Self.musicRowIDs.filter { $0 != "compilations" && $0 != "radio" }
+            : model == .g1 ? Self.musicRowIDs.filter { $0 != "compilations" && $0 != "radio" && $0 != "podcasts" }
+            : Self.musicRowIDs
     }
     /// What turning the switch on gives: Composers (Producers) where Artists is.
     var defaultMusicOrder: [String] {
@@ -886,7 +888,7 @@ final class AppState {
         case "artists": return "Artists"
         case "albums": return selected.contains(.releases) ? "Releases" : "Albums"
         case "compilations": return "Compilations"
-        case "songs": return "Songs"
+        case "songs": return selected.contains(.tracks) ? "Tracks" : "Songs"
         case "podcasts": return selected.contains(.mixes) ? chosenName(.mixes) : "Podcasts"
         case "radio": return "Radio"
         case "genres": return selected.contains(.labels) ? "Labels" : "Genres"

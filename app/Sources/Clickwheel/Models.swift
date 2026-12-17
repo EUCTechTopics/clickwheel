@@ -86,7 +86,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 }
 
 enum PatchID: String, CaseIterable, Identifiable {
-    case labels, composers, albums, producers, releases, mixes, audiobooks, catalog, title, logo, dnd, volume, clicker, npmenu, musicorder
+    case labels, composers, albums, producers, releases, tracks, mixes, audiobooks, catalog, title, logo, dnd, volume, clicker, npmenu, musicorder
     var id: String { rawValue }
     /// Offered for this model? The boot logo and the DnD picture exist for the iPod photo / color and the iPod Video.
     func available(on model: IPodModel?) -> Bool {
@@ -95,10 +95,10 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .dnd: return model == .photo || model?.isVideo == true
         case .mixes: return model != nil && model != .nano
         case .clicker: return model?.isVideo == true
-        case .musicorder: return model?.isVideo == true || model == .g4
-        case .releases: return model?.isVideo == true || model == .g4     // (in the extension)
+        case .musicorder: return model?.isVideo == true || model == .g4 || model == .g1
+        case .releases: return model?.isVideo == true || model == .g4 || model == .g1   // (in the extension)
         case .catalog: return model?.isVideo == true || model == .g4    // (the 4G's: in the extension)
-        case .npmenu: return model?.isVideo == true || model == .g4      // (the 4G: Apple's own rows only)
+        case .npmenu: return model?.isVideo == true || model == .g4 || model == .g1   // (the 1G: Apple's own rows only)
         case .albums: return model != nil       // (where patch.py has it: 4G, photo, Video)
         default: return true
         }
@@ -107,18 +107,20 @@ enum PatchID: String, CaseIterable, Identifiable {
     var excludes: PatchID? { self == .albums ? .composers : self == .composers ? .albums : nil }
     /// Advanced (menus reordered and renamed, browsing by label and producer, mixes): listed below the
     /// changes most people want, in a section of its own that starts collapsed (user, 2026-12-08).
-    var organising: Bool { [.musicorder, .labels, .mixes, .producers, .releases, .albums, .composers, .catalog, .title, .audiobooks].contains(self) }
+    var organising: Bool { [.musicorder, .labels, .mixes, .producers, .releases, .tracks, .albums, .composers, .catalog, .title, .audiobooks].contains(self) }
     /// The order of the switches in the app (dark mode, not a PatchID, comes second: Pages.swift).
     static let displayOrder: [PatchID] = [.npmenu, .clicker, .volume, .logo, .dnd,
-                                          .musicorder, .labels, .producers, .releases, .mixes, .albums, .composers, .catalog,
+                                          .musicorder, .labels, .producers, .releases, .tracks, .mixes, .albums, .composers, .catalog,
                                           .title, .audiobooks]
     /// Not yet proven on this model: a badge next to the switch (the README and the site say the same).
     func caution(on model: IPodModel?) -> String? {
         switch self {
         case .npmenu: return "Beta"
+        case .composers, .title: return model == .g1 ? "Not tested on an iPod yet" : nil
         case .volume: return model == .photo ? "Not tested on an iPod yet" : nil
         case .catalog: return model == .g4 ? "Not tested on an iPod yet" : nil
         case .releases: return model?.isVideo == true ? "Not tested on an iPod yet" : nil
+        case .tracks: return model == .g1 ? nil : "Not tested on an iPod yet"
         default: return nil
         }
     }
@@ -152,6 +154,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Label → Albums"
         case .producers: return "Composers → Producers"
         case .releases: return "Albums → Releases"
+        case .tracks: return "Songs → Tracks"
         case .mixes: return "Podcasts → Mixes"
         case .catalog: return "Label albums by catalog number"
         case .audiobooks: return "Audiobooks → Mixies"
@@ -172,6 +175,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "square.stack"
         case .producers: return "slider.horizontal.3"
         case .releases: return "opticaldisc"
+        case .tracks: return "music.note"
         case .mixes: return "waveform"
         case .catalog: return "number"
         case .audiobooks: return "book"
@@ -192,6 +196,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Open a label to see its albums"
         case .producers: return "Rename Composers to Producers"
         case .releases: return "Rename Albums to Releases"
+        case .tracks: return "Rename Songs to Tracks"
         case .mixes: return "Rename Podcasts to Mixes"
         case .catalog: return "List a label's albums by catalog number"
         case .audiobooks: return "Rename Audiobooks to Mixies"
@@ -211,6 +216,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Picking a label (or genre) lists all its albums straight away. Normally it lists artists first."
         case .producers: return "For people who keep the producer in the Composer field."
         case .releases: return "Albums are called Releases in the menus, and Browse Album in the Now Playing menu becomes Browse Release."
+        case .tracks: return "Songs are called Tracks in the menus, also Shuffle Tracks and All Tracks."
         case .mixes: return "Playlists in Music named mix_… become series there: press Make Mixes after syncing."
         case .catalog: return "Under Labels, albums are listed by the catalog number in their name, like Unity [AL040]: the first release first. Albums and Artists stay A–Z."
         case .title: return "The main menu's title says your own text instead of iPod. Turn it on to choose it (up to 7 characters)."
@@ -230,6 +236,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Albums per label"
         case .producers: return "Producers"
         case .releases: return "Releases"
+        case .tracks: return "Tracks"
         case .mixes: return "Mixes"
         case .catalog: return "Catalog order"
         case .audiobooks: return "Mixies"
@@ -249,6 +256,7 @@ enum PatchID: String, CaseIterable, Identifiable {
         case .albums: return "Picking a label opens its albums: the label's script handler (66 bytes) resets the selections, selects the label and opens the album list. Replaces “Label → Composers”."
         case .producers: return "Renames the English Composers menu to Producers (5 strings, same length)."
         case .releases: return "Renames the English Albums menus to Releases (the Music menu, the main menu, Settings › Main Menu, Shuffle, All Albums). Longer than Apple's strings, so they live in the extension: osos longer, the images after it moved."
+        case .tracks: return "Renames the English Songs menus to Tracks (9 strings in place: Songs had room for one more letter; Settings › Main Menu's indented one gets a shorter indent)."
         case .mixes: return "Renames the English Podcasts menus to Mixes (4 strings, ended early with NULs; Video Podcasts stays)."
         case .audiobooks: return "Renames the English Audiobooks menus (4 strings, ended early with NULs; up to 10 characters)."
         case .title: return "Renames the English main menu title (1 string in the list Main Menu, About, Legal, iPod; up to 7 characters)."

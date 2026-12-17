@@ -140,7 +140,7 @@ def script_functions(tcmd):
     return out
 
 
-def merge_scripts(tcmd, updates):
+def merge_scripts(tcmd, updates, floor=None):
     """The script table with records replaced or added; Apple's order and ids stay as they are."""
     head, count, explicit, offsets, body = script_table(tcmd)
     ids = tcmd[head + 4:head + 4 + 2 * explicit]
@@ -153,6 +153,12 @@ def merge_scripts(tcmd, updates):
         rows.append((atom, updates.get(atom, r)))
         seen.add(atom)
     added = sorted(set(updates) - seen)
+    # new ids from the table's top (its first halfword, the next free name): the names below it that aren't
+    # functions are the firmware's global objects (the 1G's app is name 0x5F5, after its last function 1524)
+    # (floor: Apple's top, when tcmd already has new scripts that raised it)
+    floor = struct.unpack_from('<H', tcmd)[0] if floor is None else floor
+    if added and added[0] < floor:
+        raise ValueError(f'new script id {added[0]} is below the table\'s top {floor}')
     rows.extend((a, updates[a]) for a in added)       # new functions join the explicit-id table
     for atom, r in rows:
         if len(r) < 12 or len(r) % 2 or struct.unpack_from('<H', r)[0] != atom:
@@ -245,7 +251,9 @@ def changes(osos, resource, keys, hidden=frozenset()):
     }
     for atom, operation in ((ADD, -6), (REMOVE, -7)):     # flash the row on success
         body = method(SEL_ALBUM, integer(operation), owner=MUSIC, keep=True)
-        flash = method(0xCC, integer(5), owner=RENDERER)
+        # the selected row (RENDERER.0xC7), as Apple's own add to On-The-Go flashes it (scripts 4168 ff.);
+        # iPod Enhanced's 5 flashed the sixth row, whichever row Add is
+        flash = method(0xCC, method(0xC7, owner=RENDERER, keep=True), owner=RENDERER)
         scripts[atom] = make_record(atom, body + op(0x07, 3 + len(flash)) + flash + finish, parameters=1)
     original = script_functions(resource('TCmd', 0x2380))
     if max(original) >= OPEN:
@@ -571,6 +579,125 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
     for key, text in ((S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'), (S_COMPOSER, f'Browse {person}'),
                       (S_LABEL, f'Browse {label}'), (S_ADD, 'Add to On-The-Go'), (S_REMOVE, 'Remove from On-The-Go')):
         updates['Str '][key] = text.encode() + b'\0'
+    for tag, new in updates.items():
+        if any(k in keys(tag) for k in new if k != F['root_view']):
+            raise ValueError('resource id already in use')
+    return updates, scripts
+
+
+# ---------------------------------------------------------------------------------------------
+# The iPod 1G 1.5: the same menu with Apple's own rows only (Shuffle, Repeat, Sleep Timer: no native code on
+# the 1G yet). Its counterparts (docs/REVERSE_ENGINEERING.md, "iPod 1G"): app methods the 4G's - 0xC, the
+# Center key 0x6F as on the 4G (0x6E is Menu: Apple's hold-Menu backlight script 1375 is registered for it, so a
+# first build that took 0x6E for Center took over the backlight hold; device 2026-12-17), Now Playing's screen
+# 1313 and cleanup 1316 (the 4G's 2015 / 2019); Apple's three rows from Settings (Menu 0x278E rows 2, 3, 9).
+# The pending Center release goes to an empty script of our own (the 1G's 1215 swallows Menu's).
+
+ROWS_1G = ('shuffle', 'repeat', 'sleep')
+OPEN_1G, SCREEN_1G, NOTHING_1G = 1578, 1579, 1580   # (from the table's top, 1575: the names 1525-1574 are the
+                                         # firmware's globals, e.g. the app 0x5F5; clickwheelscreen.py uses 1575-1577)
+# Center on the 1G's Now Playing scrubs on the press (Apple's 1308 sets the press handler to 1324), so a hold
+# showed the scrubbing bar first: the press now only arms the release (ARM), whose handler (ENTER) drops itself
+# and starts Apple's scrubbing; a hold opens the menu, whose release handler is the empty script instead.
+ARM_1G, ENTER_1G = 1581, 1582
+SCRUB_SET_1G, SCRUB_1G, SET_PRESS_1G = 1308, 1324, 0x4C0
+G1 = dict(app=0x05F5, renderer=0x05F6, register=0x5E, remove=0x5F, push=0x6A, set_background=0x7D,
+          title=0x4CC, show_view=0x4B2, after_push=0x4EE, background=0x25C7, center=0x6F,
+          menu_keys=1221, activate=1313, cleanup=1316,
+          settings_menu=0x278E, settings_view=0x259F, list_view=0xFFFFFF33, list_at=0x5C, root_view=0x250D,
+          setting_group=0x2780, toggle=1404, sleep_command=1406, label_at=20)
+
+
+def changes_1g(osos, resource, keys, hidden=frozenset()):
+    """(resource updates, script updates) of the Now Playing menu on the 1G, as changes_4g() for the 4G."""
+    F = G1
+    if set(hidden) - set(ROWS_1G) or set(ROWS_1G) <= set(hidden):
+        raise ValueError(f'rows to hide: {sorted(hidden)} (at least one of {", ".join(ROWS_1G)} must show)')
+    finish = b'\x43\x05'
+    title = call(F['title'], integer(0x80), integer(VIEW))
+    # Hold Center: the title, push the screen, and let the pending Center release go to an empty script (so it
+    # doesn't pick a row)
+    opening = (title + method(F['push'], symbol(SCREEN_1G), owner=F['app'])
+               + method(F['register'], integer(3), integer(F['center']), symbol(NOTHING_1G), owner=F['app'])
+               + finish)
+    screen = (call(F['menu_keys']) + call(F['after_push'])
+              + method(F['set_background'], integer(F['background']), owner=F['renderer'])
+              + call(F['show_view'], integer(VIEW)) + finish)
+    original = script_functions(resource('TCmd', 0x2380))
+    if {OPEN_1G, SCREEN_1G, NOTHING_1G} & set(original):
+        raise ValueError('script ids already in use')
+    scripts = {OPEN_1G: make_record(OPEN_1G, opening, parameters=1),
+               SCREEN_1G: make_record(SCREEN_1G, screen, parameters=1),
+               NOTHING_1G: make_record(NOTHING_1G, finish, parameters=1)}
+    if {ARM_1G, ENTER_1G} & set(original):
+        raise ValueError('script ids already in use')
+    # scrubbing on the release of a short press (see ARM_1G): Apple's 1308 is 0x4C0(1324) (set the Center
+    # press handler); it becomes 0x4C0(ARM)
+    r = original[SCRUB_SET_1G]
+    size = struct.unpack_from('<H', r, 8)[0]
+    apple = r[10:10 + size]
+    if apple.rstrip(b'\0') != call(SET_PRESS_1G, symbol(SCRUB_1G)) or struct.unpack_from('<2H', r, 2) != (0, 0):
+        raise ValueError('unexpected Now Playing Center script (1308)')
+    scripts[SCRUB_SET_1G] = make_record(SCRUB_SET_1G, call(SET_PRESS_1G, symbol(ARM_1G)))
+    scripts[ARM_1G] = make_record(ARM_1G, method(F['register'], integer(3), integer(F['center']), symbol(ENTER_1G),
+                                                 owner=F['app']) + finish, parameters=1)
+    scripts[ENTER_1G] = make_record(ENTER_1G, method(F['remove'], integer(3), integer(F['center']), owner=F['app'])
+                                    + call(SCRUB_1G) + finish, parameters=1)
+    # Now Playing's screen registers hold Center (and drops the menu's release handler); its cleanup removes it
+    for atom, prefix in ((F['activate'], method(F['remove'], integer(3), integer(F['center']), owner=F['app'])
+                          + method(F['register'], integer(2), integer(F['center']), symbol(OPEN_1G), owner=F['app'])),
+                         (F['cleanup'], method(F['remove'], integer(2), integer(F['center']), owner=F['app']))):
+        r = original[atom]
+        argc, locals_ = struct.unpack_from('<2H', r, 2)
+        size = struct.unpack_from('<H', r, 8)[0]
+        scripts[atom] = make_record(atom, prefix + r[10:10 + size], parameters=argc, locals_=locals_)
+
+    label_at = F['label_at']
+
+    def unconditional(r):
+        r = bytearray(r)
+        struct.pack_into('<I', r, 4, 0x22)
+        struct.pack_into('<H', r, label_at + 2, 0)
+        return bytes(r)
+
+    settings = records(resource('Menu', F['settings_menu']))
+    built = {}
+    for name, index, prop in (('shuffle', 2, 0x27A5), ('repeat', 3, 0x27A9)):
+        r = settings[index]
+        if (u32(r, 24), u32(r, 28)) != (prop, F['setting_group']) or u32(r, 12) != F['toggle'] * 4 + 2:
+            raise ValueError(f'unexpected Settings row {index}')
+        built[name] = unconditional(r)
+    sleep = [r for r in settings if u32(r, 12) == F['sleep_command'] * 4 + 2]
+    if len(sleep) != 1 or (u32(sleep[0], 24), u32(sleep[0], 28)) != (0x27C9, F['setting_group']):
+        raise ValueError('unexpected Sleep Timer row')
+    built['sleep'] = unconditional(sleep[0])
+    rows = [built[n] for n in ROWS_1G if n not in hidden]
+
+    updates = {'View': {}, 'Menu': {}, 'Str ': {}}
+    parts = [bytearray(r) for r in records(resource('View', F['settings_view']))]
+    lv = F['list_view']
+    for part, at, apple in ((0, F['list_at'], lv), (1, 0x0C, lv & 0xFFFF), (1, 0x14, lv)):
+        if u32(parts[part], at) != apple:
+            raise ValueError('unexpected Settings view layout')
+        struct.pack_into('<I', parts[part], at, LIST)
+    child = bytearray(resource('View', lv))
+    if u32(child, 16) != F['settings_menu'] or (u32(child, 20), u32(child, 24)) != (0x2B00, 0):
+        raise ValueError('unexpected Settings list view')
+    struct.pack_into('<I', child, 16, MENU)
+    struct.pack_into('<I', child, 20, 0xFFFFFFFF)       # no setting keeps its selected row (as the 4G's)
+    updates['View'][VIEW] = struct.pack('<I', len(parts)) + b''.join(parts)
+    updates['View'][LIST] = bytes(child)
+    updates['View'][MENU] = resource('View', F['settings_menu'])     # the row widget
+    updates['Menu'][MENU] = struct.pack('<I', len(rows)) + b''.join(rows)
+    root = records(resource('View', F['root_view']))
+    template = [r for r in root if u32(r, 12) == F['settings_view']]
+    if len(template) != 1:
+        raise ValueError('unexpected root view')
+    r = bytearray(template[0])
+    struct.pack_into('<I', r, 12, VIEW)
+    root.append(bytes(r))
+    updates['View'][F['root_view']] = struct.pack('<I', len(root)) + b''.join(root)
+    updates['Str '][VIEW] = b'Now Playing\0'
     for tag, new in updates.items():
         if any(k in keys(tag) for k in new if k != F['root_view']):
             raise ValueError('resource id already in use')

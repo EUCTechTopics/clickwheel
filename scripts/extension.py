@@ -92,8 +92,11 @@ class Profile:
     iPod Video's; the iPod 4G 3.1.1 has the same scheme with its own numbers (docs/REVERSE_ENGINEERING.md,
     "iPod 4G 3.1.1"). Chosen by Apple's osos length."""
     def __init__(self, name, part_size, sector, apple_len, ext_start, osos_len, images, old_marker, root,
-                 tags, words, bmap_words, data_limit, features):
+                 tags, words, bmap_words, data_limit, features, gap=None):
         self.name, self.part_size, self.sector = name, part_size, sector
+        # from an image's directory offset to its data: one sector, but nothing on the iPod 1G (image
+        # directory version 2, as patch.image_gap)
+        self.gap = sector if gap is None else gap
         self.apple_len, self.ext_start, self.osos_len = apple_len, ext_start, osos_len
         # osos takes whole sectors: the next image's directory sector starts here (osos-relative). The
         # bytes from Apple's end to here (the 4G has a word there) stay as they are.
@@ -135,8 +138,25 @@ _G4_WORDS = {
 _RELEASES = {
     '4g': {0x25F5: b'Albums\0', 0x27B8: b'Albums\0', 0x3315: b'All Albums\0', 0xFFFFFF7A: b'\xc2\xa0Albums\0',
            0xFFFFFFA4: b'Albums\0', 0xFFFFFFE9: b'Albums\0'},
+    '1g': {0x25AB: b'Albums\0', 0x27A8: b'Albums\0', 0x3309: b'All Albums\0', 0xFFFFFFA8: b'\xc2\xa0Albums\0',
+           0xFFFFFFD2: b'Albums\0', 0xFFFFFFEE: b'Albums\0'},
     'video': {0x5F80: b'Albums\0', 0x605A: b'Albums\0', 0x639D: b'All Albums\0', 0x760F: b' Albums \0',
               0xFFFFFF5D: b'\xe2\x80\x83\xe2\x81\xa0Albums\0', 0xFFFFFF81: b'Albums\0', 0xFFFFFFE5: b'Albums\0'},
+}
+# The iPod 1G (firmware 1.5; osos 0x315AA8 bytes ending with its 55AA55AA marker, loaded at 0x28000000;
+# images start right at their directory offsets): the same resource system and script engine as the 4G
+# (docs/REVERSE_ENGINEERING.md, "iPod 1G"). Resource root at 0x2B814C with the 4G's 7 tags. No image-end
+# word at +0xE8; the startup words at +0x450 and +0x1014 hold 0x04000000 + the marker's address. The
+# firmware's data starts at 0x347380 (its memory setup, 0x122C, reads it from 0x1388): the extended osos
+# stays about 60 KiB below.
+_G1_ROOT = 0x2B814C
+_G1_WORDS = {
+    0x450: 0x04315AA4, 0x1014: 0x04315AA4, 0x315AA4: 0xAA55AA55,
+    # Menu: 14 at 0x304; Str: 386 at 0x3AC; TCmd: 1 at 0x15C4; View: 186 at 0x196C
+    _G1_ROOT + 12 + 16 * 2 + 4: 14, _G1_ROOT + 12 + 16 * 2 + 12: 0x304,
+    _G1_ROOT + 12 + 16 * 3 + 4: 386, _G1_ROOT + 12 + 16 * 3 + 12: 0x3AC,
+    _G1_ROOT + 12 + 16 * 4 + 4: 1, _G1_ROOT + 12 + 16 * 4 + 12: 0x15C4,
+    _G1_ROOT + 12 + 16 * 6 + 4: 186, _G1_ROOT + 12 + 16 * 6 + 12: 0x196C,
 }
 PROFILES = [
     Profile('5g', 0x4000000, 0x200, 0x735A00, EXT_START, OSOS_LEN, _VIDEO_IMAGES, OLD_MARKER, ROOT,
@@ -149,6 +169,11 @@ PROFILES = [
             frozenset({'exp-layout', 'npmenu', 'catalog', 'releases'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
                                                                                   'label', 'shuffle', 'repeat',
                                                                                   'sleep', 'otg')})),
+    Profile('1g', 0x2000000, 0x200, 0x315AA8, 0x316000, 0x338000, (['osos', 'aupd'],), 0x315AA4, _G1_ROOT,
+            {'Menu': 2, 'Str ': 3, 'TCmd': 4, 'View': 6}, _G1_WORDS,
+            {_G1_ROOT + 12 + 4: 53, _G1_ROOT + 12 + 12: 0x7C}, 0x347380,
+            frozenset({'exp-layout', 'npmenu', 'releases'} | {NP_HIDE + r for r in ('shuffle', 'repeat', 'sleep')}),
+            gap=0),
 ]
 
 
@@ -244,12 +269,12 @@ def layout(buf):
             raise ExtensionError(f'unexpected image directory {names}')
         raise ExtensionError(f'unexpected osos length 0x{length:x}')
     p = found[0]
-    start = devoff + sec
+    start = devoff + p.gap
     osos_end = start + (p.next_off if length == p.apple_len else p.osos_len)
     if d[1][2] != osos_end:
         raise ExtensionError(f'{d[1][0]} does not follow osos directly')
     for (_, _, a, la), (_, _, b, _) in zip(d[1:], d[2:]):
-        if a + sec + la > b:
+        if a + p.gap + la > b:
             raise ExtensionError('images overlap')
     return {'sector': sec, 'dir': d, 'start': start, 'length': length, 'apple_len': p.apple_len,
             'osos_end': osos_end, 'extended': length == p.osos_len, 'profile': p}
@@ -376,6 +401,7 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         tags[BMAP_TAG] = BMAP_INDEX
     updates = {tag: {} for tag in tags}                # {tag: {key: new payload}}
     tcmd = resource(base_osos, 'TCmd', 0x2380)
+    top = struct.unpack_from('<H', tcmd)[0]          # Apple's next free name: new scripts start there
     if p.name == '4g' and {'npmenu', 'catalog'} & set(features):
         # the 4G's native code (actions_4g.bin: Browse and the catalog order), first in the payload
         nowplaying = _nowplaying()
@@ -393,7 +419,18 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         try:
             res, scripts = nowplaying.changes_4g(base_osos, lambda t, k: resource(base_osos, t, k),
                                                  lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))
-            tcmd = nowplaying.merge_scripts(tcmd, scripts)
+            tcmd = nowplaying.merge_scripts(tcmd, scripts, top)
+        except ValueError as e:
+            raise ExtensionError(f'Now Playing menu: {e}')
+        for tag, new in res.items():
+            updates[tag].update(new)
+    elif 'npmenu' in features and p.name == '1g':
+        # the 1G's menu: Apple's own rows only, scripts and menus (nowplaying.changes_1g)
+        nowplaying = _nowplaying()
+        try:
+            res, scripts = nowplaying.changes_1g(base_osos, lambda t, k: resource(base_osos, t, k),
+                                                 lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))
+            tcmd = nowplaying.merge_scripts(tcmd, scripts, top)
         except ValueError as e:
             raise ExtensionError(f'Now Playing menu: {e}')
         for tag, new in res.items():
@@ -406,7 +443,7 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         try:
             res, scripts = nowplaying.changes(base_osos, lambda t, k: resource(base_osos, t, k),
                                               lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))
-            tcmd = nowplaying.merge_scripts(tcmd, scripts)
+            tcmd = nowplaying.merge_scripts(tcmd, scripts, top)
         except ValueError as e:
             raise ExtensionError(f'Now Playing menu: {e}')
         for tag, new in res.items():
@@ -421,14 +458,14 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         try:
             res, scripts = _clickwheelscreen().changes(in_use, lambda t: {k for k, _, _ in dirs[t][2]},
                                                        set(np_.script_functions(tcmd)), list(screen),
-                                                       '4g' if p.name == '4g' else 'video')
-            tcmd = np_.merge_scripts(tcmd, scripts)
+                                                       p.name if p.name in ('4g', '1g') else 'video')
+            tcmd = np_.merge_scripts(tcmd, scripts, top)
         except ValueError as e:
             raise ExtensionError(f'Clickwheel screen: {e}')
         for tag, new in res.items():
             updates[tag].update(new)
     if 'releases' in features:
-        for k, apple in _RELEASES['4g' if p.name == '4g' else 'video'].items():
+        for k, apple in _RELEASES[p.name if p.name in ('4g', '1g') else 'video'].items():
             if resource(base_osos, 'Str ', k) != apple:
                 raise ExtensionError(f'Albums > Releases: string 0x{k:x} is not Apple\'s')
             updates['Str '][k] = apple.replace(b'Albums', b'Releases')
@@ -482,7 +519,8 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
     osos[p.payload:p.payload + len(payload)] = payload
     # the logical end (+0xE8), the startup words (0x04000000 + the marker's address: where the memory
     # after the image starts) and Apple's marker, cleared
-    words[0xE8] = end
+    if 0xE8 in p.words:             # (the 1G has no such word)
+        words[0xE8] = end
     for o, v in p.words.items():
         if v == 0x04000000 + p.old_marker:
             words[o] = 0x04000000 + marker
@@ -543,7 +581,7 @@ def block_end(buf, lay, shift):
     None if there is no such place."""
     sec = lay['sector']
     t, e, devoff, length = lay['dir'][-1]
-    p = -(-(devoff + sec + length) // sec) * sec
+    p = -(-(devoff + lay['profile'].gap + length) // sec) * sec
     while p + shift <= len(buf):
         window = bytes(buf[p:p + shift])
         last = len(window.rstrip(b'\0'))
@@ -597,7 +635,7 @@ def extended_block_end(buf, lay, h):
     if blen % sec or not blen or lay['osos_end'] + blen > len(buf):
         raise ExtensionError('damaged extension header (moved block)')
     t, e, devoff, length = lay['dir'][-1]
-    last = -(-(devoff + sec + length) // sec) * sec
+    last = -(-(devoff + lay['profile'].gap + length) // sec) * sec
     if last > len(buf):
         raise ExtensionError('images beyond the partition')
     return max(lay['osos_end'] + blen, last)

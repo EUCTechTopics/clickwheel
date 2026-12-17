@@ -49,6 +49,14 @@ FIRMWARE = {
                root_view=0x250D, about=(1902, 0xFF97), app=0x099D, renderer=0x099E,
                push=0x76, set_background=0x8A, title=0x76B, after_push=0x79E, show_view=0x74A,
                background=0x261D, scripts=(2536, 2537, 2538), label_at=20, plain={24: 0, 28: 0x5001}),
+    # the iPod 1G 1.5 (docs/REVERSE_ENGINEERING.md, "iPod 1G"): Settings 0x278E shown by view 0x259F (opener
+    # 1389, screen 1390), app methods the 4G's - 0xC; new scripts from the table's top, 1575 (its scripts end at
+    # 1524, the names 1525-1574 are globals: the app is 0x5F5 = 1525)
+    '1g': dict(settings_menu=0x278E, settings_view=0x259F, list_view=0xFFFFFF33, list_at=0x5C,
+               root_view=0x250D, about=(1231, 0xFFCA), app=0x05F5, renderer=0x05F6,
+               push=0x6A, set_background=0x7D, title=0x4CC, after_push=0x4EE, show_view=0x4B2,
+               background=0x25C7, scripts=(1575, 1576, 1577), label_at=20, plain={24: 0, 28: 0x3B81},
+               row_at=None),
 }
 
 
@@ -76,6 +84,7 @@ NAMES = {
     'labels': 'Genres > Labels',
     'producers': 'Composers > Producers',
     'releases': 'Albums > Releases',
+    'tracks': 'Songs > Tracks',
     'mixes': None,                      # (with its name)
     'albums': 'Label > Albums',
     'composers': 'Label > Composers',
@@ -193,8 +202,9 @@ def changes(resource, keys, script_ids, rows, firmware='video'):
         return bytes(r)
 
     updates = {'View': {}, 'Menu': {}, 'Str ': {}}
-    # Settings: the Clickwheel row after About
-    settings.insert(1, row(s_open, S_TITLE))
+    # Settings: the Clickwheel row after About; on the 1G at the end (its settings seem kept by their row's place
+    # in this menu: with a row after About its main menu lost every row with a setting, device 2026-12-17)
+    settings.insert(F.get('row_at', 1) if F.get('row_at', 1) is not None else len(settings), row(s_open, S_TITLE))
     updates['Menu'][settings_menu] = struct.pack('<I', len(settings)) + b''.join(settings)
     # The screen: a copy of Apple's Settings screen pointing at the new list and menu
     list_view = F['list_view']

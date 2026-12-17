@@ -84,6 +84,44 @@ class Catalog(unittest.TestCase):
                                capture_output=True, text=True, cwd=ipod)
             self.assertIs(json.loads(r.stdout)['catalog'], True)
 
+    def test_jump_table_where_finder_writes_them(self):
+        # the iPod Video's databases: Finder writes a jump table (mhod 53) after each list; the catalog list
+        # gets one too, right after it: the catalog code's first letter, the albums without a number last (0)
+        root = library()
+        for typ in (3, 2):
+            master = next(p for p in m.section(root, typ).kids(b'mhyp') if p.header[20] == 1)
+            at = next(i for i, x in enumerate(master.children) if x.tag == b'mhod' and x.u32(12) == 52) + 1
+            master.children.insert(at, blob_mhod(53, struct.pack('<II', 4, 1) + bytes(8) + struct.pack('<III', 0x43, 0, 6)))
+        self.assertFalse(c.current(root))
+        c.add_catalog_list(root)
+        self.assertTrue(c.current(root))
+        root = m.load_bytes(m.serialize(root))                       # (reads back)
+        for typ in (3, 2):
+            master = next(p for p in m.section(root, typ).kids(b'mhyp') if p.header[20] == 1)
+            kinds = [(x.u32(12), struct.unpack_from('<I', x.raw, 0)[0]) for x in master.kids(b'mhod') if x.u32(12) in (52, 53)]
+            self.assertEqual(kinds[-2:], [(52, 24), (53, 24)])
+            j = c.jump(master, 24)
+            self.assertEqual(j.header[:4], b'mhod')
+            self.assertEqual(j.raw, struct.pack('<II', 24, 2) + bytes(8) + struct.pack('<III', ord('A'), 0, 5)
+                             + struct.pack('<III', 0, 5, 1))
+        # a list written before the jump table: out of date, written again with it
+        c.add_catalog_list(root)
+        for typ in (3, 2):
+            master = next(p for p in m.section(root, typ).kids(b'mhyp') if p.header[20] == 1)
+            master.children.remove(c.jump(master, 24))
+        self.assertFalse(c.current(root))
+        c.add_catalog_list(root)
+        self.assertTrue(c.current(root))
+        self.assertEqual(sum(1 for x in master.kids(b'mhod') if x.u32(12) == 53), 2)
+
+    def test_no_jump_table_where_finder_writes_none(self):
+        root = library()                     # (as the 4G's databases: lists without jump tables)
+        c.add_catalog_list(root)
+        for typ in (3, 2):
+            master = next(p for p in m.section(root, typ).kids(b'mhyp') if p.header[20] == 1)
+            self.assertIsNone(c.jump(master, 24))
+        self.assertTrue(c.current(root))
+
     def test_needs_finders_album_list(self):
         root = m.load_bytes(database())              # its master playlists have no sort number 4 list
         with self.assertRaises(SystemExit):

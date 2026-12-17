@@ -638,7 +638,9 @@ struct ChangeRow: View {
                 }
                 Text(state.isCustom(patch)
                      ? "Your iPod has its own picture here, put on with another tool (such as iPodWizard). Clickwheel leaves it as it is."
-                     : patch.plainBlurb)
+                     : patch == .npmenu && state.model == .g1
+                        ? "Change Shuffle or Repeat, or set the Sleep Timer, without leaving Now Playing."
+                        : patch.plainBlurb)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if state.originalMissing(patch) {
