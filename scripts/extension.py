@@ -157,6 +157,8 @@ _G1_WORDS = {
     _G1_ROOT + 12 + 16 * 3 + 4: 386, _G1_ROOT + 12 + 16 * 3 + 12: 0x3AC,
     _G1_ROOT + 12 + 16 * 4 + 4: 1, _G1_ROOT + 12 + 16 * 4 + 12: 0x15C4,
     _G1_ROOT + 12 + 16 * 6 + 4: 186, _G1_ROOT + 12 + 16 * 6 + 12: 0x196C,
+    # the music screen's select methods (artist, composer, album, genre: the method table's words): Browse
+    0x2164D4: 0x5BD10, 0x2164D8: 0x5BD84, 0x2164DC: 0x5BDF8, 0x2164E0: 0x5BE74,
 }
 PROFILES = [
     Profile('5g', 0x4000000, 0x200, 0x735A00, EXT_START, OSOS_LEN, _VIDEO_IMAGES, OLD_MARKER, ROOT,
@@ -172,7 +174,9 @@ PROFILES = [
     Profile('1g', 0x2000000, 0x200, 0x315AA8, 0x316000, 0x338000, (['osos', 'aupd'],), 0x315AA4, _G1_ROOT,
             {'Menu': 2, 'Str ': 3, 'TCmd': 4, 'View': 6}, _G1_WORDS,
             {_G1_ROOT + 12 + 4: 53, _G1_ROOT + 12 + 12: 0x7C}, 0x347380,
-            frozenset({'exp-layout', 'npmenu', 'releases'} | {NP_HIDE + r for r in ('shuffle', 'repeat', 'sleep')}),
+            frozenset({'exp-layout', 'npmenu', 'releases'} | {NP_HIDE + r for r in ('album', 'artist', 'composer',
+                                                                                     'label', 'shuffle', 'repeat',
+                                                                                     'sleep')}),
             gap=0),
 ]
 
@@ -425,8 +429,14 @@ def build_osos(base_osos, features, block_len=0, screen=None, tail=b''):
         for tag, new in res.items():
             updates[tag].update(new)
     elif 'npmenu' in features and p.name == '1g':
-        # the 1G's menu: Apple's own rows only, scripts and menus (nowplaying.changes_1g)
+        # the 1G's menu (nowplaying.changes_1g): its Browse code first in the payload, the select methods
+        # pointed at it
         nowplaying = _nowplaying()
+        blob, meta = nowplaying.code_1g()
+        if meta['address'] != p.payload or put(blob) != p.payload:
+            raise ExtensionError('actions_1g.bin was not linked for this address')
+        for o, (apple, name) in nowplaying.METHODS_1G.items():
+            words[o] = meta['symbols'][name]
         try:
             res, scripts = nowplaying.changes_1g(base_osos, lambda t, k: resource(base_osos, t, k),
                                                  lambda t: {k for k, _, _ in dirs[t][2]}, frozenset(hidden))

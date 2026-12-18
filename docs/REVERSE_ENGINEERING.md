@@ -560,6 +560,11 @@ at their directory offsets, image directory version 2).
 | Center / Menu keys | Center `0x6F` (its release swallowed by 1888) | Center `0x6F`; Menu `0x6E` (1215 swallows Menu's release; hold Menu = backlight, 1375) |
 | Menus | main `0x2512`, Music `0x25EE`, Main Menu `0x278F` | main `0x2512`, Music `0x25A6` (7 rows), Main Menu `0x2791` |
 | Label picked → next list | #268 (2115) → `0x83B`; composers `0x823`, albums `0x82A` | 1370 → `0x553`; composers `0x546`, albums `0x54C` |
+| Music screen / select methods | `0x09AD`, `0xE8`–`0xEB`, method table `0x1DFE48` | `0x05FD`, `0xD0`–`0xD3` (artist, composer, album, genre), words `0x2164D4`–`0x2164E0` (Apple's `0x5BD10`, `0x5BD84`, `0x5BDF8`, `0x5BE74`); class records 36 bytes, `f[4]=0xE`; method table `0x2162EC` |
+| Item picked (title group `0x3300`) | artist 2109, composer 2086, album 2093, genre 2115 | artist 1365 (`0x330F`), composer 1353 (`0x3310`), album 1359 (`0x3311`), genre 1370 (`0x3312`) |
+| Playing song / name fields | `actions_4g.c` | list `[query+0x48]`, entry `[[base+4]+0x2AC]` (its `[0]` the list), track at entry `+0x20`; names: artist `0x6F494`, composer `0x6F444`, album `0x6F480`, genre `0x6F46C`; reset `0x5BB2C` (`actions_1g.c`) |
+| Home / Now Playing (rebuild) | 1855 / 2012 | 1195 / 1310 |
+| Without the slide | 1869 runs a script with `0x99F` true: show view 1866 then returns without drawing | no such flag: show view 1202 animates only when global `0x5F7` is true; Apple's scripts set it false around pushes (1194, 1306, 1471 saves and restores it) |
 
 Built from it and device-tested (2026-12-17): the extension layout, Settings › Clickwheel (its row at the
 end of Settings: the 1G keeps saved settings by their row's place there, so a row after About scrambled them),
@@ -567,4 +572,13 @@ the Now Playing menu with Apple's own rows (Shuffle, Repeat, Sleep Timer; hold C
 the 4G; `0x6E` is Menu, its hold Apple's backlight toggle 1375; the 1G scrubs on Center's press, so that press
 now arms the release: 1308's handler becomes ARM 1581, the release ENTER 1582 starts Apple's 1324), the Music menu
 order, Label → Albums, Songs → Tracks; not yet tested: Label → Composers, the main menu title, Albums → Releases (the 4G's six `Str` entries:
-`0x25AB`, `0x27A8`, `0x3309`, `0xFFFFFFA8`, `0xFFFFFFD2`, `0xFFFFFFEE`). Browse and On-The-Go need the 1G's native functions.
+`0x25AB`, `0x27A8`, `0x3309`, `0xFFFFFFA8`, `0xFFFFFFD2`, `0xFFFFFFEE`). Browse (device-tested 2026-12-18): `actions_1g.c` is the 4G's native code with the 1G's addresses (above),
+linked at `0x316400`; its scripts 1583–1586 run Apple's item-picked step after it (title, next list), and
+PARENTS 1587 rebuilds Home, Now Playing and the menu first, with `0x5F7` false so those screens don't slide
+(the 1G still draws them; the 4G's 1869 doesn't). The menu opens on its top row (device-tested 2026-12-18): the opening calls operation
+−16 of the album select, whose native code (the 4G's `select_menu_row`) gives the focused list row 0. The 1G's
+parts: the renderer is `0x12D030(0x14CCC(0x2500), 0x2500)` (lookup, class check; its table `0x128640`), its
+focused list at `+0x24` (setter `0x23B28`, slot `0x16C`), the list class `0x1800` (table `0x12C0C8`), rows'
+widget `+0x90`, slot `0x140` = `0x9FFB4` (widget slot `0x110`, then the list's update, slot `0x148`). The 1G's
+menu loader (`0x4D590`) passes no menu id, so unlike the 4G the list's menu isn't checked. Coming back from a
+Browse list, the menu starts on its top row (the 4G's per-row Back screens aren't ported). On-The-Go needs the 1G's playlist functions.

@@ -60,7 +60,7 @@ before you sync (Clickwheel keeps the original on the iPod itself, in a hidden f
 | iPod photo / iPod color | 1.2.1 | Everything except the catalog order, the clicker choices and the Now Playing menu |
 | iPod Video (5th and 5.5th generation) | 1.3 | Everything |
 | iPod nano (1st generation) | latest | Menus, composers, volume limit, Apple logo |
-| iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, the Music menu order, Label → Albums, Albums → Releases, Songs → Tracks, Settings › Clickwheel and the Now Playing menu (Shuffle, Repeat, Sleep Timer); not yet tested: Label → Composers, the main menu title. Through a firmware file (see below) |
+| iPod (1st generation, scroll wheel) | 1.5 | Labels, Producers, Audiobooks → Mixies, the Music menu order, Label → Albums, Albums → Releases, Songs → Tracks, Settings › Clickwheel and the Now Playing menu (Browse, Shuffle, Repeat, Sleep Timer); not yet tested: Label → Composers, the main menu title. Through a firmware file (see below) |
 
 The iPod needs:
 

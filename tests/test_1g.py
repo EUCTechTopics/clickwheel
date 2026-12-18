@@ -47,7 +47,15 @@ class Extension1G(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', settings[-1], 12)[0], 1575 * 4 + 2)     # Clickwheel at the end
         self.assertEqual(X.resource(o, 'Str ', C.S_ROWS + 1), b'Now Playing menu\0')
         rows = N.records(X.resource(o, 'Menu', N.MENU))
-        self.assertEqual([struct.unpack_from('<I', r, 24)[0] for r in rows], [0x27A5, 0x27A9, 0x27C9])
+        self.assertEqual([struct.unpack_from('<I', r, 12)[0] // 4 for r in rows[:4]], [N.ALBUM_1G, N.ARTIST_1G,
+                                                                                    N.COMPOSER_1G, N.LABEL_1G])
+        self.assertEqual([struct.unpack_from('<I', r, 24)[0] for r in rows[4:]], [0x27A5, 0x27A9, 0x27C9])
+        # Browse: the select methods' table words point at the code, Apple's selects there before
+        blob, meta = N.code_1g()
+        self.assertEqual(o[meta['address']:meta['address'] + len(blob)], blob)
+        for w, (apple, name) in N.METHODS_1G.items():
+            self.assertEqual(struct.unpack_from('<I', BASE, 0x4400 + w)[0], apple)
+            self.assertEqual(struct.unpack_from('<I', o, w)[0], meta['symbols'][name])
         F = N.script_functions(X.resource(o, 'TCmd', 0x2380))
         A = N.script_functions(X.resource(BASE[0x4400:0x4400 + 0x315AA8], 'TCmd', 0x2380))
         # hold Center = mode 2 of key 0x6F (0x6E is Menu: Apple's backlight hold, script 1375)
@@ -56,7 +64,14 @@ class Extension1G(unittest.TestCase):
         size = lambda r: struct.unpack_from('<H', r, 8)[0]
         self.assertEqual(F[1313][10:10 + size(F[1313])].rstrip(b'\0'), (reg + A[1313][10:10 + size(A[1313])]).rstrip(b'\0'))
         # new scripts from the table's top: 1525-1574 are the firmware's globals (the app is 0x5F5 = 1525)
-        self.assertEqual(sorted(set(F) - set(A)), [1575, 1576, 1577, 1578, 1579, 1580, 1581, 1582])
+        self.assertEqual(sorted(set(F) - set(A)), list(range(1575, 1588)))
+        # each Browse script: the native browse (-2, -3), the rebuilt history, then Apple's picked script's tail
+        for atom, kind in ((N.ALBUM_1G, 'album'), (N.ARTIST_1G, 'artist'), (N.COMPOSER_1G, 'composer'),
+                           (N.LABEL_1G, 'genre')):
+            picked, prop, targets = N.PICKED_1G[kind]
+            c = F[atom][10:10 + size(F[atom])]
+            self.assertIn(N.call(0x4CC, N.integer(0x3300), N.integer(prop)) + N.call(targets[0], N.integer(0)), c)
+            self.assertIn(N.call(N.PARENTS_1G), c)
         # Center: the press arms the release (1308: 0x4C0(1324) -> 0x4C0(ARM)); the release starts the scrubbing
         self.assertEqual(A[1308][10:10 + size(A[1308])].rstrip(b'\0'), N.call(0x4C0, N.symbol(1324)))
         self.assertEqual(F[1308][10:10 + size(F[1308])].rstrip(b'\0'), N.call(0x4C0, N.symbol(N.ARM_1G)))
@@ -67,7 +82,7 @@ class Extension1G(unittest.TestCase):
             if atom not in (1313, 1316, 1308):
                 self.assertEqual(F[atom], A[atom], atom)
         hidden = osos(X.extend(BASE, {'npmenu', 'np-hide-repeat'}))
-        self.assertEqual(len(N.records(X.resource(hidden, 'Menu', N.MENU))), 2)
+        self.assertEqual(len(N.records(X.resource(hidden, 'Menu', N.MENU))), 6)
 
 
     def test_releases(self):
@@ -97,7 +112,7 @@ class Patches1G(unittest.TestCase):
             p = rep['patches']
             self.assertEqual((p['albums']['state'], p['title']['name'], p['musicorder']['shown'], rep['extension']),
                              ('applied', 'Clicks', 3, ['npmenu']))
-            self.assertEqual(rep['npmenu_rows_available'], ['shuffle', 'repeat', 'sleep'])
+            self.assertEqual(rep['npmenu_rows_available'], ['album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep'])
             code, rep = self.run_patch('-i', out, '-o', off, '--exact')
             self.assertEqual(open(off, 'rb').read(), BASE)
 

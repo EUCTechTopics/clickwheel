@@ -1,0 +1,11 @@
+{
+  "address": 3236864,
+  "size": 872,
+  "sha256": "2f593a2a397019ebb594a87b4b10684b05c6eccd9dad3fcacf3db4f3a08edc48",
+  "symbols": {
+    "actions1g_artist": 3236864,
+    "actions1g_composer": 3237372,
+    "actions1g_album": 3237420,
+    "actions1g_genre": 3237608
+  }
+}

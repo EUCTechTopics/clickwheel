@@ -593,16 +593,41 @@ def changes_4g(osos, resource, keys, hidden=frozenset()):
 # 1313 and cleanup 1316 (the 4G's 2015 / 2019); Apple's three rows from Settings (Menu 0x278E rows 2, 3, 9).
 # The pending Center release goes to an empty script of our own (the 1G's 1215 swallows Menu's).
 
-ROWS_1G = ('shuffle', 'repeat', 'sleep')
+ROWS_1G = ('album', 'artist', 'composer', 'label', 'shuffle', 'repeat', 'sleep')
 OPEN_1G, SCREEN_1G, NOTHING_1G = 1578, 1579, 1580   # (from the table's top, 1575: the names 1525-1574 are the
                                          # firmware's globals, e.g. the app 0x5F5; clickwheelscreen.py uses 1575-1577)
 # Center on the 1G's Now Playing scrubs on the press (Apple's 1308 sets the press handler to 1324), so a hold
 # showed the scrubbing bar first: the press now only arms the release (ARM), whose handler (ENTER) drops itself
 # and starts Apple's scrubbing; a hold opens the menu, whose release handler is the empty script instead.
 ARM_1G, ENTER_1G = 1581, 1582
+# Browse (native code actions_1g.c, the 4G's with the 1G's addresses: docs/REVERSE_ENGINEERING.md, "iPod 1G"):
+# the music screen's select methods MUSIC.0xD0-0xD3 (the method table's words 0x2164D4..E0) and Apple's picked
+# scripts (artist 1365, composer 1353, album 1359, genre 1370): the title (group 0x3300) and the next list
+ALBUM_1G, ARTIST_1G, COMPOSER_1G, LABEL_1G, PARENTS_1G = 1583, 1584, 1585, 1586, 1587
+MUSIC_1G = 0x05FD
+SELECT_1G = {'artist': 0xD0, 'composer': 0xD1, 'album': 0xD2, 'genre': 0xD3}
+METHODS_1G = {0x2164D4: (0x5BD10, 'actions1g_artist'), 0x2164D8: (0x5BD84, 'actions1g_composer'),
+              0x2164DC: (0x5BDF8, 'actions1g_album'), 0x2164E0: (0x5BE74, 'actions1g_genre')}
+# genre: Artists (Apple's), Composers (patch.py composers) or the label's albums (albums)
+PICKED_1G = {'artist': (1365, 0x330F, (0x54C,)), 'composer': (1353, 0x3310, (0x54C,)),
+             'album': (1359, 0x3311, (0x541,)), 'genre': (1370, 0x3312, (0x553, 0x546, 0x54C))}
+GENRES_1G, COMPOSERS_1G = 0x25AC, 0x25AD          # the main menu's Genres / Composers (the renames follow)
+HOME_1G, NOW_PLAYING_1G = 1195, 1310              # the 4G's 1855 / 2012 (the main menu's Now Playing row)
+
+
+def code_1g():
+    """actions_1g.bin and its metadata, checked against each other (as code())."""
+    import hashlib
+    with open(os.path.join(HERE, 'nowplaying', 'actions_1g.bin'), 'rb') as f:
+        blob = f.read()
+    with open(os.path.join(HERE, 'nowplaying', 'actions_1g.json')) as f:
+        meta = json.load(f)
+    if len(blob) != meta['size'] or hashlib.sha256(blob).hexdigest() != meta['sha256']:
+        raise ValueError('scripts/nowplaying/actions_1g.bin is damaged (does not match actions_1g.json)')
+    return blob, meta
 SCRUB_SET_1G, SCRUB_1G, SET_PRESS_1G = 1308, 1324, 0x4C0
 G1 = dict(app=0x05F5, renderer=0x05F6, register=0x5E, remove=0x5F, push=0x6A, set_background=0x7D,
-          title=0x4CC, show_view=0x4B2, after_push=0x4EE, background=0x25C7, center=0x6F,
+          title=0x4CC, show_view=0x4B2, after_push=0x4EE, animate=0x5F7, background=0x25C7, center=0x6F,
           menu_keys=1221, activate=1313, cleanup=1316,
           settings_menu=0x278E, settings_view=0x259F, list_view=0xFFFFFF33, list_at=0x5C, root_view=0x250D,
           setting_group=0x2780, toggle=1404, sleep_command=1406, label_at=20)
@@ -616,8 +641,10 @@ def changes_1g(osos, resource, keys, hidden=frozenset()):
     finish = b'\x43\x05'
     title = call(F['title'], integer(0x80), integer(VIEW))
     # Hold Center: the title, push the screen, and let the pending Center release go to an empty script (so it
-    # doesn't pick a row)
+    # doesn't pick a row); the screen is kept between opens, so its list gets the top row again (operation -16 of
+    # the album select method, native: actions_1g.c)
     opening = (title + method(F['push'], symbol(SCREEN_1G), owner=F['app'])
+               + method(SELECT_1G['album'], integer(-16), owner=MUSIC_1G)
                + method(F['register'], integer(3), integer(F['center']), symbol(NOTHING_1G), owner=F['app'])
                + finish)
     screen = (call(F['menu_keys']) + call(F['after_push'])
@@ -629,8 +656,39 @@ def changes_1g(osos, resource, keys, hidden=frozenset()):
     scripts = {OPEN_1G: make_record(OPEN_1G, opening, parameters=1),
                SCREEN_1G: make_record(SCREEN_1G, screen, parameters=1),
                NOTHING_1G: make_record(NOTHING_1G, finish, parameters=1)}
-    if {ARM_1G, ENTER_1G} & set(original):
+    if {ARM_1G, ENTER_1G, ALBUM_1G, ARTIST_1G, COMPOSER_1G, LABEL_1G, PARENTS_1G} & set(original):
         raise ValueError('script ids already in use')
+    # Browse: the native code finds the playing song's name in Apple's list and selects its row with Apple's
+    # own select function; then what Apple's picked script does next: the title (the selected row's name) and
+    # the next list. Before it, the history is rebuilt as Home, Now Playing, this menu, without the slide
+    # animation: the global 0x5F7 (show_view 1202 animates only when it is true) saved in a local, false, and
+    # restored, as Apple's 1471 does (the 4G also skips the drawing; the 1G's show_view has no such flag).
+    animate = F['animate']
+    quiet = symbol(animate) + op(0x57, 0) + b'\x51' + op(0x6C, animate) + b'\x42' + op(0x6D, animate) + b'\x02'
+    loud = op(0x6C, animate) + op(0x56, 0) + op(0x6D, animate) + b'\x02'
+    r = original[F['show_view']]
+    if not r[10:].startswith(symbol(animate) + op(0x07, 0x88)):
+        raise ValueError('unexpected show_view script (1202)')
+    scripts[PARENTS_1G] = make_record(PARENTS_1G, quiet + call(HOME_1G) + call(NOW_PLAYING_1G) + title
+                                      + method(F['push'], symbol(SCREEN_1G), owner=F['app']) + loud + finish,
+                                      locals_=1)
+    for atom, kind in ((ALBUM_1G, 'album'), (ARTIST_1G, 'artist'), (COMPOSER_1G, 'composer'), (LABEL_1G, 'genre')):
+        picked_atom, prop, targets = PICKED_1G[kind]
+        sel = SELECT_1G[kind]
+        picked = original[picked_atom]
+        size = struct.unpack_from('<H', picked, 8)[0]
+        c = picked[10:10 + size].rstrip(b'\0')
+        head = (symbol(F['renderer']) + op(0x35, 0x9C) + bytes.fromhex('393a0000570000515600003c00011307002a')
+                + method(sel, op(0x56, 0), owner=MUSIC_1G))
+        title_call = call(F['title'], integer(0x3300), integer(prop))
+        form = [t for t in targets if c == head + title_call + call(t, op(0x54, 0)) + finish]
+        if len(form) != 1 or struct.unpack_from('<2H', picked, 2) != (1, 1):
+            raise ValueError(f'unexpected "item picked" script {picked_atom} ({kind})')
+        tail = title_call + call(form[0], integer(0))
+        body = (call(PARENTS_1G) + method(sel, integer(-3), owner=MUSIC_1G, keep=True)
+                + op(0x07, 3 + len(tail)) + tail)
+        code_ = method(sel, integer(-2), owner=MUSIC_1G, keep=True) + op(0x07, 3 + len(body)) + body + finish
+        scripts[atom] = make_record(atom, code_, parameters=1)
     # scrubbing on the release of a short press (see ARM_1G): Apple's 1308 is 0x4C0(1324) (set the Center
     # press handler); it becomes 0x4C0(ARM)
     r = original[SCRUB_SET_1G]
@@ -671,6 +729,25 @@ def changes_1g(osos, resource, keys, hidden=frozenset()):
     if len(sleep) != 1 or (u32(sleep[0], 24), u32(sleep[0], 28)) != (0x27C9, F['setting_group']):
         raise ValueError('unexpected Sleep Timer row')
     built['sleep'] = unconditional(sleep[0])
+    # the Browse rows: Apple's About row (Settings row 0, with its arrow) with the command and label changed
+    about = settings[0]
+    if u32(about, 12) != 1231 * 4 + 2:
+        raise ValueError('unexpected About row')
+
+    def browse_row(command, label):
+        r = bytearray(unconditional(about))
+        struct.pack_into('<I', r, 12, command * 4 + 2)
+        struct.pack_into('<HH', r, label_at, label, 0)
+        struct.pack_into('<I', r, 32, label)
+        return bytes(r)
+    genres = resource('Str ', GENRES_1G).rstrip(b'\0')
+    composers = resource('Str ', COMPOSERS_1G).rstrip(b'\0')
+    if genres not in (b'Genres', b'Labels') or composers not in (b'Composers', b'Producers'):
+        raise ValueError(f'unexpected Genres / Composers strings {genres!r} {composers!r}')
+    person = 'Producer' if composers == b'Producers' else 'Composer'
+    label = 'Label' if genres == b'Labels' else 'Genre'
+    built.update(album=browse_row(ALBUM_1G, S_ALBUM), artist=browse_row(ARTIST_1G, S_ARTIST),
+                 composer=browse_row(COMPOSER_1G, S_COMPOSER), label=browse_row(LABEL_1G, S_LABEL))
     rows = [built[n] for n in ROWS_1G if n not in hidden]
 
     updates = {'View': {}, 'Menu': {}, 'Str ': {}}
@@ -698,6 +775,9 @@ def changes_1g(osos, resource, keys, hidden=frozenset()):
     root.append(bytes(r))
     updates['View'][F['root_view']] = struct.pack('<I', len(root)) + b''.join(root)
     updates['Str '][VIEW] = b'Now Playing\0'
+    for key, text in ((S_ALBUM, 'Browse Album'), (S_ARTIST, 'Browse Artist'), (S_COMPOSER, f'Browse {person}'),
+                      (S_LABEL, f'Browse {label}')):
+        updates['Str '][key] = text.encode() + b'\0'
     for tag, new in updates.items():
         if any(k in keys(tag) for k in new if k != F['root_view']):
             raise ValueError('resource id already in use')

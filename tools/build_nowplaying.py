@@ -20,6 +20,8 @@ TARGETS = {
     '4g': ('actions_4g.c', 'link_4g.ld', 0x357400, 'actions_4g',
            ('actions4g_artist', 'actions4g_composer', 'actions4g_album', 'actions4g_genre',
             'catalog4g_albums', 'catalog4g_songs')),
+    '1g': ('actions_1g.c', 'link_1g.ld', 0x316400, 'actions_1g',
+           ('actions1g_artist', 'actions1g_composer', 'actions1g_album', 'actions1g_genre')),
 }
 
 

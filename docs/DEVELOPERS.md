@@ -658,6 +658,12 @@ a package, written on macOS 10.15 over FireWire). `--audiobooks [NAME]` renames 
 menu lists doesn't change: the 1G's track reader only reads the first `0x9C` bytes of `mhit` (no media
 kind), and its codec comes from the file extension (`.aa` = Audible has its own type, `.m4b` is plain
 AAC), so the menu most likely lists Audible files only.
+The extension works on the 1G too (`extension.Profile('1g', …, gap=0)`): Settings › Clickwheel (its
+row at the end of Settings), the Now Playing menu (`nowplaying.changes_1g`: Browse with native code
+`scripts/nowplaying/actions_1g.c` at `0x316400`, emulator tests in `tests/native/test_1g_native.py`;
+Shuffle, Repeat, Sleep Timer) and Albums → Releases; the in-place patches add the Music menu order, Label
+→ Albums / Composers, Songs → Tracks and the title. The addresses are in REVERSE_ENGINEERING.md, "iPod 1G
+1.5". Device-tested (2026-12-18), except Label → Composers and the title.
 
 ## How it works
 

@@ -1224,8 +1224,8 @@ def nowplaying_rows(model=None):
     """The Now Playing menu's rows on this model (scripts/nowplaying.py ROWS; the 4G: ROWS_4G, Apple's own
     rows only)."""
     rows = [f[len(extension.NP_HIDE):] for f in extension.FEATURES if f.startswith(extension.NP_HIDE)]
-    if model == '1g':                                   # (Apple's own rows only on the 1G, so far)
-        rows = [r for r in rows if r in ('shuffle', 'repeat', 'sleep')]
+    if model == '1g':                                   # (no On-The-Go on the 1G, so far)
+        rows = [r for r in rows if r != 'otg']
     return rows
 
 def permute_shown(buf, p):
